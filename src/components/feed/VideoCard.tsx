@@ -489,6 +489,9 @@ export function VideoCard({
           <Link href={`/profile/${video.user.username}`} className="font-semibold text-[15px] hover:underline" onClick={(e) => e.stopPropagation()}>
             @{video.user.username}
           </Link>
+          {video.promoted && (
+            <span className="text-[10px] font-semibold uppercase tracking-wide bg-white/20 px-1.5 py-0.5 rounded">Promoted</span>
+          )}
           {!isOwn && (
             <button
               onClick={(e) => {

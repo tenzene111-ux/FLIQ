@@ -31,6 +31,8 @@ export interface VideoDTO {
   postType: string;
   videoUrl: string | null;
   hlsUrl?: string | null;
+  /** Shown in this feed slot as a paid promotion */
+  promoted?: boolean;
   photos: string[];
   thumbnailUrl: string;
   duration: number;

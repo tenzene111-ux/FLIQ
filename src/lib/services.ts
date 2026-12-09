@@ -54,12 +54,13 @@ export const SERVICES: ServiceDef[] = [
   {
     id: "stripe",
     name: "Coin purchases & payouts (Stripe)",
-    unlocks: "Buying coins with real money, and paying creators.",
+    unlocks: "Buying coins, creator cash-outs, and paid video promotion.",
     required: ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
     setupUrl: "https://dashboard.stripe.com/apikeys",
     steps: [
       "Stripe dashboard → Developers → API keys → copy the Secret key → STRIPE_SECRET_KEY (start with a test key, sk_test_...).",
       "Developers → Webhooks → Add endpoint: <your site>/api/webhooks/stripe, events checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, checkout.session.async_payment_failed → copy the Signing secret → STRIPE_WEBHOOK_SECRET.",
+      "For creator payouts: Stripe dashboard → Connect → get started (choose Express accounts). Payouts are paid from your Stripe balance, so coin sales fund them.",
     ],
     cost: "No monthly fee; 2.9% + 30¢ per card payment (US).",
   },

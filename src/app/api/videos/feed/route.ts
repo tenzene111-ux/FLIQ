@@ -143,11 +143,26 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   if (scored.length === 0) return jsonOk({ videos: [], nextOffset: null, empty: offset === 0 });
 
   const pageIds = pickPage(scored, PAGE_SIZE, profile?.seen ?? new Map()).map((c) => c.id);
+
+  // One paid promotion per page (3rd slot), clearly labelled "Promoted".
+  // Never the viewer's own video, never one they've already seen, and
+  // never a creator they blocked/muted or marked "not interested".
+  const promotion = await prisma.promotion.findFirst({
+    where: {
+      status: "active",
+      video: { ...baseWhere, ...(viewer ? { userId: { notIn: [...excludedAuthorIds, viewer.id] } } : {}) },
+      ...(profile?.seen.size ? { videoId: { notIn: [...profile.seen.keys()] } } : {}),
+    },
+    // Spread delivery across active promotions: furthest from target first.
+    orderBy: { deliveredViews: "asc" },
+    select: { videoId: true },
+  });
+  if (promotion && !pageIds.includes(promotion.videoId)) pageIds.splice(Math.min(2, pageIds.length), 0, promotion.videoId);
   const full = await prisma.video.findMany({ where: { id: { in: pageIds } }, include: videoInclude(viewer?.id) });
   const byId = new Map(full.map((v) => [v.id, v]));
   const page = pageIds.flatMap((id) => {
     const v = byId.get(id);
-    return v ? [serializeVideo(v, followingIds)] : [];
+    return v ? [{ ...serializeVideo(v, followingIds), promoted: id === promotion?.videoId }] : [];
   });
 
   // Videos still encoding for adaptive streaming get re-checked in the

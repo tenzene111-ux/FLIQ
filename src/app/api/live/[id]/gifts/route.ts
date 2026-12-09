@@ -37,7 +37,11 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
       });
       if (debited.count === 0) throw new Error("INSUFFICIENT_BALANCE");
 
-      await tx.userWallet.update({ where: { userId: stream.userId }, data: { balance: { increment: totalCost } } });
+      // Received gift coins are also tracked as cashable earnings (see creator-money.ts).
+      await tx.userWallet.update({
+        where: { userId: stream.userId },
+        data: { balance: { increment: totalCost }, earnedCoins: { increment: totalCost } },
+      });
       await tx.liveStream.update({ where: { id: stream.id }, data: { coinsEarned: { increment: totalCost } } });
 
       return tx.giftTransaction.create({

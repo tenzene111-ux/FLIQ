@@ -83,6 +83,9 @@ model User {
   giftsSent          GiftTransaction[]         @relation("giftSender")
   giftsReceived      GiftTransaction[]         @relation("giftRecipient")
   coinPurchases      CoinPurchase[]
+  creatorAccount     CreatorAccount?
+  payouts            Payout[]
+  promotions         Promotion[]
 
   @@index([username])
 }
@@ -248,6 +251,7 @@ model Video {
   notInterested    NotInterested[]
   sharedInMessages Message[]        @relation("sharedVideoMessages")
   collectionItems  CollectionItem[]
+  promotions       Promotion[]
 
   @@index([userId])
   @@index([createdAt])
@@ -667,10 +671,11 @@ model Gift {
 }
 
 model UserWallet {
-  id        String   @id @default(cuid())
-  userId    String   @unique
-  balance   Int      @default(500) // starter grant on first creation; increases via real Stripe purchases or received gifts
-  updatedAt DateTime @updatedAt
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  balance     Int      @default(500) // starter grant on first creation; increases via real Stripe purchases or received gifts
+  earnedCoins Int      @default(0) // coins received as gifts — the part of the balance a creator can cash out (capped by balance)
+  updatedAt   DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -803,4 +808,56 @@ model VideoAnalytics {
   saves           Int    @default(0)
 
   video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+}
+
+// Creator monetization: joining the program, cashing out gift earnings via
+// Stripe Connect, and paid video promotion.
+model CreatorAccount {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  status          String   @default("active") // active | suspended
+  ageConfirmedAt  DateTime
+  stripeAccountId String?  @unique // Stripe Connect Express account for payouts
+  payoutsEnabled  Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Payout {
+  id               String   @id @default(cuid())
+  userId           String
+  coins            Int
+  amountCents      Int
+  currency         String   @default("usd")
+  status           String   @default("pending") // pending | paid | failed
+  stripeTransferId String?
+  failureReason    String?
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Promotion {
+  id                      String    @id @default(cuid())
+  userId                  String
+  videoId                 String
+  budgetCents             Int
+  currency                String    @default("usd")
+  targetViews             Int
+  deliveredViews          Int       @default(0)
+  status                  String    @default("pending") // pending | active | completed | failed
+  stripeCheckoutSessionId String    @unique
+  createdAt               DateTime  @default(now())
+  activatedAt             DateTime?
+  completedAt             DateTime?
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([videoId])
 }

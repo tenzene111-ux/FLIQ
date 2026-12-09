@@ -27,10 +27,14 @@ export async function POST(req: NextRequest) {
 
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const session = event.data.object as Stripe.Checkout.Session;
-    await creditPurchase(session);
+    if (session.metadata?.kind === "promotion") await activatePromotion(session);
+    else await creditPurchase(session);
   } else if (event.type === "checkout.session.expired" || event.type === "checkout.session.async_payment_failed") {
     const session = event.data.object as Stripe.Checkout.Session;
     await prisma.coinPurchase
+      .updateMany({ where: { stripeCheckoutSessionId: session.id, status: "pending" }, data: { status: "failed" } })
+      .catch(() => {});
+    await prisma.promotion
       .updateMany({ where: { stripeCheckoutSessionId: session.id, status: "pending" }, data: { status: "failed" } })
       .catch(() => {});
   }
@@ -59,5 +63,15 @@ async function creditPurchase(session: Stripe.Checkout.Session) {
       create: { userId: purchase.userId, balance: STARTER_BALANCE + purchase.coinAmount },
       update: { balance: { increment: purchase.coinAmount } },
     });
+  });
+}
+
+// A paid promotion starts delivering in For You. The status guard makes a
+// redelivered webhook a no-op.
+async function activatePromotion(session: Stripe.Checkout.Session) {
+  if (session.payment_status !== "paid") return;
+  await prisma.promotion.updateMany({
+    where: { stripeCheckoutSessionId: session.id, status: "pending" },
+    data: { status: "active", activatedAt: new Date() },
   });
 }

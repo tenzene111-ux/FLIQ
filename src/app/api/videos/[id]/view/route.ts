@@ -29,6 +29,16 @@ export const POST = withErrorHandling<{ id: string }>(async (req, { params }) =>
       "completionRate" = ("completionRate" * "views" + ${completed}) / ("views" + 1),
       "views" = "views" + 1
     WHERE "videoId" = ${video.id}`;
+  // Paid promotions count delivered views and finish when they hit their target.
+  // Only other people's views count, never the creator's own.
+  if (viewer?.id !== video.userId) {
+    await prisma.$executeRaw`
+      UPDATE "Promotion" SET
+        "deliveredViews" = "deliveredViews" + 1,
+        "status" = CASE WHEN "deliveredViews" + 1 >= "targetViews" THEN 'completed' ELSE "status" END,
+        "completedAt" = CASE WHEN "deliveredViews" + 1 >= "targetViews" THEN NOW() ELSE "completedAt" END
+      WHERE "videoId" = ${video.id} AND "status" = 'active'`;
+  }
   if (updated === 0) {
     await prisma.videoAnalytics
       .create({ data: { videoId: video.id, views: 1, avgWatchSeconds: watched, completionRate: completed } })
