@@ -119,4 +119,54 @@ void main() {
     await _settle(tester);
     expect(find.text('Let listeners ask for a seat (up to 8)'), findsOneWidget);
   });
+
+  test('a PK battle reads both sides, the clock and the result', () {
+    Map<String, dynamic> side(String name, int score, {int? uid}) => {
+      'host': {'id': 'id-$name', 'username': name, 'displayName': name},
+      'score': score,
+      if (uid != null) 'roomId': 'room-$name',
+      if (uid != null) 'uid': uid,
+      'topGifters': [
+        {
+          'user': {'id': 'f1', 'username': 'fan', 'displayName': 'Fan'},
+          'coins': score,
+        },
+      ],
+    };
+    final pk = PkBattle.fromJson({
+      'id': 'pk1',
+      'status': 'active',
+      'secondsLeft': 125,
+      'us': side('alice', 300),
+      'them': side('bob', 120, uid: 99),
+      'result': null,
+      'canRespond': false,
+      'canEnd': true,
+      'waitingForAnswer': false,
+    });
+    expect(pk.isActive, isTrue);
+    expect(pk.secondsLeft, inInclusiveRange(124, 125));
+    expect(pk.us.score, 300);
+    expect(pk.them.uid, 99);
+    expect(pk.them.roomId, 'room-bob');
+    expect(pk.us.topGifters.single.coins, 300);
+    expect(pk.canEnd, isTrue);
+
+    final stage = StageState.fromJson({
+      'hostUid': 1,
+      'seats': [],
+      'requests': [],
+      'myStatus': 'host',
+      'pk': {
+        'id': 'pk2',
+        'status': 'ended',
+        'secondsLeft': 0,
+        'us': side('alice', 10),
+        'them': side('bob', 20, uid: 2),
+        'result': 'them',
+      },
+    });
+    expect(stage.pk?.result, 'them');
+    expect(stage.pk?.isActive, isFalse);
+  });
 }

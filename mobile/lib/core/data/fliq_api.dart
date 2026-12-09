@@ -158,6 +158,30 @@ class FliqApi {
       ? client.post('/live/$id/guests/$username/mute')
       : client.delete('/live/$id/guests/$username/mute');
 
+  // ---- PK battles ----
+
+  Future<List<PkCandidate>> pkCandidates() async {
+    final data = await client.get('/pk/candidates');
+    return ((data['rooms'] as List?) ?? const [])
+        .map((r) => PkCandidate.fromJson((r as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<void> challenge(String opponentRoomId, {int durationSec = 300}) =>
+      client.post(
+        '/pk',
+        body: {'opponentRoomId': opponentRoomId, 'durationSec': durationSec},
+      );
+
+  Future<void> respondToPk(String pkId, bool accept) =>
+      client.post('/pk/$pkId/respond', body: {'accept': accept});
+
+  Future<void> endPk(String pkId) => client.post('/pk/$pkId/end');
+
+  /// Agora relay settings for sending my camera into the other room.
+  Future<Map<String, dynamic>> pkRelay(String pkId) =>
+      client.get('/pk/$pkId/relay');
+
   Future<RoomPass> roomPass(String id) async =>
       RoomPass.fromJson(await client.get('/live/$id/rtc'));
 
