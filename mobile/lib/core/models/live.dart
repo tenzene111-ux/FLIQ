@@ -11,6 +11,8 @@ class LiveRoom {
     required this.giftsEnabled,
     required this.commentsOn,
     required this.videoProvider,
+    this.roomType = 'video',
+    this.guestsEnabled = false,
   });
 
   factory LiveRoom.fromJson(Map<String, dynamic> j) => LiveRoom(
@@ -22,6 +24,8 @@ class LiveRoom {
     giftsEnabled: (j['giftsEnabled'] as bool?) ?? false,
     commentsOn: (j['commentsOn'] as bool?) ?? true,
     videoProvider: (j['videoProvider'] as String?) ?? 'cloudflare',
+    roomType: (j['roomType'] as String?) ?? 'video',
+    guestsEnabled: (j['guestsEnabled'] as bool?) ?? false,
   );
 
   final String id;
@@ -36,6 +40,72 @@ class LiveRoom {
   /// 'cloudflare' rooms were started on the website.
   final String videoProvider;
   bool get playsInApp => videoProvider == 'agora';
+
+  /// 'audio' rooms are voice-only with seats; 'video' rooms show cameras.
+  final String roomType;
+  bool get isAudio => roomType == 'audio';
+
+  /// Whether viewers may ask to join the stage.
+  final bool guestsEnabled;
+}
+
+/// Someone on stage next to the host.
+class StageSeat {
+  StageSeat({required this.user, required this.uid, required this.mutedByHost});
+
+  factory StageSeat.fromJson(Map<String, dynamic> j) => StageSeat(
+    user: FliqUser.fromJson((j['user'] as Map).cast<String, dynamic>()),
+    uid: (j['uid'] as num).toInt(),
+    mutedByHost: (j['mutedByHost'] as bool?) ?? false,
+  );
+
+  final FliqUser user;
+  final int uid;
+  final bool mutedByHost;
+}
+
+/// Who is on stage, who is asking to join (host only) and where I stand.
+class StageState {
+  StageState({
+    required this.status,
+    required this.hostUid,
+    required this.maxGuests,
+    required this.viewerCount,
+    required this.seats,
+    required this.requests,
+    required this.myStatus,
+    required this.myMutedByHost,
+  });
+
+  factory StageState.fromJson(Map<String, dynamic> j) => StageState(
+    status: (j['status'] as String?) ?? 'live',
+    hostUid: (j['hostUid'] as num).toInt(),
+    maxGuests: (j['maxGuests'] as num?)?.toInt() ?? 3,
+    viewerCount: (j['viewerCount'] as num?)?.toInt() ?? 0,
+    seats: ((j['seats'] as List?) ?? const [])
+        .map((s) => StageSeat.fromJson((s as Map).cast<String, dynamic>()))
+        .toList(),
+    requests: ((j['requests'] as List?) ?? const [])
+        .map(
+          (r) => FliqUser.fromJson(
+            ((r as Map)['user'] as Map).cast<String, dynamic>(),
+          ),
+        )
+        .toList(),
+    myStatus: (j['myStatus'] as String?) ?? 'none',
+    myMutedByHost: (j['myMutedByHost'] as bool?) ?? false,
+  );
+
+  final String status; // live | ended
+  final int hostUid;
+  final int maxGuests;
+  final int viewerCount;
+  final List<StageSeat> seats;
+  final List<FliqUser> requests;
+
+  /// host | none | requested | invited | accepted
+  final String myStatus;
+  final bool myMutedByHost;
 }
 
 /// A short-lived pass to join a room's video, from /api/live/:id/rtc.

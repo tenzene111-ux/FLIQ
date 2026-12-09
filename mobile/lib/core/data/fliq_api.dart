@@ -107,6 +107,9 @@ class FliqApi {
     required String title,
     String category = 'Chat',
     bool giftsEnabled = true,
+    bool audioOnly = false,
+    bool guestsEnabled = true,
+    int maxGuests = 3,
   }) async {
     final data = await client.post(
       '/live',
@@ -114,7 +117,10 @@ class FliqApi {
         'title': title,
         'category': category,
         'giftsEnabled': giftsEnabled,
+        'guestsEnabled': guestsEnabled,
+        'maxGuests': maxGuests,
         'videoProvider': 'agora',
+        'roomType': audioOnly ? 'audio' : 'video',
       },
     );
     final stream = (data['stream'] as Map).cast<String, dynamic>();
@@ -126,6 +132,31 @@ class FliqApi {
   }
 
   Future<void> endLive(String id) => client.post('/live/$id/end');
+
+  Future<StageState> stage(String id) async =>
+      StageState.fromJson(await client.get('/live/$id/stage'));
+
+  /// Ask the host to let me on stage (or take the request back).
+  Future<void> requestStage(String id) =>
+      client.post('/live/$id/guests/request');
+  Future<void> cancelStageRequest(String id) =>
+      client.delete('/live/$id/guests/request');
+
+  /// Answer the host's invite to join the stage.
+  Future<void> respondToInvite(String id, bool accept) =>
+      client.post('/live/$id/guests/respond', body: {'accept': accept});
+
+  /// Host: put someone who asked on stage.
+  Future<void> acceptGuest(String id, String username) =>
+      client.post('/live/$id/guests/invite', body: {'username': username});
+
+  /// Host: decline a request or take someone off stage. Guests use it to leave.
+  Future<void> removeGuest(String id, String username) =>
+      client.delete('/live/$id/guests/$username');
+
+  Future<void> setGuestMuted(String id, String username, bool muted) => muted
+      ? client.post('/live/$id/guests/$username/mute')
+      : client.delete('/live/$id/guests/$username/mute');
 
   Future<RoomPass> roomPass(String id) async =>
       RoomPass.fromJson(await client.get('/live/$id/rtc'));

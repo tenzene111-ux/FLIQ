@@ -14,7 +14,10 @@ What's in it today:
 - Profiles: photo, follower stats, follow / unfollow, video grid you can swipe
   through, and sign out on your own profile
 - LIVE tab: see who's on air, go LIVE from the phone camera (flip camera,
-  mute), watch phone-app LIVEs, chat, hearts and gifts. Video runs through
+  mute), watch phone-app LIVEs, chat, hearts and gifts.
+- Multi-host: viewers ask to join the stage, the host lets them on (up to 3
+  guests share a grid), mutes or removes them. Audio rooms: voice only, the
+  host plus up to 8 seats, with a ring around whoever is talking. Video runs through
   Agora; the server hands out a short-lived room pass for each room and keeps
   all coins and diamonds
 
