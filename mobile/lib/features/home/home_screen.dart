@@ -3,9 +3,10 @@ import 'package:provider/provider.dart';
 
 import '../../core/auth/auth_state.dart';
 import '../feed/feed_screen.dart';
+import '../live/live_list_screen.dart';
 import '../profile/profile_screen.dart';
 
-/// Signed-in shell: Home (the feed) and Profile tabs along the bottom.
+/// Signed-in shell: Home (the feed), LIVE and Profile tabs along the bottom.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -28,6 +29,7 @@ class _HomeScreenState extends State<HomeScreen> {
         sizing: StackFit.expand,
         children: [
           FeedScreen(isVisible: _tab == 0),
+          LiveListScreen(isVisible: _tab == 1),
           if (username != null)
             ProfileScreen(
               key: ValueKey(username),
@@ -49,6 +51,12 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
             label: 'Home',
+          ),
+          NavigationDestination(
+            key: Key('live_tab'),
+            icon: Icon(Icons.live_tv_outlined),
+            selectedIcon: Icon(Icons.live_tv),
+            label: 'LIVE',
           ),
           NavigationDestination(
             key: Key('profile_tab'),

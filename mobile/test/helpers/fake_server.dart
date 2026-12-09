@@ -98,6 +98,34 @@ class FakeFliqServer {
       });
     if (RegExp(r'^/users/\w+/follow$').hasMatch(path))
       return json({'status': r.method == 'POST' ? 'accepted' : 'none'});
+    if (path == '/live' && r.method == 'GET') {
+      return json({
+        'streams': [
+          {
+            'id': 'live1',
+            'title': 'Morning chat',
+            'category': 'Chat',
+            'viewerCount': 1500,
+            'giftsEnabled': true,
+            'commentsOn': true,
+            'videoProvider': 'agora',
+            'user': userJson(id: 'id-bob', username: 'bob'),
+          },
+        ],
+      });
+    }
+    if (path == '/gifts') {
+      return json({
+        'gifts': [
+          {'id': 'g1', 'name': 'Rose', 'emoji': '🌹', 'coinCost': 10},
+        ],
+      });
+    }
+    if (RegExp(r'^/live/\w+/gifts$').hasMatch(path)) {
+      return json({
+        'transaction': {'id': 't1'},
+      }, 201);
+    }
     return json({'error': 'Not found'}, 404);
   });
 
