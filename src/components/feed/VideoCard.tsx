@@ -94,17 +94,32 @@ export function VideoCard({
   const isOwn = currentUser?.id === video.user.id;
   const watchStartRef = useRef<number>(0);
   const maxWatchedRef = useRef<number>(0);
+  // Total seconds actually watched this time on screen, loops included, so
+  // rewatches count more than one pass (a strong "I like this" signal).
+  const totalWatchedRef = useRef<number>(0);
+  const lastTimeRef = useRef<number>(0);
 
   function recordView() {
-    const watched = maxWatchedRef.current;
-    if (watched < 1) return;
+    const furthest = maxWatchedRef.current;
+    const total = Math.max(totalWatchedRef.current, furthest);
+    // Only a card that was actually shown counts; a quick swipe-away is still
+    // recorded (it tells the feed what the viewer doesn't want).
+    if (!watchStartRef.current) return;
+    const onScreenSeconds = (Date.now() - watchStartRef.current) / 1000;
+    watchStartRef.current = 0;
+    if (onScreenSeconds < 0.3) return;
     fetch(`/api/videos/${video.id}/view`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ watchSeconds: Math.round(watched), completed: watched >= video.duration - 1 }),
+      body: JSON.stringify({
+        watchSeconds: Math.round(total * 10) / 10,
+        completed: furthest >= video.duration - 1 || total >= video.duration,
+      }),
       keepalive: true,
     }).catch(() => {});
     maxWatchedRef.current = 0;
+    totalWatchedRef.current = 0;
+    lastTimeRef.current = 0;
   }
 
   // Load the adaptive stream (or original file) only for the card on screen
@@ -169,6 +184,9 @@ export function VideoCard({
     if (!el || !el.duration) return;
     setProgress((el.currentTime / el.duration) * 100);
     maxWatchedRef.current = Math.max(maxWatchedRef.current, el.currentTime);
+    const delta = el.currentTime - lastTimeRef.current;
+    if (delta > 0 && delta < 1.5) totalWatchedRef.current += delta; // ignores seeks and the jump back on loop
+    lastTimeRef.current = el.currentTime;
     if (video.captions?.length) {
       const seg = video.captions.find((s) => el.currentTime >= s.start && el.currentTime <= s.end);
       setActiveCaption(seg?.text ?? "");

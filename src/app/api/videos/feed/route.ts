@@ -1,10 +1,12 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonOk, withErrorHandling } from "@/lib/api";
 import { videoInclude, serializeVideo } from "@/lib/serialize";
 import { getFollowingIdSet } from "@/lib/social";
-import { getHashtagAffinity, getNegativeSignal, matchesKeywordFilter, diversifyByAuthor } from "@/lib/ranking";
+import { getNegativeSignal, matchesKeywordFilter } from "@/lib/ranking";
+import { getTasteProfile, scoreCandidate, pickPage, type Candidate } from "@/lib/recommend";
+import { refreshStreamStatus } from "@/lib/video-stream";
 
 const PAGE_SIZE = 6;
 const CANDIDATE_POOL_SIZE = 300;
@@ -37,42 +39,61 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     return jsonOk({ videos: serialized, nextOffset: videos.length === PAGE_SIZE ? offset + PAGE_SIZE : null });
   }
 
+  // Videos already in this scrolling session (sent by the client) are never
+  // repeated on the next page.
+  const exclude = new Set(
+    (req.nextUrl.searchParams.get("exclude") || "").split(",").filter(Boolean).slice(0, 300)
+  );
+
   // Everything the ranking needs, fetched in parallel rather than one after
   // another — each query is a round trip to the database.
-  const [negative, affinity, settings] = await Promise.all([
+  const [negative, profile, settings] = await Promise.all([
     viewer
       ? getNegativeSignal(viewer.id)
       : { videoIds: new Set<string>(), hashtagPenalty: new Map<string, number>(), creatorPenalty: new Map<string, number>() },
-    viewer ? getHashtagAffinity(viewer.id) : new Map<string, number>(),
+    viewer ? getTasteProfile(viewer.id) : null,
     viewer ? prisma.userSettings.findUnique({ where: { userId: viewer.id }, select: { keywordFilters: true } }) : null,
   ]);
 
-  // For You: score-based ranking over a bounded candidate pool — the most
-  // recent CANDIDATE_POOL_SIZE published videos. Freshness already decays to
-  // 0 past 72 hours, so this doesn't change what tends to rank highly; it
-  // just stops every feed request from scanning the entire video catalog.
-  // Only the few fields the score uses are loaded here; the full video
-  // details (author, sound, photos...) are loaded below for the page only.
-  const all = await prisma.video.findMany({
-    where: {
-      status: "published",
-      ...(excludedAuthorIds.length ? { userId: { notIn: excludedAuthorIds } } : {}),
-      ...(negative.videoIds.size ? { id: { notIn: [...negative.videoIds] } } : {}),
-    },
-    select: {
-      id: true,
-      userId: true,
-      caption: true,
-      createdAt: true,
-      analytics: { select: { views: true, likes: true, comments: true, shares: true, saves: true, completionRate: true } },
-      hashtags: { select: { hashtag: { select: { tag: true } } } },
-      _count: { select: { likes: true, comments: true, shares: true, saves: true } },
-    },
-    orderBy: { createdAt: "desc" },
-    take: CANDIDATE_POOL_SIZE,
-  });
+  // Candidate pool: the newest videos, the best-performing videos of the last
+  // month, and recent posts from followed creators. Only the few fields the
+  // score uses are loaded; full details are loaded below for the page only.
+  const baseWhere = {
+    status: "published",
+    privacy: "everyone",
+    ...(excludedAuthorIds.length ? { userId: { notIn: excludedAuthorIds } } : {}),
+    id: { notIn: [...negative.videoIds, ...exclude] },
+  };
+  const candidateSelect = {
+    id: true,
+    userId: true,
+    soundId: true,
+    caption: true,
+    createdAt: true,
+    analytics: { select: { views: true, likes: true, comments: true, shares: true, saves: true, completionRate: true } },
+    hashtags: { select: { hashtag: { select: { tag: true } } } },
+    _count: { select: { likes: true, comments: true, shares: true, saves: true } },
+  } as const;
+  const [newest, popular, followed] = await Promise.all([
+    prisma.video.findMany({ where: baseWhere, select: candidateSelect, orderBy: { createdAt: "desc" }, take: CANDIDATE_POOL_SIZE }),
+    prisma.video.findMany({
+      where: { ...baseWhere, createdAt: { gte: new Date(Date.now() - 30 * 86_400_000) } },
+      select: candidateSelect,
+      orderBy: { analytics: { views: "desc" } },
+      take: 150,
+    }),
+    followingIds.size
+      ? prisma.video.findMany({
+          where: { ...baseWhere, userId: { in: [...followingIds].filter((id) => !excludedAuthorIds.includes(id)) } },
+          select: candidateSelect,
+          orderBy: { createdAt: "desc" },
+          take: 60,
+        })
+      : [],
+  ]);
+  const unique = new Map([...newest, ...popular, ...followed].map((v) => [v.id, v]));
 
-  if (all.length === 0) return jsonOk({ videos: [], nextOffset: null, empty: true });
+  if (unique.size === 0) return jsonOk({ videos: [], nextOffset: null, empty: offset === 0 });
 
   let interests: string[] = [];
   try {
@@ -88,9 +109,9 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     keywordFilters = [];
   }
 
-  const daySeed = new Date().toISOString().slice(0, 10);
-  const jitterSeed = `${viewer?.id ?? "anon"}-${daySeed}`;
-
+  // Small, stable-per-page randomness so refreshes don't show the exact
+  // same order, without reshuffling while someone is scrolling.
+  const jitterSeed = `${viewer?.id ?? "anon"}-${new Date().toISOString().slice(0, 13)}-${offset}`;
   function hashJitter(id: string) {
     let h = 0;
     const s = jitterSeed + id;
@@ -98,52 +119,41 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
     return (Math.abs(h) % 1000) / 1000; // 0..1
   }
 
-  const scored = all
+  const ctx = { profile, interests, followingIds, negative, jitter: hashJitter };
+  const scored = [...unique.values()]
     .filter((v) => !matchesKeywordFilter(v.caption, v.hashtags.map((h) => h.hashtag.tag), keywordFilters))
     .map((v) => {
-      const hashtags = v.hashtags.map((h) => h.hashtag.tag);
       const a = v.analytics;
-      const counts = {
+      const c: Candidate = {
+        id: v.id,
+        userId: v.userId,
+        soundId: v.soundId,
+        createdAt: v.createdAt,
+        tags: v.hashtags.map((h) => h.hashtag.tag),
         views: a?.views ?? 0,
         likes: (a?.likes ?? 0) + v._count.likes,
         comments: (a?.comments ?? 0) + v._count.comments,
         shares: (a?.shares ?? 0) + v._count.shares,
         saves: (a?.saves ?? 0) + v._count.saves,
+        completionRate: a && a.views > 0 ? a.completionRate : null,
       };
-      const ageHours = (Date.now() - v.createdAt.getTime()) / 3600000;
-      const freshness = Math.max(0, 72 - ageHours) * 40; // newer videos ranked higher, decays over 3 days
-      const engagement =
-        counts.views * 0.002 + counts.likes * 0.6 + counts.comments * 1.2 + counts.shares * 1.5 + counts.saves * 1.0;
-      const completionBonus = (a?.completionRate ?? 0.4) * 3000;
-      // Static onboarding interests give a flat bonus; real behavior (likes,
-      // completed watches) gives a scaled bonus once the viewer has any history,
-      // so the feed adapts to what they actually engage with over time.
-      const staticInterestBonus = hashtags.some((h) => interests.includes(h)) ? 4000 : 0;
-      const affinityBonus = hashtags.reduce((sum, h) => sum + (affinity.get(h) ?? 0), 0) * 250;
-      const followBonus = followingIds.has(v.userId) ? 2500 : 0;
-      const jitter = hashJitter(v.id) * 1500;
-      // "Not Interested" pushes down similar creators/hashtags rather than
-      // just hiding the one video (which is already excluded from `all`).
-      const negativePenalty =
-        (negative.creatorPenalty.get(v.userId) ?? 0) * 3000 +
-        hashtags.reduce((sum, h) => sum + (negative.hashtagPenalty.get(h) ?? 0), 0) * 800;
-      const score =
-        freshness + engagement + completionBonus + staticInterestBonus + affinityBonus + followBonus + jitter - negativePenalty;
-      return { id: v.id, dto: { user: { id: v.userId } }, score };
+      return { c, score: scoreCandidate(c, ctx) };
     });
 
-  if (scored.length === 0) return jsonOk({ videos: [], nextOffset: null, empty: true });
+  if (scored.length === 0) return jsonOk({ videos: [], nextOffset: null, empty: offset === 0 });
 
-  scored.sort((a, b) => b.score - a.score);
-  const pageSlice = scored.slice(offset, offset + PAGE_SIZE);
-  const pageIds = diversifyByAuthor(pageSlice).map((s) => s.id);
+  const pageIds = pickPage(scored, PAGE_SIZE, profile?.seen ?? new Map()).map((c) => c.id);
   const full = await prisma.video.findMany({ where: { id: { in: pageIds } }, include: videoInclude(viewer?.id) });
   const byId = new Map(full.map((v) => [v.id, v]));
   const page = pageIds.flatMap((id) => {
     const v = byId.get(id);
     return v ? [serializeVideo(v, followingIds)] : [];
   });
-  const nextOffset = offset + PAGE_SIZE < scored.length ? offset + PAGE_SIZE : offset % scored.length; // loop with fresh jitter next round
 
-  return jsonOk({ videos: page, nextOffset: page.length ? nextOffset : null });
+  // Videos still encoding for adaptive streaming get re-checked in the
+  // background, so streaming works even if a Cloudflare webhook was missed.
+  const pending = full.filter((v) => v.streamUid && !v.hlsUrl && Date.now() - v.createdAt.getTime() > 60_000).slice(0, 3);
+  if (pending.length) after(() => Promise.all(pending.map((v) => refreshStreamStatus(v.id).catch(() => null))));
+
+  return jsonOk({ videos: page, nextOffset: page.length ? offset + page.length : null });
 });

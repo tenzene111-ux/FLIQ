@@ -18,5 +18,22 @@ export const POST = withErrorHandling<{ id: string }>(async (req, { params }) =>
     data: { videoId: video.id, userId: viewer?.id, watchSeconds: data.watchSeconds, completed: data.completed },
   });
 
+  // Keep the video's running totals current: view count, average watch time
+  // and completion rate feed the For You ranking and creator analytics.
+  // One atomic statement, so simultaneous views can't overwrite each other.
+  const watched = Math.min(data.watchSeconds, Math.max(video.duration, 1) * 3);
+  const completed = data.completed ? 1 : 0;
+  const updated = await prisma.$executeRaw`
+    UPDATE "VideoAnalytics" SET
+      "avgWatchSeconds" = ("avgWatchSeconds" * "views" + ${watched}) / ("views" + 1),
+      "completionRate" = ("completionRate" * "views" + ${completed}) / ("views" + 1),
+      "views" = "views" + 1
+    WHERE "videoId" = ${video.id}`;
+  if (updated === 0) {
+    await prisma.videoAnalytics
+      .create({ data: { videoId: video.id, views: 1, avgWatchSeconds: watched, completionRate: completed } })
+      .catch(() => {}); // created concurrently by another view
+  }
+
   return jsonOk({ ok: true });
 });
