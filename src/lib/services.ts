@@ -1,0 +1,164 @@
+import { getStripe } from "@/lib/stripe";
+import { sendEmail } from "@/lib/mailer";
+
+/**
+ * Every outside service Fliq can use, what it unlocks, which settings
+ * (Vercel environment variables) it needs, and a live check that the keys
+ * actually work. Powers Admin → Services. Only reports whether a setting is
+ * present — values are never sent to the browser.
+ */
+export type ServiceId = "cloudflare" | "stripe" | "email" | "google" | "apple" | "captions" | "storage";
+
+export type ServiceDef = {
+  id: ServiceId;
+  name: string;
+  unlocks: string;
+  required: string[];
+  optional?: string[];
+  /** Exact value a setting must have, e.g. STORAGE_PROVIDER=vercel-blob */
+  expect?: Record<string, string>;
+  setupUrl: string;
+  steps: string[];
+  cost: string;
+};
+
+export const SERVICES: ServiceDef[] = [
+  {
+    id: "storage",
+    name: "Video & photo storage (Vercel Blob)",
+    unlocks: "Uploads that survive redeploys. Without it, new uploads disappear on Vercel.",
+    required: ["STORAGE_PROVIDER", "BLOB_READ_WRITE_TOKEN"],
+    expect: { STORAGE_PROVIDER: "vercel-blob" },
+    setupUrl: "https://vercel.com/dashboard/stores",
+    steps: [
+      "Vercel → your project → Storage → Create → Blob, and connect it to the project (adds BLOB_READ_WRITE_TOKEN).",
+      "Add STORAGE_PROVIDER = vercel-blob.",
+    ],
+    cost: "Free tier, then pay per GB.",
+  },
+  {
+    id: "cloudflare",
+    name: "Smooth streaming & live video (Cloudflare Stream)",
+    unlocks: "Fast adaptive video playback and real live video for LIVE viewers.",
+    required: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_STREAM_TOKEN", "NEXT_PUBLIC_APP_URL"],
+    optional: ["CLOUDFLARE_STREAM_WEBHOOK_SECRET"],
+    setupUrl: "https://dash.cloudflare.com/?to=/:account/stream",
+    steps: [
+      "Cloudflare dashboard → Stream → subscribe.",
+      "Copy your Account ID into CLOUDFLARE_ACCOUNT_ID.",
+      "My Profile → API Tokens → Create token with the \"Stream: Edit\" permission → CLOUDFLARE_STREAM_TOKEN.",
+      "NEXT_PUBLIC_APP_URL = your site address, e.g. https://fliq-beta.vercel.app",
+    ],
+    cost: "From $5/month (1,000 stored minutes) + $1 per 1,000 minutes watched.",
+  },
+  {
+    id: "stripe",
+    name: "Coin purchases & payouts (Stripe)",
+    unlocks: "Buying coins with real money, and paying creators.",
+    required: ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
+    setupUrl: "https://dashboard.stripe.com/apikeys",
+    steps: [
+      "Stripe dashboard → Developers → API keys → copy the Secret key → STRIPE_SECRET_KEY (start with a test key, sk_test_...).",
+      "Developers → Webhooks → Add endpoint: <your site>/api/webhooks/stripe, events checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, checkout.session.async_payment_failed → copy the Signing secret → STRIPE_WEBHOOK_SECRET.",
+    ],
+    cost: "No monthly fee; 2.9% + 30¢ per card payment (US).",
+  },
+  {
+    id: "email",
+    name: "Email (Resend)",
+    unlocks: "Password reset and email verification emails.",
+    required: ["EMAIL_PROVIDER", "RESEND_API_KEY", "EMAIL_FROM"],
+    expect: { EMAIL_PROVIDER: "resend" },
+    setupUrl: "https://resend.com/api-keys",
+    steps: [
+      "resend.com → Domains → add and verify your domain.",
+      "API Keys → create one → RESEND_API_KEY.",
+      "EMAIL_PROVIDER = resend, EMAIL_FROM = Fliq <noreply@yourdomain.com>.",
+    ],
+    cost: "Free up to 3,000 emails/month.",
+  },
+  {
+    id: "google",
+    name: "Sign in with Google",
+    unlocks: "The \"Continue with Google\" button.",
+    required: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
+    setupUrl: "https://console.cloud.google.com/apis/credentials",
+    steps: [
+      "Google Cloud Console → APIs & Services → OAuth consent screen: set it up (External).",
+      "Credentials → Create credentials → OAuth client ID → Web application.",
+      "Authorized redirect URI: <your site>/api/auth/google/callback",
+      "Copy the Client ID and Client secret into GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.",
+    ],
+    cost: "Free.",
+  },
+  {
+    id: "apple",
+    name: "Sign in with Apple",
+    unlocks: "The \"Continue with Apple\" button.",
+    required: ["APPLE_CLIENT_ID", "APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY"],
+    setupUrl: "https://developer.apple.com/account/resources/identifiers/list/serviceId",
+    steps: [
+      "Needs an Apple Developer Program membership.",
+      "Certificates, IDs & Profiles → Identifiers → add a Services ID with Sign in with Apple; return URL <your site>/api/auth/apple/callback → APPLE_CLIENT_ID.",
+      "Keys → create a key with Sign in with Apple → APPLE_KEY_ID, and paste the .p8 file contents into APPLE_PRIVATE_KEY.",
+      "Your Team ID (top right of the developer site) → APPLE_TEAM_ID.",
+    ],
+    cost: "$99/year Apple Developer membership.",
+  },
+  {
+    id: "captions",
+    name: "Auto-captions (OpenAI Whisper)",
+    unlocks: "The Captions toggle in the editor writes real subtitles.",
+    required: ["OPENAI_API_KEY"],
+    setupUrl: "https://platform.openai.com/api-keys",
+    steps: ["platform.openai.com → API keys → Create → OPENAI_API_KEY (add a few dollars of credit)."],
+    cost: "About $0.006 per minute of video.",
+  },
+];
+
+export type ServiceStatus = { id: ServiceId; state: "ready" | "partial" | "off"; missing: string[]; wrong: string[] };
+
+export function serviceStatus(def: ServiceDef): ServiceStatus {
+  const missing = def.required.filter((k) => !process.env[k]?.trim());
+  const wrong = Object.entries(def.expect ?? {})
+    .filter(([k, v]) => process.env[k] && process.env[k] !== v)
+    .map(([k, v]) => `${k} should be "${v}"`);
+  const state = missing.length === 0 && wrong.length === 0 ? "ready" : missing.length === def.required.length ? "off" : "partial";
+  return { id: def.id, state, missing, wrong };
+}
+
+/** Makes one cheap real call with the configured keys. Returns a plain-language result. */
+export async function testService(id: ServiceId, adminEmail: string): Promise<{ ok: boolean; message: string }> {
+  try {
+    switch (id) {
+      case "cloudflare": {
+        const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/stream?limit=1`, {
+          headers: { Authorization: `Bearer ${process.env.CLOUDFLARE_STREAM_TOKEN}` },
+        });
+        return res.ok ? { ok: true, message: "Cloudflare accepted the keys." } : { ok: false, message: `Cloudflare rejected the keys (${res.status}). Check the Account ID and that the token has Stream: Edit.` };
+      }
+      case "stripe": {
+        const account = await getStripe().balance.retrieve();
+        return { ok: true, message: `Stripe accepted the key (${account.livemode ? "live" : "test"} mode).` };
+      }
+      case "email": {
+        await sendEmail({ to: adminEmail, subject: "Fliq test email", html: "<p>Email is working. 🎉</p>" });
+        return { ok: true, message: `Test email sent to ${adminEmail}.` };
+      }
+      case "captions": {
+        const res = await fetch("https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` } });
+        return res.ok ? { ok: true, message: "OpenAI accepted the key." } : { ok: false, message: `OpenAI rejected the key (${res.status}).` };
+      }
+      case "storage": {
+        const { list } = await import("@vercel/blob");
+        await list({ limit: 1 });
+        return { ok: true, message: "Vercel Blob is reachable." };
+      }
+      case "google":
+      case "apple":
+        return { ok: true, message: "Settings are present. Try the sign-in button on the login page to finish checking." };
+    }
+  } catch (err) {
+    return { ok: false, message: err instanceof Error ? err.message.slice(0, 300) : "The check failed." };
+  }
+}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Users, Video, Flag, Wand2 } from "lucide-react";
+import { LayoutDashboard, Users, Video, Flag, Wand2, Plug } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const ITEMS = [
@@ -11,6 +11,7 @@ const ITEMS = [
   { href: "/admin/videos", label: "Videos", icon: Video },
   { href: "/admin/reports", label: "Reports", icon: Flag },
   { href: "/admin/create-funnel", label: "Create Funnel", icon: Wand2 },
+  { href: "/admin/services", label: "Services", icon: Plug },
 ];
 
 export function AdminNav({ horizontal }: { horizontal?: boolean }) {
