@@ -4,6 +4,7 @@ import { withAuth, jsonError, jsonOk, withErrorHandling } from "@/lib/api";
 import { PUBLIC_USER_SELECT, getCurrentUser } from "@/lib/auth";
 import { logLiveEvent } from "@/lib/live-events";
 import { notifyFollowersLive } from "@/lib/notify-live";
+import { isAgoraConfigured } from "@/lib/agora";
 
 export const GET = withErrorHandling(async (req) => {
   const viewer = await getCurrentUser();
@@ -37,6 +38,8 @@ const schema = z.object({
   guestsEnabled: z.boolean().default(false),
   maxGuests: z.number().int().min(1).max(8).default(3),
   scheduledFor: z.string().datetime().optional(),
+  // Phone apps go live through Agora; the website through Cloudflare (WHIP).
+  videoProvider: z.enum(["cloudflare", "agora"]).default("cloudflare"),
 });
 
 export const POST = withAuth(async (req, { user }) => {
@@ -44,6 +47,7 @@ export const POST = withAuth(async (req, { user }) => {
   const parsed = schema.safeParse(body);
   if (!parsed.success) return jsonError("Give your live stream a title and category", 422);
   const data = parsed.data;
+  if (data.videoProvider === "agora" && !isAgoraConfigured()) return jsonError("Live rooms aren't set up yet", 503);
 
   if (data.scheduledFor) {
     const when = new Date(data.scheduledFor);
@@ -58,6 +62,7 @@ export const POST = withAuth(async (req, { user }) => {
         giftsEnabled: data.giftsEnabled,
         guestsEnabled: data.guestsEnabled,
         maxGuests: data.maxGuests,
+        videoProvider: data.videoProvider,
         status: "scheduled",
         scheduledFor: when,
       },
@@ -79,6 +84,7 @@ export const POST = withAuth(async (req, { user }) => {
       giftsEnabled: data.giftsEnabled,
       guestsEnabled: data.guestsEnabled,
       maxGuests: data.maxGuests,
+      videoProvider: data.videoProvider,
       status: "live",
       viewerCount: 0,
     },

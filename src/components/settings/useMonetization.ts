@@ -6,7 +6,7 @@ export interface MonetizationData {
   joined: boolean;
   eligibility: { eligible: boolean; checks: { id: string; label: string; have: number; need: number; met: boolean }[] };
   creatorSharePercent: number;
-  earnings: { cashableCoins: number; cashableCents: number; last30DaysCoins: number; lifetimeCoins: number; lifetimeCents: number };
+  earnings: { cashableDiamonds: number; cashableCents: number; last30DaysDiamonds: number; lifetimeDiamonds: number; lifetimeCents: number };
   payouts: {
     available: boolean;
     connected: boolean;

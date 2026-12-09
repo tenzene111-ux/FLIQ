@@ -29,7 +29,7 @@ import { Button } from "@/components/ui/Button";
 import { Sheet } from "@/components/ui/Sheet";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { useCameraRecorder } from "@/hooks/useCameraRecorder";
-import { useLiveBroadcast, useLivePlayback } from "@/hooks/useLiveVideo";
+import { useAgoraPlayback, useLiveBroadcast, useLivePlayback } from "@/hooks/useLiveVideo";
 import { useAuthStore } from "@/store/auth";
 import { toast } from "@/store/toast";
 import { ShareMenuSheet } from "@/components/share/ShareMenuSheet";
@@ -68,6 +68,7 @@ interface StreamInfo {
   coinsEarned: number;
   isHost: boolean;
   whepUrl: string | null;
+  videoProvider: "cloudflare" | "agora";
   role: "creator" | "moderator" | "co-host" | "viewer";
   followStatus: "none" | "pending" | "accepted";
   pinnedMessage: LiveEvent | null;
@@ -99,7 +100,10 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
   const cam = useCameraRecorder({ enabled: onCamera });
   // Host's camera goes out to viewers; viewers (and co-hosts' host tile) watch it.
   const broadcastStatus = useLiveBroadcast(id, cam.mediaStream, Boolean(stream?.isHost && stream.status === "live"));
-  const playback = useLivePlayback(stream && !stream.isHost ? stream.whepUrl : null);
+  const isAgora = stream?.videoProvider === "agora";
+  const whepPlayback = useLivePlayback(stream && !stream.isHost && !isAgora ? stream.whepUrl : null);
+  const agoraPlayback = useAgoraPlayback(stream && !stream.isHost && isAgora && stream.status === "live" ? stream.id : null);
+  const playback = isAgora ? agoraPlayback : whepPlayback;
   const [viewerMuted, setViewerMuted] = useState(true);
   const [followStatus, setFollowStatus] = useState<"none" | "pending" | "accepted">("none");
   const [error, setError] = useState(false);
@@ -400,7 +404,7 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
             </div>
           )}
         </div>
-      ) : stream?.whepUrl ? (
+      ) : stream?.whepUrl || isAgora ? (
         <div className="absolute inset-0 bg-black">
           <video ref={playback.videoRef} autoPlay playsInline muted={viewerMuted} className="absolute inset-0 w-full h-full object-cover" />
           {playback.status !== "playing" && (

@@ -7,7 +7,7 @@ import { sendEmail } from "@/lib/mailer";
  * actually work. Powers Admin → Services. Only reports whether a setting is
  * present — values are never sent to the browser.
  */
-export type ServiceId = "redis" | "cloudflare" | "stripe" | "email" | "google" | "apple" | "captions" | "storage";
+export type ServiceId = "redis" | "agora" | "cloudflare" | "stripe" | "email" | "google" | "apple" | "captions" | "storage";
 
 export type ServiceDef = {
   id: ServiceId;
@@ -46,6 +46,20 @@ export const SERVICES: ServiceDef[] = [
       "Vercel → your project → Storage → Create → Upstash for Redis (free tier), pick the region closest to your database, and connect it to the project. It adds KV_REST_API_URL and KV_REST_API_TOKEN automatically.",
     ],
     cost: "Free up to 500,000 commands/month, then pay as you go.",
+  },
+  {
+    id: "agora",
+    name: "Live rooms in the phone app (Agora)",
+    unlocks: "Going LIVE and watching from the phone apps, with co-hosts on stage. Later: PK battles and audio rooms.",
+    required: ["AGORA_APP_ID", "AGORA_APP_CERTIFICATE"],
+    setupUrl: "https://console.agora.io/",
+    steps: [
+      "Sign up at console.agora.io and create a project with \"Secured mode: App ID + Token\".",
+      "Copy the project's App ID into AGORA_APP_ID and its Primary Certificate into AGORA_APP_CERTIFICATE.",
+      "Ask Agora support to turn on \"co-host authentication\" for the project, so only the host and invited co-hosts can send video.",
+      "Put the same App ID in the phone app build (see mobile/README.md).",
+    ],
+    cost: "10,000 free minutes a month, then about $1.99 per 1,000 viewer-minutes (HD video) or $0.59 (audio).",
   },
   {
     id: "cloudflare",
@@ -173,6 +187,13 @@ export async function testService(id: ServiceId, adminEmail: string): Promise<{ 
         const { kv } = await import("@/lib/kv");
         await kv().set("health:ping", "1", { px: 60_000 });
         return { ok: true, message: "Redis is reachable." };
+      }
+      case "agora": {
+        const { buildRoomPass } = await import("@/lib/agora");
+        const pass = buildRoomPass("health-check", "admin", "subscriber");
+        return pass.token
+          ? { ok: true, message: "Room passes can be made. Go live from the phone app to finish checking." }
+          : { ok: false, message: "Couldn't make a room pass. Check the App ID and certificate." };
       }
       case "google":
       case "apple":

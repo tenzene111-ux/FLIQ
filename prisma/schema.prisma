@@ -85,6 +85,7 @@ model User {
   coinPurchases      CoinPurchase[]
   creatorAccount     CreatorAccount?
   payouts            Payout[]
+  ledgerEntries      LedgerEntry[]
   promotions         Promotion[]
 
   @@index([username])
@@ -580,6 +581,7 @@ model LiveStream {
   slowModeSeconds Int       @default(0) // 0 = off; minimum seconds between a viewer's chat messages
   pinnedMessageId String? // ephemeral live-chat event id (chat isn't persisted)
   coinsEarned     Int       @default(0) // aggregate gift earnings during this stream
+  videoProvider   String    @default("cloudflare") // cloudflare (browser WHIP/WHEP) | agora (phone app live rooms; channel name = this id)
   liveInputUid    String? // Cloudflare Stream live input carrying the host's camera (WebRTC); its publish URL is a secret and is never stored
   whepUrl         String? // public WebRTC playback URL viewers watch
   scheduledFor    DateTime?
@@ -674,8 +676,8 @@ model Gift {
 model UserWallet {
   id          String   @id @default(cuid())
   userId      String   @unique
-  balance     Int      @default(500) // starter grant on first creation; increases via real Stripe purchases or received gifts
-  earnedCoins Int      @default(0) // coins received as gifts — the part of the balance a creator can cash out (capped by balance)
+  balance     Int      @default(0) // coins (new wallets get a starter grant through the ledger): bought, spent on gifts, never cashed out. Every change is mirrored in LedgerEntry
+  diamonds    Int      @default(0) // host earnings from gifts received; cashed out through payouts (see creator-money.ts)
   updatedAt   DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -720,9 +722,11 @@ model GiftTransaction {
   recipientId  String
   liveStreamId String?
   giftId       String
-  quantity     Int      @default(1)
-  coinAmount   Int
-  createdAt    DateTime @default(now())
+  quantity      Int      @default(1)
+  coinAmount    Int
+  diamondAmount Int      @default(0) // what the recipient earned from this gift
+  requestId     String?  @unique // sent by the app so a retried or double-tapped gift is only charged once
+  createdAt     DateTime @default(now())
 
   sender     User        @relation("giftSender", fields: [senderId], references: [id], onDelete: Cascade)
   recipient  User        @relation("giftRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
@@ -834,7 +838,8 @@ model CreatorAccount {
 model Payout {
   id               String   @id @default(cuid())
   userId           String
-  coins            Int
+  coins            Int      @default(0) // legacy: payouts before diamonds existed
+  diamonds         Int      @default(0)
   amountCents      Int
   currency         String   @default("usd")
   status           String   @default("pending") // pending | paid | failed
@@ -866,4 +871,26 @@ model Promotion {
 
   @@index([status])
   @@index([videoId])
+}
+
+// ---------------------------------------------------------------------------
+// Money ledger: one row per change to a wallet's coins or diamonds. Rows are
+// only ever added, never edited, so balances can always be explained and
+// audited. See src/lib/ledger.ts.
+// ---------------------------------------------------------------------------
+
+model LedgerEntry {
+  id           String   @id @default(cuid())
+  userId       String
+  currency     String // coins | diamonds
+  amount       Int // positive = credit, negative = debit
+  balanceAfter Int
+  kind         String // opening | starter | purchase | gift_sent | gift_received | payout | payout_reversal | adjustment
+  refId        String? // the GiftTransaction, CoinPurchase or Payout this belongs to
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([kind, refId, userId, currency])
+  @@index([userId, createdAt])
 }

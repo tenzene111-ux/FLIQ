@@ -46,6 +46,9 @@ jobs:
       UPSTASH_REDIS_REST_URL: http://localhost:8079
       UPSTASH_REDIS_REST_TOKEN: ci-token
       NEXT_TELEMETRY_DISABLED: "1"
+      # Placeholder Agora keys (not a real project) so room passes can be made in tests.
+      AGORA_APP_ID: 0123456789abcdef0123456789abcdef
+      AGORA_APP_CERTIFICATE: fedcba9876543210fedcba9876543210
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
