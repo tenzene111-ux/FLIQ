@@ -1,4 +1,6 @@
+import { after } from "next/server";
 import { prisma } from "@/lib/db";
+import { sendToStream } from "@/lib/video-stream";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { getStorage, MAX_VIDEO_BYTES, MAX_IMAGE_BYTES, ALLOWED_IMAGE_TYPES } from "@/lib/storage";
 import { extractHashtags, extractMentions } from "@/lib/utils";
@@ -165,6 +167,9 @@ export const POST = withAuth(async (req, { user }) => {
       include: videoInclude(user.id),
     });
   }
+
+  // Adaptive streaming: encode in the background so posting stays instant.
+  if (status === "published" && postType === "video") after(() => sendToStream(video.id));
 
   const followingIds = await getFollowingIdSet(user.id);
   return jsonOk({ video: serializeVideo(finalVideo, followingIds) }, 201);

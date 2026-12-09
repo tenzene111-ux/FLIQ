@@ -30,6 +30,7 @@ export interface VideoDTO {
   caption: string;
   postType: string;
   videoUrl: string | null;
+  hlsUrl?: string | null;
   photos: string[];
   thumbnailUrl: string;
   duration: number;

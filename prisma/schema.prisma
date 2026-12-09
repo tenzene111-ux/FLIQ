@@ -214,6 +214,8 @@ model Video {
   allowDownload   Boolean   @default(true)
   allowSoundReuse Boolean   @default(true)
   allowReuse      Boolean   @default(true)
+  streamUid       String?   @unique // Cloudflare Stream video id, set once the upload is handed off for adaptive (HLS) encoding
+  hlsUrl          String? // adaptive stream playlist, set when Cloudflare Stream finishes encoding; players fall back to videoUrl until then
   captions        String? // JSON array of {start,end,text} segments from speech-to-text, null if not generated
   location        String?
   soundId         String?

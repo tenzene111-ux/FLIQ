@@ -29,6 +29,7 @@ import { useAuthStore } from "@/store/auth";
 import { toast } from "@/store/toast";
 import { cn, formatCount } from "@/lib/utils";
 import type { VideoDTO } from "@/types/models";
+import { useAdaptiveSource } from "@/hooks/useAdaptiveSource";
 import { EyeOff, Flag, Info, Pin, PinOff } from "lucide-react";
 
 export function VideoCard({
@@ -105,6 +106,15 @@ export function VideoCard({
     }).catch(() => {});
     maxWatchedRef.current = 0;
   }
+
+  // Load the adaptive stream (or original file) only for the card on screen
+  // and the next one up, so scrolling never competes for bandwidth.
+  useAdaptiveSource(videoRef, {
+    hlsUrl: isPhoto || errored ? null : video.hlsUrl,
+    fallbackUrl: video.videoUrl,
+    enabled: !isPhoto && !errored && (isActive || !!preload),
+    active: isActive,
+  });
 
   useEffect(() => {
     if (isPhoto) {
@@ -289,7 +299,6 @@ export function VideoCard({
       ) : !errored ? (
         <video
           ref={videoRef}
-          src={video.videoUrl ?? undefined}
           poster={video.thumbnailUrl}
           className="absolute inset-0 w-full h-full object-cover"
           loop
@@ -297,7 +306,14 @@ export function VideoCard({
           playsInline
           preload={isActive || preload ? "auto" : "none"}
           onTimeUpdate={handleTimeUpdate}
-          onError={() => setErrored(true)}
+          onPlaying={() => setPlaying(true)}
+          onError={(e) => {
+            const el = e.currentTarget;
+            // A failed adaptive stream switches to the original file instead.
+            if (el.dataset.failingOver) return void delete el.dataset.failingOver;
+            if (video.hlsUrl && el.getAttribute("src") === video.hlsUrl && video.videoUrl) return;
+            setErrored(true);
+          }}
           onClick={handleTap}
           onTouchEnd={handleTap}
         />

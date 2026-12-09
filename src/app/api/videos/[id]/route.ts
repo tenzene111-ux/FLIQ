@@ -1,4 +1,5 @@
-import { NextRequest } from "next/server";
+import { sendToStream } from "@/lib/video-stream";
+import { NextRequest, after } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonOk, withErrorHandling, withAuth } from "@/lib/api";
@@ -113,6 +114,8 @@ export const PATCH = withAuth<{ id: string }>(async (req: NextRequest, { user, p
       include: videoInclude(user.id),
     });
   }
+
+  if (publish && video.postType === "video") after(() => sendToStream(video.id));
 
   const followingIds = await getFollowingIdSet(user.id);
   return jsonOk({ video: serializeVideo(finalVideo, followingIds) });
