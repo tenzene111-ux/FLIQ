@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -67,7 +68,9 @@ export const PUBLIC_USER_SELECT = {
   createdAt: true,
 } as const;
 
-export async function getCurrentUser() {
+// Memoized per request: the root layout, the app layout and the page all ask
+// for the signed-in user, and without this each one hit the database again.
+export const getCurrentUser = cache(async () => {
   const userId = await getSessionUserId();
   if (!userId) return null;
   const user = await prisma.user.findUnique({
@@ -75,7 +78,7 @@ export async function getCurrentUser() {
     select: { ...PUBLIC_USER_SELECT, email: true, emailVerified: true, interests: true, usernameChangedAt: true },
   });
   return user;
-}
+});
 
 export async function requireUser() {
   const user = await getCurrentUser();

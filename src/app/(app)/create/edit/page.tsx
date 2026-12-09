@@ -37,9 +37,11 @@ import { DraftExitSheet } from "@/components/create/DraftExitSheet";
 
 const STICKER_EMOJIS = ["🔥", "✨", "💯", "😂", "❤️", "👀", "🎉", "😎", "🙌", "💃", "🎶", "⚡", "🌟", "😭", "🥳", "👍"];
 const EXPORT_RES = [
-  { id: "720p", w: 480, h: 854, label: "720p" },
-  { id: "1080p", w: 720, h: 1280, label: "1080p" },
-  { id: "4k", w: 1080, h: 1920, label: "4K" },
+  // Labels match the real output height (they used to say 720p/1080p/4K for
+  // what were actually 480p/720p/1080p exports).
+  { id: "720p", w: 480, h: 854, label: "480p" },
+  { id: "1080p", w: 720, h: 1280, label: "720p" },
+  { id: "4k", w: 1080, h: 1920, label: "1080p" },
 ] as const;
 const FPS_OPTIONS = [24, 30, 60] as const;
 

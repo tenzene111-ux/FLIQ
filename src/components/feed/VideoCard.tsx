@@ -295,7 +295,7 @@ export function VideoCard({
           loop
           muted={muted}
           playsInline
-          preload={isActive || preload ? "auto" : "metadata"}
+          preload={isActive || preload ? "auto" : "none"}
           onTimeUpdate={handleTimeUpdate}
           onError={() => setErrored(true)}
           onClick={handleTap}

@@ -152,7 +152,11 @@ export async function bakeVideo(opts: BakeOptions): Promise<BakeResult> {
   const combined = new MediaStream([...canvasStream.getVideoTracks(), ...(hasAudio ? destination.stream.getAudioTracks() : [])]);
 
   const chunks: Blob[] = [];
-  const recorder = new MediaRecorder(combined, { mimeType: pickMimeType(), videoBitsPerSecond: 4_000_000 });
+  // Scale bitrate with resolution: 4 Mbps was used for every size, which made
+  // 480p/720p uploads several times bigger than needed and slow to stream.
+  const pixels = width * height;
+  const videoBitsPerSecond = pixels > 1_000_000 ? 4_000_000 : pixels > 500_000 ? 2_500_000 : 1_200_000;
+  const recorder = new MediaRecorder(combined, { mimeType: pickMimeType(), videoBitsPerSecond });
   recorder.ondataavailable = (e) => {
     if (e.data.size > 0) chunks.push(e.data);
   };

@@ -12,7 +12,7 @@
     "lint": "eslint",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:seed": "tsx prisma/seed.ts",
+    "db:seed": "prisma db seed",
     "db:reset": "prisma migrate reset --force",
     "gen:seed-videos": "node scripts/gen-seed-videos.mjs"
   },
