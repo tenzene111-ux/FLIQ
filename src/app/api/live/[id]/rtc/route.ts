@@ -15,6 +15,7 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
       userId: true,
       status: true,
       videoProvider: true,
+      roomType: true,
       participants: { where: { status: "accepted" }, select: { userId: true } },
     },
   });
@@ -34,6 +35,7 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
 
   return jsonOk({
     ...buildRoomPass(stream.id, user.id, onStage ? "publisher" : "subscriber"),
+    roomType: stream.roomType,
     hostUid: agoraUid(stream.userId),
     stageUids: stream.participants.map((p) => agoraUid(p.userId)),
   });

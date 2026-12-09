@@ -125,6 +125,30 @@ async function main() {
     await call(demo, `/api/live/${roomId}/end`, { body: {} });
   }
 
+  // Audio room: a viewer asks to join the stage, the host lets them on, then removes them.
+  const audio = await call(demo, "/api/live", { body: { title: "CI audio room", category: "Chat", guestsEnabled: true, maxGuests: 8, videoProvider: "agora", roomType: "audio" } });
+  check("audio room starts", (audio.status === 201 || audio.status === 200) && audio.data?.stream?.roomType === "audio", `status ${audio.status}`);
+  const audioId = audio.data?.stream?.id;
+  if (audioId) {
+    const ask = await call(viewer, `/api/live/${audioId}/guests/request`, { body: {} });
+    check("viewer asks to join the stage", ask.status === 201, `status ${ask.status}`);
+    const hostView = await call(demo, `/api/live/${audioId}/stage`);
+    const viewerName = hostView.data?.requests?.[0]?.user?.username;
+    check("host sees the request", Boolean(viewerName), JSON.stringify(hostView.data));
+    if (viewerName) {
+      const let_in = await call(demo, `/api/live/${audioId}/guests/invite`, { body: { username: viewerName } });
+      check("host puts them on stage", let_in.status === 201 && let_in.data?.participant?.status === "accepted", `status ${let_in.status}`);
+      const seat = await call(viewer, `/api/live/${audioId}/stage`);
+      check("stage shows their seat", seat.data?.myStatus === "accepted" && seat.data?.seats?.length === 1);
+      const speakerPass = await call(viewer, `/api/live/${audioId}/rtc`);
+      check("someone on stage can speak", speakerPass.data?.role === "publisher" && speakerPass.data?.roomType === "audio", `role ${speakerPass.data?.role}`);
+      await call(demo, `/api/live/${audioId}/guests/${viewerName}`, { method: "DELETE" });
+      const after = await call(viewer, `/api/live/${audioId}/rtc`);
+      check("removed from stage means listen-only again", after.data?.role === "subscriber", `role ${after.data?.role}`);
+    }
+    await call(demo, `/api/live/${audioId}/end`, { body: {} });
+  }
+
   // Creator money endpoints respond.
   const money = await call(demo, "/api/creator/monetization");
   check("monetization loads", money.status === 200 && Array.isArray(money.data?.eligibility?.checks), `status ${money.status}`);

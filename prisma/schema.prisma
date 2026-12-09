@@ -581,6 +581,7 @@ model LiveStream {
   slowModeSeconds Int       @default(0) // 0 = off; minimum seconds between a viewer's chat messages
   pinnedMessageId String? // ephemeral live-chat event id (chat isn't persisted)
   coinsEarned     Int       @default(0) // aggregate gift earnings during this stream
+  roomType        String    @default("video") // video | audio (voice-only room with seats)
   videoProvider   String    @default("cloudflare") // cloudflare (browser WHIP/WHEP) | agora (phone app live rooms; channel name = this id)
   liveInputUid    String? // Cloudflare Stream live input carrying the host's camera (WebRTC); its publish URL is a secret and is never stored
   whepUrl         String? // public WebRTC playback URL viewers watch
@@ -608,7 +609,7 @@ model LiveParticipant {
   liveStreamId String
   userId       String
   role         String    @default("co-host") // co-host
-  status       String    @default("invited") // invited | accepted | declined | removed | left
+  status       String    @default("invited") // invited (host asked) | requested (viewer asked) | accepted | declined | left
   mutedByHost  Boolean   @default(false)
   invitedAt    DateTime  @default(now())
   joinedAt     DateTime?

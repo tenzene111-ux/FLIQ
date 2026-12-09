@@ -165,28 +165,28 @@ export function useAgoraPlayback(streamId: string | null | undefined) {
         await client.setClientRole("audience", { level: 1 });
         leave = () => client.leave();
 
-        const tracks: { video?: MediaStreamTrack; audio?: MediaStreamTrack } = {};
+        // The host's camera, plus the voices of everyone on stage (co-hosts,
+        // audio-room seats).
+        let video: MediaStreamTrack | undefined;
+        const voices = new Map<string | number, MediaStreamTrack>();
         const attach = () => {
           const el = videoRef.current;
           if (!el) return;
-          el.srcObject = new MediaStream([tracks.video, tracks.audio].filter((t): t is MediaStreamTrack => Boolean(t)));
+          el.srcObject = new MediaStream([...(video ? [video] : []), ...voices.values()]);
           el.play().catch(() => {});
-          if (tracks.video) setStatus("playing");
+          setStatus(video || voices.size > 0 ? "playing" : "waiting");
         };
 
         client.on("user-published", async (user, mediaType) => {
-          if (user.uid !== pass.hostUid) return; // co-host tiles come with the multi-host phase
+          if (mediaType === "video" && user.uid !== pass.hostUid) return; // co-host video tiles: phone app only for now
           await client.subscribe(user, mediaType);
-          if (mediaType === "video" && user.videoTrack) tracks.video = user.videoTrack.getMediaStreamTrack();
-          if (mediaType === "audio" && user.audioTrack) tracks.audio = user.audioTrack.getMediaStreamTrack();
+          if (mediaType === "video" && user.videoTrack) video = user.videoTrack.getMediaStreamTrack();
+          if (mediaType === "audio" && user.audioTrack) voices.set(user.uid, user.audioTrack.getMediaStreamTrack());
           attach();
         });
         client.on("user-unpublished", (user, mediaType) => {
-          if (user.uid !== pass.hostUid) return;
-          if (mediaType === "video") {
-            tracks.video = undefined;
-            setStatus("waiting");
-          } else tracks.audio = undefined;
+          if (mediaType === "video" && user.uid === pass.hostUid) video = undefined;
+          if (mediaType === "audio") voices.delete(user.uid);
           attach();
         });
         client.on("token-privilege-will-expire", async () => {
