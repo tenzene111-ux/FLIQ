@@ -50,13 +50,13 @@ export const SERVICES: ServiceDef[] = [
   {
     id: "agora",
     name: "Live rooms in the phone app (Agora)",
-    unlocks: "Going LIVE and watching from the phone apps, with co-hosts on stage. Later: PK battles and audio rooms.",
+    unlocks: "Going LIVE and watching from the phone apps, guests on stage, audio rooms and PK battles.",
     required: ["AGORA_APP_ID", "AGORA_APP_CERTIFICATE"],
     setupUrl: "https://console.agora.io/",
     steps: [
       "Sign up at console.agora.io and create a project with \"Secured mode: App ID + Token\".",
       "Copy the project's App ID into AGORA_APP_ID and its Primary Certificate into AGORA_APP_CERTIFICATE.",
-      "Ask Agora support to turn on \"co-host authentication\" for the project, so only the host and invited co-hosts can send video.",
+      "Ask Agora support to turn on \"co-host authentication\" for the project (so only the host and guests on stage can send video) and \"cross-channel media relay\" (needed for PK battles).",
       "Put the same App ID in the phone app build (see mobile/README.md).",
     ],
     cost: "10,000 free minutes a month, then about $1.99 per 1,000 viewer-minutes (HD video) or $0.59 (audio).",

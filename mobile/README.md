@@ -14,7 +14,14 @@ What's in it today:
 - Profiles: photo, follower stats, follow / unfollow, video grid you can swipe
   through, and sign out on your own profile
 - LIVE tab: see who's on air, go LIVE from the phone camera (flip camera,
-  mute), watch phone-app LIVEs, chat, hearts and gifts. Video runs through
+  mute), watch phone-app LIVEs, chat, hearts and gifts.
+- Multi-host: viewers ask to join the stage, the host lets them on (up to 3
+  guests share a grid), mutes or removes them. Audio rooms: voice only, the
+  host plus up to 8 seats, with a ring around whoever is talking.
+- PK battles: a host challenges another host for 3, 5 or 10 minutes; both
+  rooms see both hosts side by side, a score bar fed by gifts, a countdown,
+  each side's top gifters and the winner. Each host's camera is relayed into
+  the other room (Agora cross-channel media relay, which Agora must enable). Video runs through
   Agora; the server hands out a short-lived room pass for each room and keeps
   all coins and diamonds
 

@@ -581,6 +581,7 @@ model LiveStream {
   slowModeSeconds Int       @default(0) // 0 = off; minimum seconds between a viewer's chat messages
   pinnedMessageId String? // ephemeral live-chat event id (chat isn't persisted)
   coinsEarned     Int       @default(0) // aggregate gift earnings during this stream
+  roomType        String    @default("video") // video | audio (voice-only room with seats)
   videoProvider   String    @default("cloudflare") // cloudflare (browser WHIP/WHEP) | agora (phone app live rooms; channel name = this id)
   liveInputUid    String? // Cloudflare Stream live input carrying the host's camera (WebRTC); its publish URL is a secret and is never stored
   whepUrl         String? // public WebRTC playback URL viewers watch
@@ -598,6 +599,8 @@ model LiveStream {
   reports          Report[]
   notifications    Notification[]
   reminders        LiveReminder[]
+  pkAsRoomA        PkBattle[]        @relation("pkRoomA")
+  pkAsRoomB        PkBattle[]        @relation("pkRoomB")
 
   @@index([status])
   @@index([scheduledFor])
@@ -608,7 +611,7 @@ model LiveParticipant {
   liveStreamId String
   userId       String
   role         String    @default("co-host") // co-host
-  status       String    @default("invited") // invited | accepted | declined | removed | left
+  status       String    @default("invited") // invited (host asked) | requested (viewer asked) | accepted | declined | left
   mutedByHost  Boolean   @default(false)
   invitedAt    DateTime  @default(now())
   joinedAt     DateTime?
@@ -893,4 +896,33 @@ model LedgerEntry {
 
   @@unique([kind, refId, userId, currency])
   @@index([userId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// PK battles: two live rooms face off for a few minutes. Each host's video
+// is relayed into the other room, and gifts sent in a room during the
+// battle count toward its host's score. See src/lib/pk.ts.
+// ---------------------------------------------------------------------------
+
+model PkBattle {
+  id          String    @id @default(cuid())
+  roomAId     String // the inviting host's LIVE
+  roomBId     String // the invited host's LIVE
+  hostAId     String
+  hostBId     String
+  status      String    @default("invited") // invited | active | ended | declined | cancelled
+  durationSec Int       @default(300)
+  scoreA      Int       @default(0) // coins gifted in room A during the battle
+  scoreB      Int       @default(0)
+  winnerId    String? // null = draw (or not finished)
+  createdAt   DateTime  @default(now())
+  startedAt   DateTime?
+  endsAt      DateTime?
+  endedAt     DateTime?
+
+  roomA LiveStream @relation("pkRoomA", fields: [roomAId], references: [id], onDelete: Cascade)
+  roomB LiveStream @relation("pkRoomB", fields: [roomBId], references: [id], onDelete: Cascade)
+
+  @@index([roomAId, status])
+  @@index([roomBId, status])
 }

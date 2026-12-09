@@ -11,6 +11,8 @@ class LiveRoom {
     required this.giftsEnabled,
     required this.commentsOn,
     required this.videoProvider,
+    this.roomType = 'video',
+    this.guestsEnabled = false,
   });
 
   factory LiveRoom.fromJson(Map<String, dynamic> j) => LiveRoom(
@@ -22,6 +24,8 @@ class LiveRoom {
     giftsEnabled: (j['giftsEnabled'] as bool?) ?? false,
     commentsOn: (j['commentsOn'] as bool?) ?? true,
     videoProvider: (j['videoProvider'] as String?) ?? 'cloudflare',
+    roomType: (j['roomType'] as String?) ?? 'video',
+    guestsEnabled: (j['guestsEnabled'] as bool?) ?? false,
   );
 
   final String id;
@@ -36,6 +40,184 @@ class LiveRoom {
   /// 'cloudflare' rooms were started on the website.
   final String videoProvider;
   bool get playsInApp => videoProvider == 'agora';
+
+  /// 'audio' rooms are voice-only with seats; 'video' rooms show cameras.
+  final String roomType;
+  bool get isAudio => roomType == 'audio';
+
+  /// Whether viewers may ask to join the stage.
+  final bool guestsEnabled;
+}
+
+/// Someone on stage next to the host.
+class StageSeat {
+  StageSeat({required this.user, required this.uid, required this.mutedByHost});
+
+  factory StageSeat.fromJson(Map<String, dynamic> j) => StageSeat(
+    user: FliqUser.fromJson((j['user'] as Map).cast<String, dynamic>()),
+    uid: (j['uid'] as num).toInt(),
+    mutedByHost: (j['mutedByHost'] as bool?) ?? false,
+  );
+
+  final FliqUser user;
+  final int uid;
+  final bool mutedByHost;
+}
+
+/// Who is on stage, who is asking to join (host only) and where I stand.
+class StageState {
+  StageState({
+    required this.status,
+    required this.hostUid,
+    required this.maxGuests,
+    required this.viewerCount,
+    required this.seats,
+    required this.requests,
+    required this.myStatus,
+    required this.myMutedByHost,
+    this.pk,
+  });
+
+  factory StageState.fromJson(Map<String, dynamic> j) => StageState(
+    status: (j['status'] as String?) ?? 'live',
+    hostUid: (j['hostUid'] as num).toInt(),
+    maxGuests: (j['maxGuests'] as num?)?.toInt() ?? 3,
+    viewerCount: (j['viewerCount'] as num?)?.toInt() ?? 0,
+    seats: ((j['seats'] as List?) ?? const [])
+        .map((s) => StageSeat.fromJson((s as Map).cast<String, dynamic>()))
+        .toList(),
+    requests: ((j['requests'] as List?) ?? const [])
+        .map(
+          (r) => FliqUser.fromJson(
+            ((r as Map)['user'] as Map).cast<String, dynamic>(),
+          ),
+        )
+        .toList(),
+    myStatus: (j['myStatus'] as String?) ?? 'none',
+    myMutedByHost: (j['myMutedByHost'] as bool?) ?? false,
+    pk: j['pk'] is Map
+        ? PkBattle.fromJson((j['pk'] as Map).cast<String, dynamic>())
+        : null,
+  );
+
+  final String status; // live | ended
+  final int hostUid;
+  final int maxGuests;
+  final int viewerCount;
+  final List<StageSeat> seats;
+  final List<FliqUser> requests;
+
+  /// host | none | requested | invited | accepted
+  final String myStatus;
+  final bool myMutedByHost;
+
+  /// The PK battle this room is in (or just finished), if any.
+  final PkBattle? pk;
+}
+
+/// One side of a PK battle.
+class PkSide {
+  PkSide({
+    required this.host,
+    required this.score,
+    required this.topGifters,
+    this.roomId,
+    this.uid,
+  });
+
+  factory PkSide.fromJson(Map<String, dynamic> j) => PkSide(
+    host: FliqUser.fromJson((j['host'] as Map).cast<String, dynamic>()),
+    score: (j['score'] as num?)?.toInt() ?? 0,
+    roomId: j['roomId'] as String?,
+    uid: (j['uid'] as num?)?.toInt(),
+    topGifters: ((j['topGifters'] as List?) ?? const [])
+        .map(
+          (g) => (
+            user: FliqUser.fromJson(
+              ((g as Map)['user'] as Map).cast<String, dynamic>(),
+            ),
+            coins: (g['coins'] as num?)?.toInt() ?? 0,
+          ),
+        )
+        .toList(),
+  );
+
+  final FliqUser host;
+  final int score;
+  final List<({FliqUser user, int coins})> topGifters;
+
+  /// The other room and its host's Agora id (only for the opponent side).
+  final String? roomId;
+  final int? uid;
+}
+
+/// A PK battle as this room sees it: "us" is this room's host.
+class PkBattle {
+  PkBattle({
+    required this.id,
+    required this.status,
+    required this.endsAt,
+    required this.us,
+    required this.them,
+    required this.result,
+    required this.canRespond,
+    required this.canEnd,
+    required this.waitingForAnswer,
+  });
+
+  factory PkBattle.fromJson(Map<String, dynamic> j) {
+    final left = (j['secondsLeft'] as num?)?.toInt();
+    return PkBattle(
+      id: j['id'] as String,
+      status: (j['status'] as String?) ?? 'invited',
+      // Counted from the phone's own clock, so a wrong clock can't skew it.
+      endsAt: left == null ? null : DateTime.now().add(Duration(seconds: left)),
+      us: PkSide.fromJson((j['us'] as Map).cast<String, dynamic>()),
+      them: PkSide.fromJson((j['them'] as Map).cast<String, dynamic>()),
+      result: j['result'] as String?,
+      canRespond: (j['canRespond'] as bool?) ?? false,
+      canEnd: (j['canEnd'] as bool?) ?? false,
+      waitingForAnswer: (j['waitingForAnswer'] as bool?) ?? false,
+    );
+  }
+
+  final String id;
+  final String status; // invited | active | ended
+  final DateTime? endsAt;
+  final PkSide us;
+  final PkSide them;
+  final String? result; // us | them | draw (once ended)
+  final bool canRespond;
+  final bool canEnd;
+  final bool waitingForAnswer;
+
+  bool get isActive => status == 'active';
+
+  int get secondsLeft => endsAt == null
+      ? 0
+      : endsAt!.difference(DateTime.now()).inSeconds.clamp(0, 3600);
+}
+
+/// A host who can be challenged to a PK.
+class PkCandidate {
+  PkCandidate({
+    required this.roomId,
+    required this.title,
+    required this.viewerCount,
+    required this.host,
+  });
+
+  factory PkCandidate.fromJson(Map<String, dynamic> j) => PkCandidate(
+    roomId: j['roomId'] as String,
+    title: (j['title'] as String?) ?? '',
+    viewerCount: (j['viewerCount'] as num?)?.toInt() ?? 0,
+    host: FliqUser.fromJson((j['host'] as Map).cast<String, dynamic>()),
+  );
+
+  final String roomId;
+  final String title;
+  final int viewerCount;
+  final FliqUser host;
 }
 
 /// A short-lived pass to join a room's video, from /api/live/:id/rtc.

@@ -7,6 +7,7 @@ import { pushLiveEvent } from "@/lib/live-chat";
 import { logLiveEvent } from "@/lib/live-events";
 import { moveAll, InsufficientFundsError } from "@/lib/ledger";
 import { coinsToDiamonds } from "@/lib/creator-money";
+import { addGiftToBattle } from "@/lib/pk";
 
 // requestId: a random id the app makes once per tap. If the same request
 // arrives twice (a retry after a dropped connection, a double tap), the
@@ -65,6 +66,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
         ...(diamonds > 0 ? [{ userId: stream.userId, currency: "diamonds" as const, amount: diamonds, kind: "gift_received" as const, refId: created.id }] : []),
       ]);
       await tx.liveStream.update({ where: { id: stream.id }, data: { coinsEarned: { increment: totalCost } } });
+      await addGiftToBattle(tx, stream.id, totalCost);
       return created;
     });
 

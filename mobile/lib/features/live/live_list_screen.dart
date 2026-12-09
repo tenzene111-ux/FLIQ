@@ -57,13 +57,18 @@ class _LiveListScreenState extends State<LiveListScreen> {
   }
 
   Future<void> _goLive() async {
-    final title = await showDialog<String>(
+    final choice = await showDialog<_GoLiveChoice>(
       context: context,
       builder: (_) => const _GoLiveDialog(),
     );
-    if (title == null || !mounted) return;
+    if (choice == null || !mounted) return;
     try {
-      final room = await context.read<FliqApi>().startLive(title: title);
+      final room = await context.read<FliqApi>().startLive(
+        title: choice.title,
+        audioOnly: choice.audioOnly,
+        guestsEnabled: choice.guests,
+        maxGuests: choice.audioOnly ? 8 : 3,
+      );
       if (mounted) await _open(room, asHost: true);
     } on ApiException catch (e) {
       if (mounted) {
@@ -193,7 +198,9 @@ class _RoomCard extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               Text(
-                room.playsInApp
+                room.isAudio
+                    ? '@${room.host.username} · audio room'
+                    : room.playsInApp
                     ? '@${room.host.username}'
                     : '@${room.host.username} · on the website',
                 maxLines: 1,
@@ -208,6 +215,8 @@ class _RoomCard extends StatelessWidget {
   }
 }
 
+typedef _GoLiveChoice = ({String title, bool audioOnly, bool guests});
+
 class _GoLiveDialog extends StatefulWidget {
   const _GoLiveDialog();
 
@@ -217,6 +226,8 @@ class _GoLiveDialog extends StatefulWidget {
 
 class _GoLiveDialogState extends State<_GoLiveDialog> {
   final _title = TextEditingController();
+  bool _audioOnly = false;
+  bool _guests = true;
 
   @override
   void dispose() {
@@ -228,12 +239,47 @@ class _GoLiveDialogState extends State<_GoLiveDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Go LIVE'),
-      content: TextField(
-        key: const Key('live_title_field'),
-        controller: _title,
-        autofocus: true,
-        maxLength: 100,
-        decoration: const InputDecoration(hintText: 'What is your LIVE about?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SegmentedButton<bool>(
+            key: const Key('room_type_toggle'),
+            segments: const [
+              ButtonSegment(
+                value: false,
+                icon: Icon(Icons.videocam),
+                label: Text('Video'),
+              ),
+              ButtonSegment(
+                value: true,
+                icon: Icon(Icons.mic),
+                label: Text('Audio room'),
+              ),
+            ],
+            selected: {_audioOnly},
+            onSelectionChanged: (v) => setState(() => _audioOnly = v.first),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('live_title_field'),
+            controller: _title,
+            autofocus: true,
+            maxLength: 100,
+            decoration: const InputDecoration(
+              hintText: 'What is your LIVE about?',
+            ),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _guests,
+            onChanged: (v) => setState(() => _guests = v),
+            title: Text(
+              _audioOnly
+                  ? 'Let listeners ask for a seat (up to 8)'
+                  : 'Let viewers ask to join (up to 3)',
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
@@ -244,7 +290,13 @@ class _GoLiveDialogState extends State<_GoLiveDialog> {
           key: const Key('start_live_button'),
           onPressed: () {
             final t = _title.text.trim();
-            if (t.isNotEmpty) Navigator.pop(context, t);
+            if (t.isNotEmpty) {
+              Navigator.pop<_GoLiveChoice>(context, (
+                title: t,
+                audioOnly: _audioOnly,
+                guests: _guests,
+              ));
+            }
           },
           child: const Text('Start'),
         ),
