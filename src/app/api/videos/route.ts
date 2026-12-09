@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { prisma } from "@/lib/db";
 import { sendToStream } from "@/lib/video-stream";
+import { checkPost, autoReport, moderateNewPost, blockedMessage } from "@/lib/moderation";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { getStorage, MAX_VIDEO_BYTES, MAX_IMAGE_BYTES, ALLOWED_IMAGE_TYPES } from "@/lib/storage";
 import { extractHashtags, extractMentions } from "@/lib/utils";
@@ -46,6 +47,9 @@ export const POST = withAuth(async (req, { user }) => {
       stitchOfId = original.id;
     }
   }
+
+  const captionVerdict = caption ? await checkPost(caption, user) : { verdict: "allow" as const };
+  if (captionVerdict.verdict === "block") return jsonError(blockedMessage(captionVerdict), 422);
 
   const hashtagTags = extractHashtags(caption);
   const mentionUsernames = extractMentions(caption);
@@ -170,6 +174,11 @@ export const POST = withAuth(async (req, { user }) => {
 
   // Adaptive streaming: encode in the background so posting stays instant.
   if (status === "published" && postType === "video") after(() => sendToStream(video.id));
+  // Safety: check the cover/photos in the background; flagged captions go to review.
+  if (status === "published") after(() => moderateNewPost(video.id));
+  if (captionVerdict.verdict === "review") {
+    after(() => autoReport({ targetType: "video", videoId: video.id, reportedUserId: user.id, verdict: captionVerdict }));
+  }
 
   const followingIds = await getFollowingIdSet(user.id);
   return jsonOk({ video: serializeVideo(finalVideo, followingIds) }, 201);

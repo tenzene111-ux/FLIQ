@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
-import { jsonError, jsonOk, withErrorHandling, withAuth } from "@/lib/api";
+import { jsonError, jsonOk, withErrorHandling, withAuth, checkRateLimit } from "@/lib/api";
+import { checkPost, autoReport, blockedMessage } from "@/lib/moderation";
 import { commentInclude, serializeComment } from "@/lib/serialize";
 import { extractMentions } from "@/lib/utils";
 
@@ -12,7 +13,7 @@ export const GET = withErrorHandling<{ id: string }>(async (req, { params }) => 
   const [video, comments] = await Promise.all([
     prisma.video.findUnique({ where: { id: params.id }, select: { userId: true } }),
     prisma.comment.findMany({
-      where: { videoId: params.id, parentId: parentId || null },
+      where: { videoId: params.id, parentId: parentId || null, isHidden: false },
       include: commentInclude(viewer?.id),
       orderBy: [{ isPinned: "desc" }, { createdAt: "asc" }],
     }),
@@ -42,10 +43,22 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   const parsed = schema.safeParse(body);
   if (!parsed.success) return jsonError("Write something first", 422);
 
+  if (!checkRateLimit(req, `comment:${user.id}`, 15, 60_000)) return jsonError("You're commenting too fast. Take a short break.", 429);
+  const recent = await prisma.comment.findMany({
+    where: { userId: user.id, createdAt: { gte: new Date(Date.now() - 10 * 60_000) } },
+    select: { text: true },
+    take: 30,
+  });
+  const verdict = await checkPost(parsed.data.text, user, recent.map((c) => c.text));
+  if (verdict.verdict === "block") return jsonError(blockedMessage(verdict), 422);
+
   const comment = await prisma.comment.create({
     data: { videoId: video.id, userId: user.id, text: parsed.data.text, parentId: parsed.data.parentId || null },
     include: commentInclude(user.id),
   });
+  if (verdict.verdict === "review") {
+    await autoReport({ targetType: "comment", commentId: comment.id, videoId: video.id, reportedUserId: user.id, verdict });
+  }
 
   if (video.userId !== user.id) {
     await prisma.notification.create({

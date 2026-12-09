@@ -318,6 +318,7 @@ model Comment {
   text      String
   isPinned  Boolean  @default(false)
   isDeleted Boolean  @default(false)
+  isHidden  Boolean  @default(false) // hidden by safety checks or repeated reports, pending review
   createdAt DateTime @default(now())
 
   video   Video         @relation(fields: [videoId], references: [id], onDelete: Cascade)
@@ -751,7 +752,7 @@ model CreateEvent {
 
 model Report {
   id             String    @id @default(cuid())
-  reporterId     String
+  reporterId     String? // null when raised automatically by the safety checks
   reportedUserId String?
   videoId        String?
   commentId      String?
@@ -762,10 +763,13 @@ model Report {
   reason         String // spam | harassment | violence | hate | sexual | dangerous | copyright | scam | other
   details        String?
   status         String    @default("pending") // pending | reviewing | resolved
+  source         String    @default("user") // user | auto
+  severity       Int       @default(1) // 0 low … 3 severe; queue is sorted by this
+  autoAction     String? // what the system already did, e.g. "hidden"
   createdAt      DateTime  @default(now())
   resolvedAt     DateTime?
 
-  reporter     User        @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reporter     User?       @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
   reportedUser User?       @relation("reportedUser", fields: [reportedUserId], references: [id], onDelete: Cascade)
   video        Video?      @relation(fields: [videoId], references: [id], onDelete: Cascade)
   comment      Comment?    @relation(fields: [commentId], references: [id], onDelete: Cascade)
@@ -773,6 +777,8 @@ model Report {
   liveStream   LiveStream? @relation(fields: [liveStreamId], references: [id], onDelete: Cascade)
 
   @@index([status])
+  @@index([videoId])
+  @@index([commentId])
 }
 
 // ---------------------------------------------------------------------------

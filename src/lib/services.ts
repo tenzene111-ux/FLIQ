@@ -108,8 +108,8 @@ export const SERVICES: ServiceDef[] = [
   },
   {
     id: "captions",
-    name: "Auto-captions (OpenAI Whisper)",
-    unlocks: "The Captions toggle in the editor writes real subtitles.",
+    name: "Auto-captions & safety checks (OpenAI)",
+    unlocks: "Real subtitles from the Captions toggle, and automatic detection of harmful posts, comments, chat and DMs (the moderation check itself is free).",
     required: ["OPENAI_API_KEY"],
     setupUrl: "https://platform.openai.com/api-keys",
     steps: ["platform.openai.com → API keys → Create → OPENAI_API_KEY (add a few dollars of credit)."],

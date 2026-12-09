@@ -5,6 +5,7 @@ import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { getLiveEventsSince, pushLiveEvent, canPostMessage, bumpPendingReactionCount, ensureReactionFlushTimer } from "@/lib/live-chat";
 import { logLiveEvent } from "@/lib/live-events";
 import { matchesKeywordFilter } from "@/lib/ranking";
+import { checkPost, blockedMessage } from "@/lib/moderation";
 
 ensureReactionFlushTimer((counts) => {
   for (const [streamId, count] of counts) {
@@ -55,6 +56,9 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   if (stream.userId !== user.id && matchesKeywordFilter(parsed.data.text ?? "", [], blockedKeywords)) {
     return jsonError("Your message contains a blocked word for this live", 422);
   }
+
+  const verdict = await checkPost(parsed.data.text ?? "", user);
+  if (verdict.verdict === "block") return jsonError(blockedMessage(verdict), 422);
 
   const event = pushLiveEvent(params.id, {
     type: "chat",
