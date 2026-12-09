@@ -38,10 +38,14 @@ export type AgoraRole = "publisher" | "subscriber";
  * switched on for the project (see the Admin → Services steps).
  */
 export function buildRoomPass(channel: string, userId: string, role: AgoraRole) {
-  const appId = process.env.AGORA_APP_ID!;
   const uid = agoraUid(userId);
-  const token = RtcTokenBuilder.buildTokenWithUid(
-    appId,
+  return { appId: process.env.AGORA_APP_ID!, channel, uid, token: agoraToken(channel, uid, role), role, expiresIn: AGORA_TOKEN_TTL_SECONDS };
+}
+
+/** A token for a numeric Agora id (0 = "whoever is sending", used by PK relays). */
+export function agoraToken(channel: string, uid: number, role: AgoraRole) {
+  return RtcTokenBuilder.buildTokenWithUid(
+    process.env.AGORA_APP_ID!,
     process.env.AGORA_APP_CERTIFICATE!,
     channel,
     uid,
@@ -49,5 +53,4 @@ export function buildRoomPass(channel: string, userId: string, role: AgoraRole) 
     AGORA_TOKEN_TTL_SECONDS,
     AGORA_TOKEN_TTL_SECONDS
   );
-  return { appId, channel, uid, token, role, expiresIn: AGORA_TOKEN_TTL_SECONDS };
 }

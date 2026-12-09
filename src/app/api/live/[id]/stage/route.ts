@@ -1,11 +1,12 @@
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { agoraUid } from "@/lib/agora";
+import { battleView, currentBattle } from "@/lib/pk";
 
 const BRIEF_USER = { id: true, username: true, displayName: true, avatarUrl: true, isVerified: true } as const;
 
 // Who is on stage in a LIVE right now, polled by the phone app every few
-// seconds. The host also sees who is asking to join; everyone sees their own
+// seconds, along with any PK battle the room is in. The host also sees who is asking to join; everyone sees their own
 // stage status (none | invited | requested | accepted).
 export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
   const stream = await prisma.liveStream.findUnique({
@@ -21,6 +22,7 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
     orderBy: [{ joinedAt: "asc" }, { invitedAt: "asc" }],
   });
   const mine = participants.find((p) => p.userId === user.id);
+  const battle = await currentBattle(stream.id);
 
   return jsonOk({
     status: stream.status,
@@ -35,5 +37,6 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
     requests: isHost ? participants.filter((p) => p.status === "requested").map((p) => ({ user: p.user })) : [],
     myStatus: isHost ? "host" : (mine?.status ?? "none"),
     myMutedByHost: mine?.status === "accepted" ? mine.mutedByHost : false,
+    pk: battle ? await battleView(battle, stream.id, user.id) : null,
   });
 });

@@ -149,6 +149,40 @@ async function main() {
     await call(demo, `/api/live/${audioId}/end`, { body: {} });
   }
 
+  // PK battle: two hosts face off; a gift during the battle scores for its room.
+  const hostA = await call(demo, "/api/live", { body: { title: "CI PK A", category: "Chat", giftsEnabled: true, videoProvider: "agora" } });
+  const hostB = await call(viewer, "/api/live", { body: { title: "CI PK B", category: "Chat", giftsEnabled: true, videoProvider: "agora" } });
+  const roomA = hostA.data?.stream?.id;
+  const roomB = hostB.data?.stream?.id;
+  if (roomA && roomB) {
+    const candidates = await call(demo, "/api/pk/candidates");
+    check("PK lists the other host", candidates.data?.rooms?.some((r) => r.roomId === roomB), `status ${candidates.status}`);
+    const invite = await call(demo, "/api/pk", { body: { opponentRoomId: roomB, durationSec: 180 } });
+    check("PK invite sends", invite.status === 201, `status ${invite.status}`);
+    const pkId = invite.data?.battle?.id;
+    const bSees = await call(viewer, `/api/live/${roomB}/stage`);
+    check("challenged host sees the invite", bSees.data?.pk?.canRespond === true, JSON.stringify(bSees.data?.pk));
+    const accept = await call(viewer, `/api/pk/${pkId}/respond`, { body: { accept: true } });
+    check("PK starts when accepted", accept.status === 200 && accept.data?.battle?.status === "active", `status ${accept.status}`);
+    const relay = await call(demo, `/api/pk/${pkId}/relay`);
+    check("host gets relay passes", relay.status === 200 && relay.data?.destination?.channel === roomB && relay.data?.source?.uid === 0, `status ${relay.status}`);
+
+    const fan = await login("ava@fliq.app");
+    const gifts = (await call(fan, "/api/gifts")).data?.gifts ?? [];
+    const gift = gifts[0];
+    const sent = gift ? await call(fan, `/api/live/${roomA}/gifts`, { body: { giftId: gift.id, requestId: `pk-${Date.now()}` } }) : { status: 0 };
+    const aSees = await call(demo, `/api/live/${roomA}/stage`);
+    check("a gift scores for its room", sent.status === 201 && aSees.data?.pk?.us?.score === gift.coinCost && aSees.data?.pk?.them?.score === 0, JSON.stringify(aSees.data?.pk?.us));
+    check("top gifters are listed", aSees.data?.pk?.us?.topGifters?.[0]?.coins === gift.coinCost);
+
+    const end = await call(demo, `/api/pk/${pkId}/end`, { body: {} });
+    check("ending early settles the winner", end.data?.battle?.status === "ended" && end.data?.battle?.winnerId === aSees.data?.pk?.us?.host?.id, JSON.stringify(end.data?.battle));
+    const bAfter = await call(viewer, `/api/live/${roomB}/stage`);
+    check("the other room sees it lost", bAfter.data?.pk?.result === "them", JSON.stringify(bAfter.data?.pk?.result));
+  } else check("two PK rooms start", false, `${hostA.status} ${hostB.status}`);
+  if (roomA) await call(demo, `/api/live/${roomA}/end`, { body: {} });
+  if (roomB) await call(viewer, `/api/live/${roomB}/end`, { body: {} });
+
   // Creator money endpoints respond.
   const money = await call(demo, "/api/creator/monetization");
   check("monetization loads", money.status === 200 && Array.isArray(money.data?.eligibility?.checks), `status ${money.status}`);
