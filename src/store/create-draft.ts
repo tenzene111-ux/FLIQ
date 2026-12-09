@@ -33,13 +33,8 @@ export const FILTER_PRESETS = [
   { id: "soft", label: "Soft", css: "brightness(1.08) contrast(0.92) saturate(1.05)" },
 ] as const;
 
-export function buildFilterCss(filterId: string, beauty: number): string {
-  const preset = FILTER_PRESETS.find((f) => f.id === filterId);
-  const parts = [preset?.css || ""];
-  if (beauty > 0) {
-    parts.push(`blur(${(beauty / 100) * 0.6}px) brightness(${1 + (beauty / 100) * 0.08}) contrast(${1 - (beauty / 100) * 0.05})`);
-  }
-  return parts.filter(Boolean).join(" ");
+export function buildFilterCss(filterId: string): string {
+  return FILTER_PRESETS.find((f) => f.id === filterId)?.css || "";
 }
 
 interface CreateDraftState {
@@ -49,6 +44,7 @@ interface CreateDraftState {
   filterId: string;
   beauty: number; // 0-100
   zoom: number;
+  arEffectId: string;
   muteOriginal: boolean;
   transition: "cut" | "fade";
   textLayers: TextLayer[];
@@ -57,6 +53,9 @@ interface CreateDraftState {
   soundLabel: string | null;
   duetOfId: string | null;
   duetOfUsername: string | null;
+  stitchOfId: string | null;
+  stitchOfUsername: string | null;
+  captionsRequested: boolean;
   photoFiles: File[];
   photoPreviewUrls: string[];
   finalBlobUrl: string | null;
@@ -70,6 +69,7 @@ interface CreateDraftState {
   setFilterId: (id: string) => void;
   setBeauty: (n: number) => void;
   setZoom: (n: number) => void;
+  setArEffectId: (id: string) => void;
   setMuteOriginal: (v: boolean) => void;
   setTransition: (t: "cut" | "fade") => void;
   addTextLayer: (l: TextLayer) => void;
@@ -80,6 +80,8 @@ interface CreateDraftState {
   removeStickerLayer: (id: string) => void;
   setSound: (id: string | null, label: string | null) => void;
   setDuetOf: (id: string | null, username: string | null) => void;
+  setStitchOf: (id: string | null, username: string | null) => void;
+  setCaptionsRequested: (v: boolean) => void;
   setPhotos: (files: File[], previewUrls: string[]) => void;
   setFinal: (url: string, duration: number) => void;
   setCover: (dataUrl: string) => void;
@@ -93,6 +95,7 @@ const initialState = {
   filterId: "none",
   beauty: 0,
   zoom: 1,
+  arEffectId: "none",
   muteOriginal: false,
   transition: "cut" as const,
   textLayers: [] as TextLayer[],
@@ -101,6 +104,9 @@ const initialState = {
   soundLabel: null as string | null,
   duetOfId: null as string | null,
   duetOfUsername: null as string | null,
+  stitchOfId: null as string | null,
+  stitchOfUsername: null as string | null,
+  captionsRequested: false,
   photoFiles: [] as File[],
   photoPreviewUrls: [] as string[],
   finalBlobUrl: null as string | null,
@@ -118,6 +124,7 @@ export const useCreateDraftStore = create<CreateDraftState>((set) => ({
   setFilterId: (id) => set({ filterId: id }),
   setBeauty: (n) => set({ beauty: n }),
   setZoom: (n) => set({ zoom: n }),
+  setArEffectId: (arEffectId) => set({ arEffectId }),
   setMuteOriginal: (v) => set({ muteOriginal: v }),
   setTransition: (t) => set({ transition: t }),
   addTextLayer: (l) => set((s) => ({ textLayers: [...s.textLayers, l] })),
@@ -128,6 +135,8 @@ export const useCreateDraftStore = create<CreateDraftState>((set) => ({
   removeStickerLayer: (id) => set((s) => ({ stickerLayers: s.stickerLayers.filter((t) => t.id !== id) })),
   setSound: (soundId, soundLabel) => set({ soundId, soundLabel }),
   setDuetOf: (duetOfId, duetOfUsername) => set({ duetOfId, duetOfUsername }),
+  setStitchOf: (stitchOfId, stitchOfUsername) => set({ stitchOfId, stitchOfUsername }),
+  setCaptionsRequested: (captionsRequested) => set({ captionsRequested }),
   setPhotos: (photoFiles, photoPreviewUrls) => set({ photoFiles, photoPreviewUrls }),
   setFinal: (finalBlobUrl, finalDuration) => set({ finalBlobUrl, finalDuration }),
   setCover: (coverDataUrl) => set({ coverDataUrl }),

@@ -14,6 +14,9 @@ import {
   MapPin,
   Music2,
   SquareSplitHorizontal,
+  Scissors,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { CaptionText } from "@/components/feed/CaptionText";
@@ -47,7 +50,12 @@ export function VideoCard({
   const audioRef = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(true);
   const [showPlayIcon, setShowPlayIcon] = useState(false);
+  const [muted, setMuted] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("fliq_muted") === "1";
+  });
   const [progress, setProgress] = useState(0);
+  const [activeCaption, setActiveCaption] = useState("");
   const [photoIndex, setPhotoIndex] = useState(0);
   const [errored, setErrored] = useState(false);
   const [heartBurst, setHeartBurst] = useState<{ x: number; y: number; id: number } | null>(null);
@@ -132,11 +140,29 @@ export function VideoCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.muted = muted;
+    if (audioRef.current) audioRef.current.muted = muted;
+  }, [muted]);
+
+  function toggleMute(e: React.MouseEvent) {
+    e.stopPropagation();
+    setMuted((m) => {
+      const next = !m;
+      localStorage.setItem("fliq_muted", next ? "1" : "0");
+      return next;
+    });
+  }
+
   function handleTimeUpdate() {
     const el = videoRef.current;
     if (!el || !el.duration) return;
     setProgress((el.currentTime / el.duration) * 100);
     maxWatchedRef.current = Math.max(maxWatchedRef.current, el.currentTime);
+    if (video.captions?.length) {
+      const seg = video.captions.find((s) => el.currentTime >= s.start && el.currentTime <= s.end);
+      setActiveCaption(seg?.text ?? "");
+    }
   }
 
   function togglePlay() {
@@ -258,7 +284,7 @@ export function VideoCard({
             onClick={handleTap}
             onTouchEnd={handleTap}
           />
-          {video.sound && <audio ref={audioRef} src={video.sound.audioUrl} loop />}
+          {video.sound && <audio ref={audioRef} src={video.sound.audioUrl} loop muted={muted} />}
         </>
       ) : !errored ? (
         <video
@@ -267,8 +293,9 @@ export function VideoCard({
           poster={video.thumbnailUrl}
           className="absolute inset-0 w-full h-full object-cover"
           loop
+          muted={muted}
           playsInline
-          preload={isActive || preload ? "auto" : "metadata"}
+          preload={isActive || preload ? "auto" : "none"}
           onTimeUpdate={handleTimeUpdate}
           onError={() => setErrored(true)}
           onClick={handleTap}
@@ -298,6 +325,11 @@ export function VideoCard({
           <div className="w-16 h-16 rounded-full bg-black/30 flex items-center justify-center" />
         </div>
       )}
+      {!isPhoto && activeCaption && (
+        <div className="absolute inset-x-8 z-10 text-center pointer-events-none" style={{ bottom: "32%" }}>
+          <span className="inline-block bg-black/55 text-white text-sm font-medium px-2.5 py-1 rounded-md leading-snug">{activeCaption}</span>
+        </div>
+      )}
       {heartBurst && (
         <Heart
           key={heartBurst.id}
@@ -306,6 +338,17 @@ export function VideoCard({
           className="absolute text-danger pointer-events-none animate-heart-burst -translate-x-1/2 -translate-y-1/2"
           style={{ left: heartBurst.x, top: heartBurst.y }}
         />
+      )}
+
+      {!isPhoto && (
+        <button
+          onClick={toggleMute}
+          aria-label={muted ? "Unmute" : "Mute"}
+          style={{ top: "calc(env(safe-area-inset-top, 0px) + 60px)" }}
+          className="absolute right-3 z-20 w-9 h-9 rounded-full bg-black/30 backdrop-blur-sm flex items-center justify-center text-white"
+        >
+          {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+        </button>
       )}
 
       {/* progress indicator */}
@@ -440,6 +483,16 @@ export function VideoCard({
             Duet with @{video.duetOf.user.username}
           </Link>
         )}
+        {video.stitchOf && (
+          <Link
+            href={`/video/${video.stitchOf.id}`}
+            onClick={(e) => e.stopPropagation()}
+            className="pointer-events-auto flex items-center gap-1.5 mt-1 text-xs text-white/90"
+          >
+            <Scissors size={12} className="shrink-0" />
+            Stitch with @{video.stitchOf.user.username}
+          </Link>
+        )}
         {video.location && (
           <p className="flex items-center gap-1 text-xs text-white/80 mt-1">
             <MapPin size={12} /> {video.location}
@@ -451,7 +504,17 @@ export function VideoCard({
             onClick={(e) => e.stopPropagation()}
             className="pointer-events-auto flex items-center gap-1.5 mt-1.5 text-xs text-white/90"
           >
-            <Music2 size={12} className="shrink-0" />
+            {video.sound.coverUrl ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={video.sound.coverUrl}
+                alt=""
+                className="w-3.5 h-3.5 rounded-full object-cover shrink-0 animate-spin-record"
+                style={{ animationPlayState: playing && isActive ? "running" : "paused" }}
+              />
+            ) : (
+              <Music2 size={12} className="shrink-0" />
+            )}
             <span className="truncate max-w-[220px]">
               {video.sound.isOriginal ? `original sound · ${video.sound.artist}` : `${video.sound.title} · ${video.sound.artist}`}
             </span>
@@ -479,6 +542,16 @@ export function VideoCard({
               onClick={() => {
                 setMoreOpen(false);
                 requireAuth(() => router.push(`/create/duet/${video.id}`));
+              }}
+            />
+          )}
+          {!isOwn && video.allowStitch && video.postType !== "photo" && (
+            <MoreItem
+              icon={Scissors}
+              label="Stitch"
+              onClick={() => {
+                setMoreOpen(false);
+                requireAuth(() => router.push(`/create/stitch/${video.id}`));
               }}
             />
           )}

@@ -9,6 +9,12 @@ export interface UserBrief {
   isPrivate: boolean;
 }
 
+export interface CaptionSegment {
+  start: number;
+  end: number;
+  text: string;
+}
+
 export interface SoundDTO {
   id: string;
   title: string;
@@ -31,9 +37,11 @@ export interface VideoDTO {
   privacy: string;
   allowComments: boolean;
   allowDuet: boolean;
+  allowStitch: boolean;
   allowDownload: boolean;
   allowSoundReuse: boolean;
   allowReuse: boolean;
+  captions: CaptionSegment[] | null;
   isPinned: boolean;
   location: string | null;
   status: string;
@@ -41,6 +49,7 @@ export interface VideoDTO {
   user: UserBrief;
   sound: SoundDTO | null;
   duetOf: { id: string; user: UserBrief } | null;
+  stitchOf: { id: string; user: UserBrief } | null;
   hashtags: string[];
   counts: {
     views: number;

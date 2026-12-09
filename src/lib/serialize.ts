@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import type { CaptionSegment } from "@/lib/captions";
 
 // ---------------------------------------------------------------------------
 // User
@@ -41,6 +42,7 @@ export function videoInclude(viewerId?: string | null) {
     hashtags: { include: { hashtag: true } },
     analytics: true,
     duetOf: { select: { id: true, user: { select: publicUserSelect } } },
+    stitchOf: { select: { id: true, user: { select: publicUserSelect } } },
     photos: { orderBy: { order: "asc" } },
     _count: { select: { likes: true, comments: true, shares: true, saves: true, reposts: true } },
     likes: viewerId ? { where: { userId: viewerId }, select: { id: true } } : false,
@@ -71,15 +73,18 @@ export function serializeVideo(v: VideoWithRelations, followingIds?: Set<string>
     privacy: v.privacy,
     allowComments: v.allowComments,
     allowDuet: v.allowDuet,
+    allowStitch: v.allowStitch,
     allowDownload: v.allowDownload,
     allowSoundReuse: v.allowSoundReuse,
     allowReuse: v.allowReuse,
+    captions: parseCaptions(v.captions),
     isPinned: v.isPinned,
     location: v.location,
     status: v.status,
     createdAt: v.createdAt.toISOString(),
     user: serializeUserBrief(v.user),
     duetOf: v.duetOf ? { id: v.duetOf.id, user: serializeUserBrief(v.duetOf.user) } : null,
+    stitchOf: v.stitchOf ? { id: v.stitchOf.id, user: serializeUserBrief(v.stitchOf.user) } : null,
     sound: v.sound ? serializeSound(v.sound) : null,
     hashtags: v.hashtags.map((h) => h.hashtag.tag),
     counts: {
@@ -100,6 +105,16 @@ export function serializeVideo(v: VideoWithRelations, followingIds?: Set<string>
 }
 
 export type VideoDTO = ReturnType<typeof serializeVideo>;
+
+function parseCaptions(raw: string | null): CaptionSegment[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Sound

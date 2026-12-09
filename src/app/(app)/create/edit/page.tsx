@@ -22,6 +22,7 @@ import {
   Settings2,
 } from "lucide-react";
 import { useCreateDraftStore, FILTER_PRESETS, buildFilterCss, type TextLayer, type StickerLayer } from "@/store/create-draft";
+import { getBeautyFallbackCss } from "@/lib/ar-effects";
 import { bakeVideo } from "@/lib/video-bake";
 import { RECORD_SPEEDS } from "@/lib/constants";
 import { Sheet } from "@/components/ui/Sheet";
@@ -36,9 +37,11 @@ import { DraftExitSheet } from "@/components/create/DraftExitSheet";
 
 const STICKER_EMOJIS = ["🔥", "✨", "💯", "😂", "❤️", "👀", "🎉", "😎", "🙌", "💃", "🎶", "⚡", "🌟", "😭", "🥳", "👍"];
 const EXPORT_RES = [
-  { id: "720p", w: 480, h: 854, label: "720p" },
-  { id: "1080p", w: 720, h: 1280, label: "1080p" },
-  { id: "4k", w: 1080, h: 1920, label: "4K" },
+  // Labels match the real output height (they used to say 720p/1080p/4K for
+  // what were actually 480p/720p/1080p exports).
+  { id: "720p", w: 480, h: 854, label: "480p" },
+  { id: "1080p", w: 720, h: 1280, label: "720p" },
+  { id: "4k", w: 1080, h: 1920, label: "1080p" },
 ] as const;
 const FPS_OPTIONS = [24, 30, 60] as const;
 
@@ -62,7 +65,14 @@ export default function EditorPage() {
   const [bakeProgress, setBakeProgress] = useState(0);
   const [exitOpen, setExitOpen] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
-  const [captionsOn, setCaptionsOn] = useState(false);
+  const [captionsOn, setCaptionsOnState] = useState(draft.captionsRequested);
+  const setCaptionsOn = (updater: boolean | ((v: boolean) => boolean)) => {
+    setCaptionsOnState((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      draft.setCaptionsRequested(next);
+      return next;
+    });
+  };
   const [recordingVoiceover, setRecordingVoiceover] = useState(false);
   const [voiceoverBlob, setVoiceoverBlob] = useState<Blob | null>(null);
   const [exportRes, setExportRes] = useState<(typeof EXPORT_RES)[number]>(EXPORT_RES[1]);
@@ -88,7 +98,7 @@ export default function EditorPage() {
   async function saveDraftAndExit() {
     setSavingDraft(true);
     try {
-      const filterCss = buildFilterCss(draft.filterId, draft.beauty);
+      const filterCss = buildFilterCss(draft.filterId);
       const clipsForBake = draft.clips.map((c, i) => ({
         url: c.url,
         trimStart: isSingleClip && i === 0 ? trimStart : undefined,
@@ -104,6 +114,8 @@ export default function EditorPage() {
         textLayers: draft.textLayers,
         stickerLayers: draft.stickerLayers,
         zoom: draft.zoom,
+        arEffectId: draft.arEffectId,
+        beauty: draft.beauty,
       });
       await uploadVideoDraft(result.blob, {
         duration: result.duration || draft.clips.reduce((s, c) => s + c.duration, 0),
@@ -272,7 +284,7 @@ export default function EditorPage() {
     setBaking(true);
     setBakeProgress(0);
     try {
-      const filterCss = buildFilterCss(draft.filterId, draft.beauty);
+      const filterCss = buildFilterCss(draft.filterId);
       const clipsForBake = draft.clips.map((c, i) => ({
         url: c.url,
         trimStart: isSingleClip && i === 0 ? trimStart : undefined,
@@ -288,6 +300,8 @@ export default function EditorPage() {
         textLayers: draft.textLayers,
         stickerLayers: draft.stickerLayers,
         zoom: draft.zoom,
+        arEffectId: draft.arEffectId,
+        beauty: draft.beauty,
         width: exportRes.w,
         height: exportRes.h,
         fps,
@@ -370,7 +384,7 @@ export default function EditorPage() {
           playsInline
           muted={draft.muteOriginal}
           className="absolute inset-0 w-full h-full object-cover"
-          style={{ filter: buildFilterCss(draft.filterId, draft.beauty) || undefined, transform: `scale(${draft.zoom})` }}
+          style={{ filter: [buildFilterCss(draft.filterId), getBeautyFallbackCss(draft.beauty)].filter(Boolean).join(" ") || undefined, transform: `scale(${draft.zoom})` }}
           onLoadedMetadata={handleLoadedMetadata}
           onTimeUpdate={handleTimeUpdate}
           onEnded={handleEnded}
