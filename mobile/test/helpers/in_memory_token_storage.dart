@@ -1,26 +1,17 @@
 import 'package:fliq_mobile/core/storage/token_storage.dart';
 
-/// Test-only stand-in for SecureTokenStorage — `flutter test` has no
+/// Test-only stand-in for SecureTokenStorage: `flutter test` has no
 /// platform channels, so the real FlutterSecureStorage can't run here.
 class InMemoryTokenStorage implements TokenStorage {
-  String? _accessToken;
-  String? _refreshToken;
+  InMemoryTokenStorage([this._token]);
+  String? _token;
 
   @override
-  Future<void> saveTokens({required String accessToken, required String refreshToken}) async {
-    _accessToken = accessToken;
-    _refreshToken = refreshToken;
-  }
+  Future<void> saveToken(String token) async => _token = token;
 
   @override
-  Future<String?> readAccessToken() async => _accessToken;
+  Future<String?> readToken() async => _token;
 
   @override
-  Future<String?> readRefreshToken() async => _refreshToken;
-
-  @override
-  Future<void> clear() async {
-    _accessToken = null;
-    _refreshToken = null;
-  }
+  Future<void> clear() async => _token = null;
 }

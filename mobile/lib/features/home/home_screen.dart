@@ -2,37 +2,61 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/auth/auth_state.dart';
+import '../feed/feed_screen.dart';
+import '../profile/profile_screen.dart';
 
-/// Placeholder landing screen shown once auth succeeds — proves the full
-/// register/login -> token storage -> /auth/me round trip works. The real
-/// feed (For You / Following) is a separate, later step.
-class HomeScreen extends StatelessWidget {
+/// Signed-in shell: Home (the feed) and Profile tabs along the bottom.
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  int _tab = 0;
+
+  @override
   Widget build(BuildContext context) {
-    final auth = context.watch<AuthState>();
-    final user = auth.user;
+    final username = context.select<AuthState, String?>(
+      (a) => a.user?.username,
+    );
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Fliq'),
-        actions: [
-          IconButton(
-            key: const Key('logout_button'),
-            icon: const Icon(Icons.logout),
-            onPressed: () => context.read<AuthState>().logout(),
-          ),
+      backgroundColor: Colors.black,
+      body: IndexedStack(
+        index: _tab,
+        sizing: StackFit.expand,
+        children: [
+          FeedScreen(isVisible: _tab == 0),
+          if (username != null)
+            ProfileScreen(
+              key: ValueKey(username),
+              username: username,
+              showBack: false,
+            )
+          else
+            const SizedBox(),
         ],
       ),
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Welcome, ${user?.displayName ?? ''}', style: const TextStyle(fontSize: 24)),
-            const SizedBox(height: 8),
-            Text('@${user?.username ?? ''}'),
-          ],
-        ),
+      bottomNavigationBar: NavigationBar(
+        height: 60,
+        backgroundColor: Colors.black,
+        indicatorColor: Colors.transparent,
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            key: Key('profile_tab'),
+            icon: Icon(Icons.person_outline),
+            selectedIcon: Icon(Icons.person),
+            label: 'Profile',
+          ),
+        ],
       ),
     );
   }

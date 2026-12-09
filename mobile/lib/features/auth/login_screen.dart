@@ -25,7 +25,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _submit(AuthState auth) async {
     if (!_formKey.currentState!.validate()) return;
-    await auth.login(email: _emailController.text.trim(), password: _passwordController.text);
+    await auth.login(
+      identifier: _emailController.text.trim(),
+      password: _passwordController.text,
+    );
   }
 
   @override
@@ -52,7 +55,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     Text(
                       auth.error!,
                       key: const Key('login_error'),
-                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 16),
@@ -61,9 +66,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     key: const Key('login_email_field'),
                     controller: _emailController,
                     keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(labelText: 'Email'),
+                    autocorrect: false,
+                    decoration: const InputDecoration(
+                      labelText: 'Email or username',
+                    ),
                     validator: (value) =>
-                        (value == null || !value.contains('@')) ? 'Enter a valid email' : null,
+                        (value == null || value.trim().isEmpty)
+                        ? 'Enter your email or username'
+                        : null,
                   ),
                   const SizedBox(height: 16),
                   TextFormField(
@@ -71,8 +81,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     controller: _passwordController,
                     obscureText: true,
                     decoration: const InputDecoration(labelText: 'Password'),
-                    validator: (value) =>
-                        (value == null || value.isEmpty) ? 'Enter your password' : null,
+                    validator: (value) => (value == null || value.isEmpty)
+                        ? 'Enter your password'
+                        : null,
                   ),
                   const SizedBox(height: 24),
                   FilledButton(

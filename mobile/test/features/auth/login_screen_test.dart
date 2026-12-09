@@ -1,101 +1,68 @@
-import 'dart:convert';
-
 import 'package:fliq_mobile/core/auth/auth_repository.dart';
 import 'package:fliq_mobile/core/auth/auth_state.dart';
 import 'package:fliq_mobile/core/networking/api_client.dart';
 import 'package:fliq_mobile/features/auth/login_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 
+import '../../helpers/fake_server.dart';
 import '../../helpers/in_memory_token_storage.dart';
 
-Widget _wrap(AuthState authState) {
-  return ChangeNotifierProvider<AuthState>.value(
-    value: authState,
-    child: const MaterialApp(home: LoginScreen()),
+AuthState _auth() {
+  final storage = InMemoryTokenStorage();
+  final server = FakeFliqServer();
+  return AuthState(
+    repository: AuthRepository(
+      apiClient: ApiClient(
+        baseUrl: 'http://test/api',
+        tokenStorage: storage,
+        client: server.client,
+      ),
+      tokenStorage: storage,
+    ),
   );
 }
 
+Widget _wrap(AuthState auth) => ChangeNotifierProvider<AuthState>.value(
+  value: auth,
+  child: const MaterialApp(home: LoginScreen()),
+);
+
 void main() {
-  group('LoginScreen', () {
-    testWidgets('shows validation errors when submitted empty', (tester) async {
-      final storage = InMemoryTokenStorage();
-      final client = MockClient((request) async => http.Response('{}', 200));
-      final authState = AuthState(
-        repository: AuthRepository(
-          apiClient: ApiClient(baseUrl: 'http://test', tokenStorage: storage, client: client),
-          tokenStorage: storage,
-        ),
-      );
+  testWidgets('shows validation errors when submitted empty', (tester) async {
+    await tester.pumpWidget(_wrap(_auth()));
+    await tester.tap(find.byKey(const Key('login_submit_button')));
+    await tester.pump();
+    expect(find.text('Enter your email or username'), findsOneWidget);
+    expect(find.text('Enter your password'), findsOneWidget);
+  });
 
-      await tester.pumpWidget(_wrap(authState));
-      await tester.tap(find.byKey(const Key('login_submit_button')));
-      await tester.pump();
+  testWidgets("a wrong password shows the server's message", (tester) async {
+    final auth = _auth();
+    await tester.pumpWidget(_wrap(auth));
+    await tester.enterText(find.byKey(const Key('login_email_field')), 'alice');
+    await tester.enterText(
+      find.byKey(const Key('login_password_field')),
+      'wrong',
+    );
+    await tester.tap(find.byKey(const Key('login_submit_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Invalid email/username or password'), findsOneWidget);
+    expect(auth.status, isNot(AuthStatus.authenticated));
+  });
 
-      expect(find.text('Enter a valid email'), findsOneWidget);
-      expect(find.text('Enter your password'), findsOneWidget);
-    });
-
-    testWidgets('a failed login shows the backend error message', (tester) async {
-      final storage = InMemoryTokenStorage();
-      final client = MockClient((request) async {
-        return http.Response(jsonEncode({'message': 'Invalid email or password'}), 401);
-      });
-      final authState = AuthState(
-        repository: AuthRepository(
-          apiClient: ApiClient(baseUrl: 'http://test', tokenStorage: storage, client: client),
-          tokenStorage: storage,
-        ),
-      );
-
-      await tester.pumpWidget(_wrap(authState));
-      await tester.enterText(find.byKey(const Key('login_email_field')), 'a@b.com');
-      await tester.enterText(find.byKey(const Key('login_password_field')), 'wrongpassword');
-      await tester.tap(find.byKey(const Key('login_submit_button')));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('login_error')), findsOneWidget);
-      expect(find.text('Invalid email or password'), findsOneWidget);
-      expect(authState.status, AuthStatus.unknown);
-    });
-
-    testWidgets('a successful login updates AuthState to authenticated', (tester) async {
-      final storage = InMemoryTokenStorage();
-      final client = MockClient((request) async {
-        return http.Response(
-          jsonEncode({
-            'user': {
-              'id': 'u1',
-              'email': 'a@b.com',
-              'username': 'alice',
-              'displayName': 'Alice',
-              'isVerified': false,
-              'role': 'user',
-            },
-            'accessToken': 'access-1',
-            'refreshToken': 'refresh-1',
-          }),
-          200,
-        );
-      });
-      final authState = AuthState(
-        repository: AuthRepository(
-          apiClient: ApiClient(baseUrl: 'http://test', tokenStorage: storage, client: client),
-          tokenStorage: storage,
-        ),
-      );
-
-      await tester.pumpWidget(_wrap(authState));
-      await tester.enterText(find.byKey(const Key('login_email_field')), 'a@b.com');
-      await tester.enterText(find.byKey(const Key('login_password_field')), 'correcthorse123');
-      await tester.tap(find.byKey(const Key('login_submit_button')));
-      await tester.pumpAndSettle();
-
-      expect(authState.status, AuthStatus.authenticated);
-      expect(authState.user?.username, 'alice');
-    });
+  testWidgets('a correct password signs in', (tester) async {
+    final auth = _auth();
+    await tester.pumpWidget(_wrap(auth));
+    await tester.enterText(find.byKey(const Key('login_email_field')), 'alice');
+    await tester.enterText(
+      find.byKey(const Key('login_password_field')),
+      'Password123!',
+    );
+    await tester.tap(find.byKey(const Key('login_submit_button')));
+    await tester.pumpAndSettle();
+    expect(auth.status, AuthStatus.authenticated);
+    expect(auth.user?.username, 'alice');
   });
 }

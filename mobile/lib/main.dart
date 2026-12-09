@@ -4,33 +4,55 @@ import 'package:provider/provider.dart';
 import 'core/auth/auth_repository.dart';
 import 'core/auth/auth_state.dart';
 import 'core/config/app_config.dart';
+import 'core/data/fliq_api.dart';
 import 'core/networking/api_client.dart';
 import 'core/storage/token_storage.dart';
 import 'features/auth/login_screen.dart';
 import 'features/home/home_screen.dart';
 
 void main() {
-  runApp(const FliqApp());
+  runApp(FliqApp(tokenStorage: SecureTokenStorage()));
 }
 
 class FliqApp extends StatelessWidget {
-  const FliqApp({super.key});
+  const FliqApp({super.key, required this.tokenStorage, this.apiClient});
+
+  final TokenStorage tokenStorage;
+
+  /// Tests pass a client backed by a fake server.
+  final ApiClient? apiClient;
 
   @override
   Widget build(BuildContext context) {
-    return Provider<AuthRepository>(
-      create: (_) {
-        final tokenStorage = SecureTokenStorage();
-        final apiClient = ApiClient(baseUrl: AppConfig.apiBaseUrl, tokenStorage: tokenStorage);
-        return AuthRepository(apiClient: apiClient, tokenStorage: tokenStorage);
-      },
-      child: ChangeNotifierProvider<AuthState>(
-        create: (context) => AuthState(repository: context.read<AuthRepository>())..bootstrap(),
-        child: MaterialApp(
-          title: 'Fliq',
-          theme: ThemeData(useMaterial3: true, colorSchemeSeed: Colors.deepPurple),
-          home: const AuthGate(),
+    final client =
+        apiClient ??
+        ApiClient(baseUrl: AppConfig.apiBaseUrl, tokenStorage: tokenStorage);
+    return MultiProvider(
+      providers: [
+        Provider<ApiClient>.value(value: client),
+        Provider<FliqApi>(create: (_) => FliqApi(client)),
+        Provider<AuthRepository>(
+          create: (_) =>
+              AuthRepository(apiClient: client, tokenStorage: tokenStorage),
         ),
+        ChangeNotifierProvider<AuthState>(
+          create: (c) =>
+              AuthState(repository: c.read<AuthRepository>())..bootstrap(),
+        ),
+      ],
+      child: MaterialApp(
+        title: 'Fliq',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          useMaterial3: true,
+          brightness: Brightness.dark,
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: const Color(0xFFFE2C55),
+            brightness: Brightness.dark,
+          ),
+          scaffoldBackgroundColor: Colors.black,
+        ),
+        home: const AuthGate(),
       ),
     );
   }
@@ -43,7 +65,9 @@ class AuthGate extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = context.watch<AuthState>().status;
     return switch (status) {
-      AuthStatus.unknown => const Scaffold(body: Center(child: CircularProgressIndicator())),
+      AuthStatus.unknown => const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      ),
       AuthStatus.authenticated => const HomeScreen(),
       AuthStatus.unauthenticated => const LoginScreen(),
     };

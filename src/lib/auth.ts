@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "@/lib/db";
@@ -20,7 +20,7 @@ export function signSessionToken(userId: string) {
   return jwt.sign({ sub: userId }, JWT_SECRET, { expiresIn: SESSION_MAX_AGE });
 }
 
-export async function createSession(userId: string) {
+export async function createSession(userId: string): Promise<string> {
   const token = signSessionToken(userId);
   const store = await cookies();
   store.set(SESSION_COOKIE, token, {
@@ -30,6 +30,7 @@ export async function createSession(userId: string) {
     maxAge: SESSION_MAX_AGE,
     path: "/",
   });
+  return token;
 }
 
 export async function clearSession() {
@@ -37,9 +38,20 @@ export async function clearSession() {
   store.delete(SESSION_COOKIE);
 }
 
+/** Header the phone app sends on sign-in to get its session token in the response body. */
+export const MOBILE_CLIENT_HEADER = "x-fliq-client";
+
+export async function isMobileClient() {
+  return (await headers()).get(MOBILE_CLIENT_HEADER) === "mobile";
+}
+
+// The web app uses the session cookie; the phone app sends the same signed
+// token as "Authorization: Bearer <token>".
 export async function getSessionUserId(): Promise<string | null> {
   const store = await cookies();
-  const token = store.get(SESSION_COOKIE)?.value;
+  const auth = (await headers()).get("authorization");
+  const bearer = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : null;
+  const token = bearer || store.get(SESSION_COOKIE)?.value;
   if (!token) return null;
   try {
     const payload = jwt.verify(token, JWT_SECRET) as { sub: string };

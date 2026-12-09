@@ -36,6 +36,23 @@ async function main() {
   const viewer = await login("noah@fliq.app");
   check("login works", Boolean(demo && viewer));
 
+  // Phone app sign-in: token in the response, sent back as a Bearer header.
+  const mobile = await fetch(`${BASE}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-fliq-client": "mobile" },
+    body: JSON.stringify({ identifier: "demo@fliq.app", password: PASSWORD }),
+  }).then((r) => r.json());
+  check("phone app gets a sign-in token", typeof mobile?.token === "string");
+  const meRes = await fetch(`${BASE}/api/auth/me`, { headers: { authorization: `Bearer ${mobile?.token}` } });
+  const me = await meRes.json().catch(() => null);
+  check("phone app token works", me?.user?.email === "demo@fliq.app", `status ${meRes.status}`);
+  const webLogin = await fetch(`${BASE}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ identifier: "demo@fliq.app", password: PASSWORD }),
+  }).then((r) => r.json());
+  check("website sign-in never exposes the token", webLogin?.token === undefined);
+
   // For You: pages never repeat within a session.
   const seen = [];
   for (let i = 0; i < 10; i++) {
