@@ -139,3 +139,74 @@ export function useLivePlayback(whepUrl: string | null | undefined) {
 
   return { videoRef, status };
 }
+
+/**
+ * Watches a LIVE that a host started from the phone app (Agora). The Agora
+ * web SDK is only downloaded when such a LIVE is opened. Plays the host's
+ * camera and microphone into the same <video> element as useLivePlayback.
+ */
+export function useAgoraPlayback(streamId: string | null | undefined) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [status, setStatus] = useState<PlaybackStatus>("connecting");
+
+  useEffect(() => {
+    if (!streamId) return;
+    let stopped = false;
+    let leave: (() => Promise<void>) | null = null;
+
+    (async () => {
+      try {
+        const res = await fetch(`/api/live/${streamId}/rtc`, { cache: "no-store" });
+        if (!res.ok) throw new Error("no pass");
+        const pass: { appId: string; channel: string; uid: number; token: string; hostUid: number } = await res.json();
+        const { default: AgoraRTC } = await import("agora-rtc-sdk-ng");
+        AgoraRTC.setLogLevel(3);
+        const client = AgoraRTC.createClient({ mode: "live", codec: "vp8" });
+        await client.setClientRole("audience", { level: 1 });
+        leave = () => client.leave();
+
+        const tracks: { video?: MediaStreamTrack; audio?: MediaStreamTrack } = {};
+        const attach = () => {
+          const el = videoRef.current;
+          if (!el) return;
+          el.srcObject = new MediaStream([tracks.video, tracks.audio].filter((t): t is MediaStreamTrack => Boolean(t)));
+          el.play().catch(() => {});
+          if (tracks.video) setStatus("playing");
+        };
+
+        client.on("user-published", async (user, mediaType) => {
+          if (user.uid !== pass.hostUid) return; // co-host tiles come with the multi-host phase
+          await client.subscribe(user, mediaType);
+          if (mediaType === "video" && user.videoTrack) tracks.video = user.videoTrack.getMediaStreamTrack();
+          if (mediaType === "audio" && user.audioTrack) tracks.audio = user.audioTrack.getMediaStreamTrack();
+          attach();
+        });
+        client.on("user-unpublished", (user, mediaType) => {
+          if (user.uid !== pass.hostUid) return;
+          if (mediaType === "video") {
+            tracks.video = undefined;
+            setStatus("waiting");
+          } else tracks.audio = undefined;
+          attach();
+        });
+        client.on("token-privilege-will-expire", async () => {
+          const r = await fetch(`/api/live/${streamId}/rtc`, { cache: "no-store" });
+          if (r.ok) await client.renewToken((await r.json()).token);
+        });
+
+        await client.join(pass.appId, pass.channel, pass.token, pass.uid);
+        if (stopped) return client.leave();
+        setStatus("waiting");
+      } catch {
+        if (!stopped) setStatus("waiting");
+      }
+    })();
+
+    return () => {
+      stopped = true;
+      leave?.().catch(() => {});
+    };
+  }, [streamId]);
+
+  return { videoRef, status };
+}

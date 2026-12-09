@@ -4,8 +4,8 @@ import { isStripeConfigured } from "@/lib/stripe";
 import {
   getEligibility,
   refreshPayoutStatus,
-  cashableCoins,
-  coinsToCents,
+  cashableDiamonds,
+  diamondsToCents,
   CREATOR_SHARE,
   MIN_PAYOUT_CENTS,
 } from "@/lib/creator-money";
@@ -17,21 +17,21 @@ export const GET = withAuth(async (_req, { user }) => {
     getEligibility(user.id),
     refreshPayoutStatus(user.id).catch(() => prisma.creatorAccount.findUnique({ where: { userId: user.id } })),
     prisma.userWallet.findUnique({ where: { userId: user.id } }),
-    prisma.giftTransaction.aggregate({ where: { recipientId: user.id, createdAt: { gte: since30 } }, _sum: { coinAmount: true } }),
-    prisma.giftTransaction.aggregate({ where: { recipientId: user.id }, _sum: { coinAmount: true } }),
+    prisma.giftTransaction.aggregate({ where: { recipientId: user.id, createdAt: { gte: since30 } }, _sum: { diamondAmount: true } }),
+    prisma.giftTransaction.aggregate({ where: { recipientId: user.id }, _sum: { diamondAmount: true } }),
     prisma.payout.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 20 }),
   ]);
-  const cashable = cashableCoins(wallet);
+  const cashable = cashableDiamonds(wallet);
   return jsonOk({
     joined: Boolean(account && account.status === "active"),
     eligibility,
     creatorSharePercent: Math.round(CREATOR_SHARE * 100),
     earnings: {
-      cashableCoins: cashable,
-      cashableCents: coinsToCents(cashable),
-      last30DaysCoins: gifts30._sum.coinAmount ?? 0,
-      lifetimeCoins: giftsAll._sum.coinAmount ?? 0,
-      lifetimeCents: coinsToCents(giftsAll._sum.coinAmount ?? 0),
+      cashableDiamonds: cashable,
+      cashableCents: diamondsToCents(cashable),
+      last30DaysDiamonds: gifts30._sum.diamondAmount ?? 0,
+      lifetimeDiamonds: giftsAll._sum.diamondAmount ?? 0,
+      lifetimeCents: diamondsToCents(giftsAll._sum.diamondAmount ?? 0),
     },
     payouts: {
       available: isStripeConfigured(),

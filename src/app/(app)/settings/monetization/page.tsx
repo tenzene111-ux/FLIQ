@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Circle, Coins, Banknote, Megaphone, ChevronRight } from "lucide-react";
+import { CheckCircle2, Circle, Gem, Banknote, Megaphone, ChevronRight } from "lucide-react";
 import { SettingsSubpage } from "@/components/settings/SettingsSubpage";
 import { Button } from "@/components/ui/Button";
 import { ListRowSkeleton } from "@/components/ui/Skeleton";
@@ -42,12 +42,12 @@ export default function MonetizationPage() {
               <p className="text-white/80 text-xs uppercase tracking-wide font-medium">Gift earnings you can cash out</p>
               <p className="text-white text-3xl font-bold mt-1">{formatUsd(data.earnings.cashableCents)}</p>
               <p className="text-white/80 text-xs mt-1 flex items-center gap-1">
-                <Coins size={12} /> {formatCount(data.earnings.cashableCoins)} coins · you keep {data.creatorSharePercent}% of every gift
+                <Gem size={12} /> {formatCount(data.earnings.cashableDiamonds)} diamonds · you keep {data.creatorSharePercent}% of every gift
               </p>
               <div className="grid grid-cols-2 gap-3 mt-4 text-white">
                 <div>
                   <p className="text-white/70 text-[11px]">Last 30 days</p>
-                  <p className="font-semibold">{formatCount(data.earnings.last30DaysCoins)} coins</p>
+                  <p className="font-semibold">{formatCount(data.earnings.last30DaysDiamonds)} diamonds</p>
                 </div>
                 <div>
                   <p className="text-white/70 text-[11px]">All time</p>

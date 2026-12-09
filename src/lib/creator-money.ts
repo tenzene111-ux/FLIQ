@@ -4,21 +4,26 @@ import { getStripe, isStripeConfigured } from "@/lib/stripe";
 /**
  * Creator money rules, in one place so they're easy to change.
  *
- * Fans buy coins (100 coins ≈ $0.99) and send them as LIVE gifts. Creators
- * in the program can cash out the coins they received: they keep
- * CREATOR_SHARE of each coin's value, paid to their bank through Stripe
- * Connect. Promotions are paid separately by card.
+ * Fans buy coins (100 coins ≈ $0.99) and send them as LIVE gifts. The host
+ * receives diamonds: DIAMONDS_PER_COIN for every coin a gift cost (the rest
+ * is FLIQ's cut). Creators in the program cash out diamonds to their bank
+ * through Stripe Connect at DIAMOND_VALUE_CENTS each. Promotions are paid
+ * separately by card. Every coin and diamond change is in the ledger
+ * (see ledger.ts).
  */
 export const COIN_VALUE_CENTS = 1; // what fans pay per coin, roughly
-export const CREATOR_SHARE = 0.5; // creators keep 50% of the value of gifts they receive (TikTok-style)
+export const DIAMONDS_PER_COIN = 0.5; // hosts receive 50% of a gift's value as diamonds
+export const DIAMOND_VALUE_CENTS = 1; // 100 diamonds = $1.00 at cash-out
+export const CREATOR_SHARE = DIAMONDS_PER_COIN * (DIAMOND_VALUE_CENTS / COIN_VALUE_CENTS); // share of gift value a host keeps
 export const MIN_PAYOUT_CENTS = 1000; // $10 minimum cash-out
 export const ELIGIBILITY = { minFollowers: 100, minAccountAgeDays: 7, minPublicVideos: 3 };
 
-export function coinsToCents(coins: number) {
-  return Math.floor(coins * COIN_VALUE_CENTS * CREATOR_SHARE);
+/** Diamonds a host earns from a gift that cost `coins`. */
+export function coinsToDiamonds(coins: number) {
+  return Math.floor(coins * DIAMONDS_PER_COIN);
 }
-export function centsToCoins(cents: number) {
-  return Math.ceil(cents / (COIN_VALUE_CENTS * CREATOR_SHARE));
+export function diamondsToCents(diamonds: number) {
+  return Math.floor(diamonds * DIAMOND_VALUE_CENTS);
 }
 
 /** Paid promotion packages: price → estimated extra views delivered in For You. */
@@ -57,8 +62,7 @@ export async function refreshPayoutStatus(userId: string) {
   return prisma.creatorAccount.update({ where: { userId }, data: { payoutsEnabled: true } });
 }
 
-/** Coins a creator can cash out right now: gift earnings, but never more than they still hold. */
-export function cashableCoins(wallet: { balance: number; earnedCoins: number } | null) {
-  if (!wallet) return 0;
-  return Math.max(0, Math.min(wallet.balance, wallet.earnedCoins));
+/** Diamonds a creator can cash out right now. */
+export function cashableDiamonds(wallet: { diamonds: number } | null) {
+  return Math.max(0, wallet?.diamonds ?? 0);
 }

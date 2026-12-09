@@ -1,4 +1,7 @@
+import 'dart:math';
+
 import '../models/comment.dart';
+import '../models/live.dart';
 import '../models/profile.dart';
 import '../models/video.dart';
 import '../networking/api_client.dart';
@@ -89,4 +92,89 @@ class FliqApi {
         : await client.delete('/users/$username/follow');
     return (data['status'] as String?) ?? (follow ? 'accepted' : 'none');
   }
+
+  // ---- LIVE ----
+
+  Future<List<LiveRoom>> liveRooms() async {
+    final data = await client.get('/live');
+    return ((data['streams'] as List?) ?? const [])
+        .map((s) => LiveRoom.fromJson((s as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// Starts a phone-app LIVE (video through Agora).
+  Future<LiveRoom> startLive({
+    required String title,
+    String category = 'Chat',
+    bool giftsEnabled = true,
+  }) async {
+    final data = await client.post(
+      '/live',
+      body: {
+        'title': title,
+        'category': category,
+        'giftsEnabled': giftsEnabled,
+        'videoProvider': 'agora',
+      },
+    );
+    final stream = (data['stream'] as Map).cast<String, dynamic>();
+    // The create response has no "user"; fill it from the signed-in host.
+    return LiveRoom.fromJson({
+      ...stream,
+      'user': stream['user'] ?? (await client.get('/auth/me'))['user'],
+    });
+  }
+
+  Future<void> endLive(String id) => client.post('/live/$id/end');
+
+  Future<RoomPass> roomPass(String id) async =>
+      RoomPass.fromJson(await client.get('/live/$id/rtc'));
+
+  /// Counts this person as watching (and announces them in chat).
+  Future<int> joinLive(String id) async =>
+      ((await client.post('/live/$id/join'))['viewerCount'] as num?)?.toInt() ??
+      0;
+
+  Future<void> leaveLive(String id) => client.delete('/live/$id/join');
+
+  Future<List<LiveChatEvent>> liveChat(String id, {String? since}) async {
+    final data = await client.get(
+      '/live/$id/chat',
+      query: since == null ? null : {'since': since},
+    );
+    return ((data['events'] as List?) ?? const [])
+        .map((e) => LiveChatEvent.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<void> sendLiveChat(String id, String text) =>
+      client.post('/live/$id/chat', body: {'type': 'chat', 'text': text});
+
+  Future<void> sendLiveReaction(String id, String emoji) =>
+      client.post('/live/$id/chat', body: {'type': 'reaction', 'emoji': emoji});
+
+  Future<List<GiftItem>> gifts() async {
+    final data = await client.get('/gifts');
+    return ((data['gifts'] as List?) ?? const [])
+        .map((g) => GiftItem.fromJson((g as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// [requestId] is made once per tap, so a retry is never charged twice.
+  Future<void> sendGift(String liveId, String giftId, String requestId) =>
+      client.post(
+        '/live/$liveId/gifts',
+        body: {'giftId': giftId, 'quantity': 1, 'requestId': requestId},
+      );
+
+  Future<WalletBalance> wallet() async =>
+      WalletBalance.fromJson(await client.get('/wallet'));
+
+  static final _random = Random.secure();
+
+  /// A random id for one gift tap.
+  static String newRequestId() => List.generate(
+    16,
+    (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
 }

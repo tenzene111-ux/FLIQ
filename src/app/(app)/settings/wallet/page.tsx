@@ -7,7 +7,7 @@ import { SettingsSubpage } from "@/components/settings/SettingsSubpage";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ListRowSkeleton } from "@/components/ui/Skeleton";
 import { Button } from "@/components/ui/Button";
-import { Coins, ArrowDownLeft, ArrowUpRight, Gift as GiftIcon, Info, Plus } from "lucide-react";
+import { Coins, Gem, ArrowDownLeft, ArrowUpRight, Gift as GiftIcon, Info, Plus } from "lucide-react";
 import { formatCount, formatTimeAgo } from "@/lib/utils";
 import { toast } from "@/store/toast";
 import { cn } from "@/lib/utils";
@@ -29,6 +29,7 @@ type HistoryItem =
       gift: { name: string; emoji: string };
       quantity: number;
       coinAmount: number;
+      diamondAmount: number;
       liveStream: { id: string; title: string; status: string } | null;
       createdAt: string;
     }
@@ -156,7 +157,7 @@ function WalletPageInner() {
           <div className="rounded-xl border border-border bg-surface-2 px-3 py-3 flex flex-col items-center gap-1">
             <ArrowDownLeft size={16} className="text-success" />
             <span className="text-white font-bold text-sm">{formatCount(totalEarned)}</span>
-            <span className="text-muted-2 text-[10px]">Lifetime earned</span>
+            <span className="text-muted-2 text-[10px]">Diamonds earned</span>
           </div>
           <div className="rounded-xl border border-border bg-surface-2 px-3 py-3 flex flex-col items-center gap-1">
             <ArrowUpRight size={16} className="text-danger" />
@@ -168,8 +169,8 @@ function WalletPageInner() {
         <div className="flex items-start gap-2 mt-4 rounded-xl bg-surface-2 border border-border px-3 py-3">
           <Info size={14} className="text-muted-2 shrink-0 mt-0.5" />
           <p className="text-muted-2 text-[11px] leading-snug">
-            Fliq Coins can be purchased with real money below, earned by receiving gifts during your LIVEs, or spent sending
-            gifts to other creators. Coins can&apos;t be withdrawn or exchanged back into cash.
+            Fliq Coins are bought below and spent sending gifts during LIVEs. Gifts you receive turn into diamonds, which
+            creators in the program can cash out. Coins themselves can&apos;t be withdrawn or exchanged back into cash.
           </p>
         </div>
       </div>
@@ -275,8 +276,8 @@ function HistoryRow({ t }: { t: HistoryItem }) {
       </div>
       <span className={cn("text-sm font-bold shrink-0 flex items-center gap-1", sent ? "text-danger" : "text-success")}>
         {sent ? "-" : "+"}
-        {formatCount(t.coinAmount)}
-        <Coins size={13} />
+        {sent ? formatCount(t.coinAmount) : formatCount(t.diamondAmount)}
+        {sent ? <Coins size={13} /> : <Gem size={13} />}
       </span>
     </div>
   );

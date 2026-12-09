@@ -99,6 +99,32 @@ async function main() {
     check("live ends with summary", end.status === 200 && Boolean(end.data?.summary), `status ${end.status}`);
   }
 
+  // Phone-app live room (Agora) with gifts on the coins → diamonds ledger.
+  const room = await call(demo, "/api/live", { body: { title: "CI phone live", category: "Chat", giftsEnabled: true, videoProvider: "agora" } });
+  check("phone-app live starts", room.status === 201 || room.status === 200, `status ${room.status}`);
+  const roomId = room.data?.stream?.id;
+  if (roomId) {
+    const hostPass = await call(demo, `/api/live/${roomId}/rtc`);
+    const viewerPass = await call(viewer, `/api/live/${roomId}/rtc`);
+    check("host gets a room pass that can send video", hostPass.status === 200 && hostPass.data?.role === "publisher" && Boolean(hostPass.data?.token), `status ${hostPass.status}`);
+    check("viewer gets a watch-only room pass", viewerPass.status === 200 && viewerPass.data?.role === "subscriber" && viewerPass.data?.hostUid === hostPass.data?.uid, `status ${viewerPass.status}`);
+
+    const before = { viewer: (await call(viewer, "/api/wallet")).data, host: (await call(demo, "/api/wallet")).data };
+    const gifts = (await call(viewer, "/api/gifts")).data?.gifts ?? [];
+    const rose = gifts.find((g) => g.coinCost <= (before.viewer?.balance ?? 0));
+    if (rose) {
+      const requestId = `ci-${Date.now()}`;
+      const first = await call(viewer, `/api/live/${roomId}/gifts`, { body: { giftId: rose.id, requestId } });
+      const again = await call(viewer, `/api/live/${roomId}/gifts`, { body: { giftId: rose.id, requestId } });
+      check("gift sends", first.status === 201, `status ${first.status}`);
+      check("a repeated gift tap is not charged twice", again.status === 200 && again.data?.duplicate === true, `status ${again.status}`);
+      const after = { viewer: (await call(viewer, "/api/wallet")).data, host: (await call(demo, "/api/wallet")).data };
+      check("viewer pays coins once", before.viewer.balance - after.viewer.balance === rose.coinCost, `${before.viewer.balance} → ${after.viewer.balance}`);
+      check("host earns diamonds", after.host.diamonds - before.host.diamonds === Math.floor(rose.coinCost / 2), `${before.host.diamonds} → ${after.host.diamonds}`);
+    } else check("gift catalog loads", false, "no affordable gift");
+    await call(demo, `/api/live/${roomId}/end`, { body: {} });
+  }
+
   // Creator money endpoints respond.
   const money = await call(demo, "/api/creator/monetization");
   check("monetization loads", money.status === 200 && Array.isArray(money.data?.eligibility?.checks), `status ${money.status}`);

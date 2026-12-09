@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import Stripe from "stripe";
 import { prisma } from "@/lib/db";
 import { getStripe } from "@/lib/stripe";
-import { STARTER_BALANCE } from "@/lib/wallet";
+import { getOrCreateWallet } from "@/lib/wallet";
+import { move } from "@/lib/ledger";
 
 // Stripe webhooks are the only source of truth for a completed payment — a
 // client-side "success" redirect can be skipped, replayed, or spoofed, so
@@ -45,6 +46,10 @@ export async function POST(req: NextRequest) {
 async function creditPurchase(session: Stripe.Checkout.Session) {
   if (session.payment_status !== "paid") return;
 
+  const pending = await prisma.coinPurchase.findUnique({ where: { stripeCheckoutSessionId: session.id }, select: { userId: true } });
+  if (!pending) return;
+  await getOrCreateWallet(pending.userId);
+
   await prisma.$transaction(async (tx) => {
     const purchase = await tx.coinPurchase.findUnique({ where: { stripeCheckoutSessionId: session.id } });
     if (!purchase || purchase.status === "completed") return; // already credited — redelivered webhook
@@ -58,11 +63,7 @@ async function creditPurchase(session: Stripe.Checkout.Session) {
       },
     });
 
-    await tx.userWallet.upsert({
-      where: { userId: purchase.userId },
-      create: { userId: purchase.userId, balance: STARTER_BALANCE + purchase.coinAmount },
-      update: { balance: { increment: purchase.coinAmount } },
-    });
+    await move(tx, { userId: purchase.userId, currency: "coins", amount: purchase.coinAmount, kind: "purchase", refId: purchase.id });
   });
 }
 

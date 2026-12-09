@@ -13,9 +13,15 @@ What's in it today:
 - Watch time is reported back so the For You feed learns what you enjoy
 - Profiles: photo, follower stats, follow / unfollow, video grid you can swipe
   through, and sign out on your own profile
+- LIVE tab: see who's on air, go LIVE from the phone camera (flip camera,
+  mute), watch phone-app LIVEs, chat, hearts and gifts. Video runs through
+  Agora; the server hands out a short-lived room pass for each room and keeps
+  all coins and diamonds
 
 Not yet in the app (still website only): recording and uploading, messages,
-LIVE, notifications, search, the wallet and creator tools.
+notifications, search, buying coins (app-store purchases come next), the
+wallet and creator tools. LIVEs started on the website can be chatted in and
+gifted from the app, but their video only plays on the website for now.
 
 ## Structure
 
@@ -31,7 +37,8 @@ lib/
 └── features/
     ├── auth/        # Login / sign-up screens
     ├── feed/        # Feed, full-screen video page, comments sheet
-    ├── home/        # Bottom navigation (Home, Profile)
+    ├── home/        # Bottom navigation (Home, LIVE, Profile)
+    ├── live/        # LIVE list, go LIVE, live room (Agora video, chat, gifts)
     └── profile/     # Profile screen
 ```
 
@@ -52,6 +59,11 @@ flutter run --dart-define=FLIQ_URL=http://localhost:3000
 
 The Android emulator can't reach your computer through `localhost`; use
 `http://10.0.2.2:3000` instead. iOS simulator and desktop can use `localhost`.
+
+LIVE needs Agora switched on for the server (Admin → Services → Live rooms).
+The app gets the Agora App ID from the server with each room pass, so nothing
+extra goes into the app build. Camera LIVE needs a real phone; simulators can
+watch but not broadcast reliably.
 
 Playback tip: iPhones can't play the `.webm` demo videos. Once Cloudflare
 Stream is switched on (Admin → Services), every video gets an adaptive
