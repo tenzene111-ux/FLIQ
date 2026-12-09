@@ -66,6 +66,7 @@ export function serializeVideo(v: VideoWithRelations, followingIds?: Set<string>
     caption: v.caption,
     postType: v.postType,
     videoUrl: v.videoUrl,
+    hlsUrl: v.hlsUrl,
     photos: v.photos.map((p) => p.url),
     thumbnailUrl: v.thumbnailUrl,
     duration: v.duration,

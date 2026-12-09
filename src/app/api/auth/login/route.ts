@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { verifyPassword, createSession, PUBLIC_USER_SELECT } from "@/lib/auth";
+import { verifyPassword, createSession, isMobileClient, PUBLIC_USER_SELECT } from "@/lib/auth";
 import { jsonError, jsonOk, checkRateLimit, withErrorHandling } from "@/lib/api";
 
 const schema = z.object({
@@ -10,7 +10,7 @@ const schema = z.object({
 });
 
 export const POST = withErrorHandling(async (req: NextRequest) => {
-  if (!checkRateLimit(req, "login", 20, 60_000)) {
+  if (!(await checkRateLimit(req, "login", 20, 60_000))) {
     return jsonError("Too many attempts. Try again in a minute.", 429);
   }
 
@@ -40,12 +40,13 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
     await prisma.user.update({ where: { id: user.id }, data: { status: "active" } });
   }
 
-  await createSession(user.id);
+  const token = await createSession(user.id);
 
   const safeUser = await prisma.user.findUnique({
     where: { id: user.id },
     select: { ...PUBLIC_USER_SELECT, email: true, emailVerified: true, interests: true, usernameChangedAt: true },
   });
 
-  return jsonOk({ user: safeUser });
+  // The phone app keeps the token itself (it has no browser cookies).
+  return jsonOk({ user: safeUser, ...((await isMobileClient()) ? { token } : {}) });
 });

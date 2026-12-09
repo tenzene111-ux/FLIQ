@@ -9,7 +9,7 @@ import { renderEmailHtml } from "@/lib/email-template";
 const schema = z.object({ email: z.string().email() });
 
 export const POST = withErrorHandling(async (req: NextRequest) => {
-  if (!checkRateLimit(req, "forgot-password", 5, 60_000)) {
+  if (!(await checkRateLimit(req, "forgot-password", 5, 60_000))) {
     return jsonError("Too many attempts. Try again in a minute.", 429);
   }
 

@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { hashPassword, createSession } from "@/lib/auth";
+import { hashPassword, createSession, isMobileClient } from "@/lib/auth";
 import { jsonError, jsonOk, checkRateLimit, withErrorHandling } from "@/lib/api";
 import { isValidUsername } from "@/lib/utils";
 import { PUBLIC_USER_SELECT } from "@/lib/auth";
@@ -18,7 +18,7 @@ const schema = z.object({
 });
 
 export const POST = withErrorHandling(async (req: NextRequest) => {
-  if (!checkRateLimit(req, "signup", 10, 60_000)) {
+  if (!(await checkRateLimit(req, "signup", 10, 60_000))) {
     return jsonError("Too many attempts. Try again in a minute.", 429);
   }
 
@@ -49,7 +49,7 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
     select: { ...PUBLIC_USER_SELECT, email: true, emailVerified: true, interests: true, usernameChangedAt: true },
   });
 
-  await createSession(user.id);
+  const token = await createSession(user.id);
 
-  return jsonOk({ user }, 201);
+  return jsonOk({ user, ...((await isMobileClient()) ? { token } : {}) }, 201);
 });

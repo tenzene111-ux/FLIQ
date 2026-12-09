@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
+import { checkPost, autoReport, blockedMessage } from "@/lib/moderation";
 import { messageInclude, serializeMessage } from "@/lib/serialize";
 
 async function requireParticipant(conversationId: string, userId: string) {
@@ -39,6 +40,18 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   if (!parsed.success) return jsonError("Invalid message", 422);
   if (!parsed.data.text?.trim() && !parsed.data.mediaUrl) return jsonError("Message can't be empty", 422);
 
+  const recentDms = parsed.data.text
+    ? await prisma.message.findMany({
+        where: { senderId: user.id, createdAt: { gte: new Date(Date.now() - 10 * 60_000) } },
+        select: { text: true },
+        take: 30,
+      })
+    : [];
+  const verdict = parsed.data.text
+    ? await checkPost(parsed.data.text, user, recentDms.map((m) => m.text ?? ""))
+    : { verdict: "allow" as const };
+  if (verdict.verdict === "block") return jsonError(blockedMessage(verdict), 422);
+
   // Sending a reply un-marks a pending request for the sender's side.
   if (participant.isRequest) {
     await prisma.conversationParticipant.update({ where: { id: participant.id }, data: { isRequest: false } });
@@ -55,6 +68,9 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
     include: messageInclude(),
   });
 
+  if (verdict.verdict === "review") {
+    await autoReport({ targetType: "message", messageId: message.id, reportedUserId: user.id, verdict });
+  }
   await prisma.conversation.update({ where: { id: params.id }, data: { updatedAt: new Date() } });
   await prisma.conversationParticipant.update({
     where: { conversationId_userId: { conversationId: params.id, userId: user.id } },

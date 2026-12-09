@@ -8,7 +8,7 @@ import { logLiveEvent } from "@/lib/live-events";
 const schema = z.object({ giftId: z.string().min(1), quantity: z.number().int().min(1).max(99).default(1) });
 
 export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
-  if (!checkRateLimit(req, "live-gift", 30, 60_000)) return jsonError("Too many gifts sent — slow down a moment", 429);
+  if (!(await checkRateLimit(req, "live-gift", 30, 60_000))) return jsonError("Too many gifts sent — slow down a moment", 429);
 
   const stream = await prisma.liveStream.findUnique({ where: { id: params.id } });
   if (!stream) return jsonError("Live stream not found", 404);
@@ -37,7 +37,11 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
       });
       if (debited.count === 0) throw new Error("INSUFFICIENT_BALANCE");
 
-      await tx.userWallet.update({ where: { userId: stream.userId }, data: { balance: { increment: totalCost } } });
+      // Received gift coins are also tracked as cashable earnings (see creator-money.ts).
+      await tx.userWallet.update({
+        where: { userId: stream.userId },
+        data: { balance: { increment: totalCost }, earnedCoins: { increment: totalCost } },
+      });
       await tx.liveStream.update({ where: { id: stream.id }, data: { coinsEarned: { increment: totalCost } } });
 
       return tx.giftTransaction.create({
@@ -52,7 +56,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
       });
     });
 
-    pushLiveEvent(stream.id, {
+    await pushLiveEvent(stream.id, {
       type: "gift",
       userId: user.id,
       username: user.username,

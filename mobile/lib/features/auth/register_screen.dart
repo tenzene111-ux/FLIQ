@@ -54,7 +54,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   Text(
                     auth.error!,
                     key: const Key('register_error'),
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 16),
@@ -64,8 +66,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
                   decoration: const InputDecoration(labelText: 'Email'),
-                  validator: (value) =>
-                      (value == null || !value.contains('@')) ? 'Enter a valid email' : null,
+                  validator: (value) => (value == null || !value.contains('@'))
+                      ? 'Enter a valid email'
+                      : null,
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
@@ -81,8 +84,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   key: const Key('register_display_name_field'),
                   controller: _displayNameController,
                   decoration: const InputDecoration(labelText: 'Display name'),
-                  validator: (value) =>
-                      (value == null || value.isEmpty) ? 'Enter a display name' : null,
+                  validator: (value) => (value == null || value.isEmpty)
+                      ? 'Enter a display name'
+                      : null,
                 ),
                 const SizedBox(height: 16),
                 TextFormField(

@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/db";
 
 // Coins move via gifts (peer-to-peer), the one-time starter grant, or a real
-// Stripe purchase (CoinPurchase) — there's still no cash-out/withdrawal path.
+// Stripe purchase (CoinPurchase). Creators in the program cash out received
+// gift coins via Stripe Connect — see creator-money.ts.
 export const STARTER_BALANCE = 500;
 
 export async function getOrCreateWallet(userId: string) {

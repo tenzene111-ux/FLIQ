@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export type FacingMode = "user" | "environment";
 
-export function useCameraRecorder() {
+export function useCameraRecorder({ enabled = true }: { enabled?: boolean } = {}) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -18,6 +18,7 @@ export function useCameraRecorder() {
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [micOn, setMicOn] = useState(true);
+  const [mediaStream, setMediaStream] = useState<MediaStream | null>(null);
   const micOnRef = useRef(true);
 
   const startCamera = useCallback(async (mode: FacingMode) => {
@@ -29,6 +30,7 @@ export function useCameraRecorder() {
         audio: true,
       });
       streamRef.current = stream;
+      setMediaStream(stream);
       stream.getAudioTracks().forEach((t) => (t.enabled = micOnRef.current));
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -45,12 +47,13 @@ export function useCameraRecorder() {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     startCamera(facing);
     return () => {
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [facing]);
+  }, [facing, enabled]);
 
   const flip = useCallback(() => setFacing((f) => (f === "user" ? "environment" : "user")), []);
 
@@ -119,6 +122,8 @@ export function useCameraRecorder() {
 
   return {
     videoRef,
+    /** The live camera+mic stream (changes on flip/retry); null until ready. */
+    mediaStream,
     ready,
     error,
     facing,

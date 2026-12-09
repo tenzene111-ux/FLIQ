@@ -1,9 +1,9 @@
-// Ephemeral in-memory live chat/reactions/gifts, keyed by stream id. Live
-// chat is inherently transient (matches real livestream behavior) so this
-// avoids a dedicated persisted table; messages are lost when the stream ends
-// or the server restarts. In a real production deployment this map would be
-// swapped for Redis (or a pub/sub-backed store) so it works across multiple
-// server instances — documented here rather than pretended away.
+import { kv } from "@/lib/kv";
+
+// Live chat, reactions and gifts for a LIVE, kept in the shared store (see
+// kv.ts) so every server instance sees the same chat. Live chat is
+// transient by nature: it's kept for a day at most and cleared when the
+// LIVE ends.
 
 export interface LiveEvent {
   id: string;
@@ -20,100 +20,86 @@ export interface LiveEvent {
   createdAt: number;
 }
 
-const streams = new Map<string, LiveEvent[]>();
-const pinned = new Map<string, LiveEvent>();
-const lastMessageAt = new Map<string, number>(); // key: `${streamId}:${userId}`
-let counter = 0;
+const DAY = 86_400_000;
+const MAX_EVENTS = 300;
+const k = {
+  events: (s: string) => `live:${s}:events`,
+  deleted: (s: string) => `live:${s}:deleted`,
+  pinned: (s: string) => `live:${s}:pinned`,
+  slow: (s: string, u: string) => `live:${s}:slow:${u}`,
+  reactions: (s: string) => `live:${s}:reactions`,
+  flushLock: (s: string) => `live:${s}:reactions:lock`,
+};
 
-export function pushLiveEvent(streamId: string, event: Omit<LiveEvent, "id" | "createdAt">) {
-  const list = streams.get(streamId) ?? [];
-  const full: LiveEvent = { ...event, id: `${Date.now()}-${counter++}`, createdAt: Date.now() };
-  list.push(full);
-  if (list.length > 300) list.splice(0, list.length - 300);
-  streams.set(streamId, list);
+export async function pushLiveEvent(streamId: string, event: Omit<LiveEvent, "id" | "createdAt">) {
+  const now = Date.now();
+  const full: LiveEvent = { ...event, id: `${now}-${Math.random().toString(36).slice(2, 8)}`, createdAt: now };
+  await kv().pushCapped(k.events(streamId), JSON.stringify(full), MAX_EVENTS, DAY);
   return full;
 }
 
-export function getLiveEventsSince(streamId: string, sinceId?: string | null): LiveEvent[] {
-  const list = streams.get(streamId) ?? [];
+async function readEvents(streamId: string): Promise<LiveEvent[]> {
+  const [raw, deleted] = await Promise.all([kv().lrange(k.events(streamId)), kv().smembers(k.deleted(streamId))]);
+  const gone = new Set(deleted);
+  return raw.map((r) => {
+    const e = JSON.parse(r) as LiveEvent;
+    return gone.has(e.id) ? { ...e, deleted: true, text: undefined } : e;
+  });
+}
+
+export async function getLiveEventsSince(streamId: string, sinceId?: string | null): Promise<LiveEvent[]> {
+  const list = await readEvents(streamId);
   if (!sinceId) return list.slice(-50);
   const idx = list.findIndex((e) => e.id === sinceId);
   return idx === -1 ? list.slice(-50) : list.slice(idx + 1);
 }
 
-export function deleteLiveEvent(streamId: string, eventId: string): boolean {
-  const list = streams.get(streamId);
-  const event = list?.find((e) => e.id === eventId);
-  if (!event) return false;
-  event.deleted = true;
-  event.text = undefined;
-  if (pinned.get(streamId)?.id === eventId) pinned.delete(streamId);
+export async function deleteLiveEvent(streamId: string, eventId: string): Promise<boolean> {
+  const list = await readEvents(streamId);
+  if (!list.some((e) => e.id === eventId)) return false;
+  await kv().sadd(k.deleted(streamId), eventId, DAY);
+  const pinned = await getPinnedMessage(streamId);
+  if (pinned?.id === eventId) await clearPinnedMessage(streamId);
   return true;
 }
 
-export function setPinnedMessage(streamId: string, eventId: string): LiveEvent | null {
-  const list = streams.get(streamId) ?? [];
+export async function setPinnedMessage(streamId: string, eventId: string): Promise<LiveEvent | null> {
+  const list = await readEvents(streamId);
   const event = list.find((e) => e.id === eventId && e.type === "chat" && !e.deleted);
   if (!event) return null;
-  pinned.set(streamId, event);
+  await kv().set(k.pinned(streamId), JSON.stringify(event), { px: DAY });
   return event;
 }
 
-export function clearPinnedMessage(streamId: string) {
-  pinned.delete(streamId);
+export async function clearPinnedMessage(streamId: string) {
+  await kv().del(k.pinned(streamId));
 }
 
-export function getPinnedMessage(streamId: string): LiveEvent | null {
-  return pinned.get(streamId) ?? null;
+export async function getPinnedMessage(streamId: string): Promise<LiveEvent | null> {
+  const raw = await kv().get(k.pinned(streamId));
+  return raw ? (JSON.parse(raw) as LiveEvent) : null;
 }
 
 /** Slow-mode check: true if the user may post now, given the stream's configured cooldown. */
-export function canPostMessage(streamId: string, userId: string, slowModeSeconds: number): boolean {
+export async function canPostMessage(streamId: string, userId: string, slowModeSeconds: number): Promise<boolean> {
   if (slowModeSeconds <= 0) return true;
-  const key = `${streamId}:${userId}`;
-  const last = lastMessageAt.get(key);
-  if (last && Date.now() - last < slowModeSeconds * 1000) return false;
-  lastMessageAt.set(key, Date.now());
-  return true;
+  return kv().set(k.slow(streamId, userId), "1", { px: slowModeSeconds * 1000, nx: true });
 }
 
-export function clearLiveEvents(streamId: string) {
-  streams.delete(streamId);
-  pinned.delete(streamId);
-  pendingReactions.delete(streamId);
-  for (const key of lastMessageAt.keys()) {
-    if (key.startsWith(`${streamId}:`)) lastMessageAt.delete(key);
-  }
+export async function clearLiveEvents(streamId: string) {
+  await Promise.all([kv().del(k.events(streamId)), kv().del(k.deleted(streamId)), kv().del(k.pinned(streamId))]);
 }
 
-// ---------------------------------------------------------------------------
-// Reaction batching — reactions can be extremely high-frequency, so instead
-// of one DB write per tap they're aggregated in memory and flushed to the
-// LiveStream.reactionCount column on an interval. Swap this for a proper
-// aggregation pipeline (e.g. Redis INCR + a scheduled flush job) in
-// production, where a single Node process can't be assumed.
-// ---------------------------------------------------------------------------
-
-const pendingReactions = new Map<string, number>();
-
-export function bumpPendingReactionCount(streamId: string) {
-  pendingReactions.set(streamId, (pendingReactions.get(streamId) ?? 0) + 1);
+// Reactions can arrive many times a second, so instead of one database write
+// per tap they're counted in the shared store and added to
+// LiveStream.reactionCount at most every few seconds, by whichever request
+// gets there first.
+export async function bumpPendingReactionCount(streamId: string) {
+  await kv().incr(k.reactions(streamId), DAY);
 }
 
-export function drainPendingReactionCounts(): Map<string, number> {
-  const drained = new Map(pendingReactions);
-  pendingReactions.clear();
-  return drained;
-}
-
-declare global {
-  var __fliqLiveReactionFlushTimer: ReturnType<typeof setInterval> | undefined;
-}
-
-export function ensureReactionFlushTimer(flush: (counts: Map<string, number>) => void) {
-  if (globalThis.__fliqLiveReactionFlushTimer) return;
-  globalThis.__fliqLiveReactionFlushTimer = setInterval(() => {
-    const counts = drainPendingReactionCounts();
-    if (counts.size > 0) flush(counts);
-  }, 3000);
+export async function flushReactionCount(streamId: string, apply: (count: number) => Promise<unknown>, force = false) {
+  if (!force && !(await kv().set(k.flushLock(streamId), "1", { px: 3000, nx: true }))) return;
+  const count = Number((await kv().getdel(k.reactions(streamId))) ?? 0);
+  if (count > 0) await apply(count);
 }

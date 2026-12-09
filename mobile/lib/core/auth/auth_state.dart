@@ -9,7 +9,12 @@ enum AuthStatus { unknown, authenticated, unauthenticated }
 /// App-wide auth state, exposed via Provider. `unknown` is the splash state
 /// while bootstrap() checks for a stored session against the real backend.
 class AuthState extends ChangeNotifier {
-  AuthState({required this.repository});
+  AuthState({required this.repository}) {
+    // A session the server rejects (expired, account suspended) signs out.
+    repository.apiClient.onUnauthorized = () {
+      if (status == AuthStatus.authenticated) logout();
+    };
+  }
 
   final AuthRepository repository;
 
@@ -20,12 +25,16 @@ class AuthState extends ChangeNotifier {
 
   Future<void> bootstrap() async {
     user = await repository.fetchCurrentUser();
-    status = user != null ? AuthStatus.authenticated : AuthStatus.unauthenticated;
+    status = user != null
+        ? AuthStatus.authenticated
+        : AuthStatus.unauthenticated;
     notifyListeners();
   }
 
-  Future<bool> login({required String email, required String password}) {
-    return _runAuthAction(() => repository.login(email: email, password: password));
+  Future<bool> login({required String identifier, required String password}) {
+    return _runAuthAction(
+      () => repository.login(identifier: identifier, password: password),
+    );
   }
 
   Future<bool> register({
@@ -34,12 +43,14 @@ class AuthState extends ChangeNotifier {
     required String username,
     required String displayName,
   }) {
-    return _runAuthAction(() => repository.register(
-          email: email,
-          password: password,
-          username: username,
-          displayName: displayName,
-        ));
+    return _runAuthAction(
+      () => repository.register(
+        email: email,
+        password: password,
+        username: username,
+        displayName: displayName,
+      ),
+    );
   }
 
   Future<void> logout() async {

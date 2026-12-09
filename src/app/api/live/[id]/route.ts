@@ -30,7 +30,7 @@ export const GET = withErrorHandling<{ id: string }>(async (_req, { params }) =>
       isHost: viewer?.id === stream.userId,
       role,
       followStatus,
-      pinnedMessage: getPinnedMessage(stream.id),
+      pinnedMessage: await getPinnedMessage(stream.id),
     },
   });
 });

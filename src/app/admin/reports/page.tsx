@@ -17,10 +17,17 @@ interface AdminReport {
   details: string | null;
   status: string;
   createdAt: string;
-  reporter: { username: string; displayName: string; avatarUrl: string | null };
+  reporter: { username: string; displayName: string; avatarUrl: string | null } | null;
   reportedUser: { username: string; displayName: string; avatarUrl: string | null } | null;
-  video: { id: string; caption: string; thumbnailUrl: string } | null;
-  comment: { id: string; text: string } | null;
+  video: { id: string; caption: string; thumbnailUrl: string; status: string } | null;
+  comment: { id: string; text: string; isHidden: boolean; isDeleted: boolean } | null;
+  message: { id: string; text: string | null } | null;
+  severity: number;
+  autoAction: string | null;
+  reportIds: string[];
+  reportCount: number;
+  reasons: string[];
+  auto: boolean;
 }
 
 const TABS = ["pending", "reviewing", "resolved"] as const;
@@ -47,14 +54,27 @@ export default function AdminReportsPage() {
     const res = await fetch(`/api/admin/reports/${report.id}/resolve`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({ status, alsoIds: report.reportIds.filter((id) => id !== report.id) }),
     });
     if (res.ok) {
       setReports((prev) => prev?.filter((r) => r.id !== report.id) ?? null);
-      toast("success", `Report marked ${status}`);
+      toast("success", `Marked ${status}`);
     } else {
       toast("error", "Couldn't update report");
     }
+  }
+
+  async function moderate(report: AdminReport, kind: "video" | "comment", action: "remove" | "restore" | "hide") {
+    const id = kind === "video" ? report.video?.id : report.comment?.id;
+    if (!id) return;
+    const res = await fetch(`/api/admin/${kind === "video" ? "videos" : "comments"}/${id}/action`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    if (!res.ok) return toast("error", "Couldn't update");
+    toast("success", action === "restore" ? "Restored" : kind === "video" ? "Video removed" : "Comment hidden");
+    await updateStatus(report, "resolved");
   }
 
   return (
@@ -85,11 +105,23 @@ export default function AdminReportsPage() {
           {reports.map((r) => (
             <div key={r.id} className="rounded-xl border border-border p-3.5">
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-warning uppercase">{r.reason}</span>
+                <span className="flex items-center gap-2 flex-wrap">
+                  <span className={cn("text-xs font-semibold uppercase", r.severity >= 3 ? "text-danger" : "text-warning")}>{r.reasons.join(" · ")}</span>
+                  {r.reportCount > 1 && <span className="text-[10px] font-bold bg-white/10 text-white px-1.5 py-0.5 rounded">{r.reportCount} reports</span>}
+                  {r.auto && <span className="text-[10px] font-bold bg-fliq-magenta/20 text-fliq-magenta px-1.5 py-0.5 rounded">Auto-detected</span>}
+                  {r.autoAction === "hidden" && <span className="text-[10px] font-bold bg-danger/20 text-danger px-1.5 py-0.5 rounded">Hidden until reviewed</span>}
+                </span>
                 <span className="text-[11px] text-muted-2">{formatTimeAgo(r.createdAt)}</span>
               </div>
               <p className="text-white text-sm mb-1">
-                Reported by <span className="font-semibold">@{r.reporter.username}</span> · target: {r.targetType}
+                {r.reporter ? (
+                  <>
+                    Reported by <span className="font-semibold">@{r.reporter.username}</span>
+                  </>
+                ) : (
+                  "Flagged by safety checks"
+                )}{" "}
+                · target: {r.targetType}
                 {r.reportedUser && (
                   <>
                     {" "}
@@ -105,9 +137,31 @@ export default function AdminReportsPage() {
                 </Link>
               )}
               {r.comment && <p className="text-xs text-muted bg-surface-2 rounded-lg p-2 mt-2">&ldquo;{r.comment.text}&rdquo;</p>}
+              {r.message?.text && <p className="text-xs text-muted bg-surface-2 rounded-lg p-2 mt-2">DM: &ldquo;{r.message.text}&rdquo;</p>}
               {r.details && <p className="text-xs text-muted mt-2">{r.details}</p>}
 
-              <div className="flex items-center gap-2 mt-3">
+              <div className="flex items-center gap-3 mt-3 flex-wrap">
+                {r.video &&
+                  (r.video.status === "removed" ? (
+                    <button onClick={() => moderate(r, "video", "restore")} className="text-xs font-semibold text-white">
+                      Restore video
+                    </button>
+                  ) : (
+                    <button onClick={() => moderate(r, "video", "remove")} className="text-xs font-semibold text-danger">
+                      Remove video
+                    </button>
+                  ))}
+                {r.comment &&
+                  !r.comment.isDeleted &&
+                  (r.comment.isHidden ? (
+                    <button onClick={() => moderate(r, "comment", "restore")} className="text-xs font-semibold text-white">
+                      Restore comment
+                    </button>
+                  ) : (
+                    <button onClick={() => moderate(r, "comment", "hide")} className="text-xs font-semibold text-danger">
+                      Hide comment
+                    </button>
+                  ))}
                 {tab !== "reviewing" && (
                   <button onClick={() => updateStatus(r, "reviewing")} className="flex items-center gap-1 text-xs font-semibold text-fliq-cyan">
                     <Eye size={13} /> Mark reviewing
@@ -115,7 +169,7 @@ export default function AdminReportsPage() {
                 )}
                 {tab !== "resolved" && (
                   <button onClick={() => updateStatus(r, "resolved")} className="flex items-center gap-1 text-xs font-semibold text-success">
-                    <CheckCircle2 size={13} /> Resolve
+                    <CheckCircle2 size={13} /> {r.video?.status === "removed" || r.comment?.isHidden ? "Keep removed" : "No action needed"}
                   </button>
                 )}
               </div>
