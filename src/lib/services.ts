@@ -7,7 +7,7 @@ import { sendEmail } from "@/lib/mailer";
  * actually work. Powers Admin → Services. Only reports whether a setting is
  * present — values are never sent to the browser.
  */
-export type ServiceId = "cloudflare" | "stripe" | "email" | "google" | "apple" | "captions" | "storage";
+export type ServiceId = "redis" | "cloudflare" | "stripe" | "email" | "google" | "apple" | "captions" | "storage";
 
 export type ServiceDef = {
   id: ServiceId;
@@ -35,6 +35,17 @@ export const SERVICES: ServiceDef[] = [
       "Add STORAGE_PROVIDER = vercel-blob.",
     ],
     cost: "Free tier, then pay per GB.",
+  },
+  {
+    id: "redis",
+    name: "Shared live state (Upstash Redis)",
+    unlocks: "LIVE chat, online status, typing indicators and spam limits that work across all servers as traffic grows.",
+    required: ["KV_REST_API_URL", "KV_REST_API_TOKEN"],
+    setupUrl: "https://vercel.com/marketplace/upstash",
+    steps: [
+      "Vercel → your project → Storage → Create → Upstash for Redis (free tier), pick the region closest to your database, and connect it to the project. It adds KV_REST_API_URL and KV_REST_API_TOKEN automatically.",
+    ],
+    cost: "Free up to 500,000 commands/month, then pay as you go.",
   },
   {
     id: "cloudflare",
@@ -119,8 +130,11 @@ export const SERVICES: ServiceDef[] = [
 
 export type ServiceStatus = { id: ServiceId; state: "ready" | "partial" | "off"; missing: string[]; wrong: string[] };
 
+// Settings that have an alternative name (the Upstash integration uses either).
+const ALIASES: Record<string, string> = { KV_REST_API_URL: "UPSTASH_REDIS_REST_URL", KV_REST_API_TOKEN: "UPSTASH_REDIS_REST_TOKEN" };
+
 export function serviceStatus(def: ServiceDef): ServiceStatus {
-  const missing = def.required.filter((k) => !process.env[k]?.trim());
+  const missing = def.required.filter((k) => !process.env[k]?.trim() && !(ALIASES[k] && process.env[ALIASES[k]]?.trim()));
   const wrong = Object.entries(def.expect ?? {})
     .filter(([k, v]) => process.env[k] && process.env[k] !== v)
     .map(([k, v]) => `${k} should be "${v}"`);
@@ -154,6 +168,11 @@ export async function testService(id: ServiceId, adminEmail: string): Promise<{ 
         const { list } = await import("@vercel/blob");
         await list({ limit: 1 });
         return { ok: true, message: "Vercel Blob is reachable." };
+      }
+      case "redis": {
+        const { kv } = await import("@/lib/kv");
+        await kv().set("health:ping", "1", { px: 60_000 });
+        return { ok: true, message: "Redis is reachable." };
       }
       case "google":
       case "apple":

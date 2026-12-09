@@ -1,0 +1,71 @@
+# Automatic checks on every push and pull request: type check, lint, a
+# production build against a real Postgres, then end-to-end API checks
+# (feed, comments, safety, LIVE chat over Redis, creator money, admin).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fliq
+          POSTGRES_PASSWORD: fliq
+          POSTGRES_DB: fliq
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U fliq" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+      # Upstash-compatible REST API in front of Redis, so CI exercises the
+      # same shared-store code path production uses.
+      redis-http:
+        image: hiett/serverless-redis-http:latest
+        env:
+          SRH_MODE: env
+          SRH_TOKEN: ci-token
+          SRH_CONNECTION_STRING: redis://redis:6379
+        ports: ["8079:80"]
+    env:
+      DATABASE_URL: postgresql://fliq:fliq@localhost:5432/fliq
+      JWT_SECRET: ci-secret-ci-secret-ci-secret-ci-secret
+      STORAGE_PROVIDER: local
+      UPSTASH_REDIS_REST_URL: http://localhost:8079
+      UPSTASH_REDIS_REST_TOKEN: ci-token
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Lint
+        run: npx eslint src
+      - name: Build (also applies database migrations)
+        run: npm run build
+      - name: Seed demo data
+        run: npm run db:seed
+      - name: Start server
+        run: |
+          npx next start -p 3000 > server.log 2>&1 &
+          npx --yes wait-on@8 -t 60000 http-get://localhost:3000/login
+      - name: API checks
+        run: BASE_URL=http://localhost:3000 node scripts/api-smoke.mjs
+      - name: Server log
+        if: failure()
+        run: tail -n 200 server.log

@@ -1,19 +1,16 @@
-// In-memory "is typing" signal, keyed by conversationId -> userId -> expiry.
-// Polling-based (no websockets) but genuinely reflects real client input
-// events across two real browser sessions.
+import { kv } from "@/lib/kv";
 
-const typing = new Map<string, Map<string, number>>();
+// "Is typing" signal per conversation, in the shared store: each typist is
+// stored with an expiry time and readers only see unexpired ones.
+
 const TTL_MS = 4000;
+const key = (conversationId: string) => `typing:${conversationId}`;
 
-export function setTyping(conversationId: string, userId: string) {
-  const bucket = typing.get(conversationId) ?? new Map();
-  bucket.set(userId, Date.now() + TTL_MS);
-  typing.set(conversationId, bucket);
+export async function setTyping(conversationId: string, userId: string) {
+  await kv().zadd(key(conversationId), Date.now() + TTL_MS, userId, 60_000);
 }
 
-export function getTypingUsers(conversationId: string, excludeUserId: string): string[] {
-  const bucket = typing.get(conversationId);
-  if (!bucket) return [];
-  const now = Date.now();
-  return [...bucket.entries()].filter(([uid, exp]) => uid !== excludeUserId && exp > now).map(([uid]) => uid);
+export async function getTypingUsers(conversationId: string, excludeUserId: string): Promise<string[]> {
+  const users = await kv().zrangeFrom(key(conversationId), Date.now());
+  return users.filter((u) => u !== excludeUserId);
 }

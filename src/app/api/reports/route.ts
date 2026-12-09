@@ -15,7 +15,7 @@ const schema = z.object({
 const SEVERITY: Record<string, number> = { sexual: 2, violence: 2, dangerous: 2, hate: 2, harassment: 1, scam: 1, spam: 1, copyright: 1, other: 1 };
 
 export const POST = withAuth(async (req, { user }) => {
-  if (!checkRateLimit(req, `report:${user.id}`, 20, 60_000)) return jsonError("Too many reports at once. Try again in a minute.", 429);
+  if (!(await checkRateLimit(req, `report:${user.id}`, 20, 60_000))) return jsonError("Too many reports at once. Try again in a minute.", 429);
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
   if (!parsed.success) return jsonError("Invalid report", 422);

@@ -20,7 +20,7 @@ export const POST = withAuth<{ id: string }>(async (_req, { user, params }) => {
   }
 
   if (stream.userId !== user.id) {
-    pushLiveEvent(stream.id, { type: "join", userId: user.id, username: user.username, avatarUrl: user.avatarUrl });
+    await pushLiveEvent(stream.id, { type: "join", userId: user.id, username: user.username, avatarUrl: user.avatarUrl });
     logLiveEvent(stream.id, "LIVE_VIEWER_JOINED", user.id);
   }
 

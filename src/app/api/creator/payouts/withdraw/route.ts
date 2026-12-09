@@ -7,7 +7,7 @@ import { cashableCoins, coinsToCents, refreshPayoutStatus, MIN_PAYOUT_CENTS } fr
 // Coins are taken first, atomically, and given back if Stripe refuses the
 // transfer, so a double-click or a failure can never pay out twice or lose coins.
 export const POST = withAuth(async (req, { user }) => {
-  if (!checkRateLimit(req, "payout", 5, 60_000)) return jsonError("Please wait a moment and try again", 429);
+  if (!(await checkRateLimit(req, "payout", 5, 60_000))) return jsonError("Please wait a moment and try again", 429);
   if (!isStripeConfigured()) return jsonError("Payouts aren't set up yet", 503);
   const account = await refreshPayoutStatus(user.id);
   if (!account || account.status !== "active") return jsonError("Join monetization first", 403);

@@ -10,7 +10,7 @@ const schema = z.object({
 });
 
 export const POST = withErrorHandling(async (req: NextRequest) => {
-  if (!checkRateLimit(req, "login", 20, 60_000)) {
+  if (!(await checkRateLimit(req, "login", 20, 60_000))) {
     return jsonError("Too many attempts. Try again in a minute.", 429);
   }
 

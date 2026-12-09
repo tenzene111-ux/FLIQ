@@ -25,6 +25,53 @@ const STATE = {
   off: { label: "Off", icon: CircleDashed, cls: "text-muted" },
 } as const;
 
+interface Health {
+  serverRegion: string | null;
+  dbRegion: string | null;
+  suggestedRegion: string | null;
+  dbMs: number | null;
+  pooled: boolean;
+  sharedStore: boolean;
+  kvMs: number | null;
+  advice: string[];
+}
+
+function HostingHealth() {
+  const [health, setHealth] = useState<Health | null>(null);
+  useEffect(() => {
+    fetch("/api/admin/health")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setHealth)
+      .catch(() => {});
+  }, []);
+  if (!health) return null;
+  const fast = health.dbMs !== null && health.dbMs <= 15;
+  return (
+    <section className="rounded-2xl border border-border bg-white/[0.02] p-4 mb-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-white font-semibold">Hosting speed</h2>
+          <p className="text-muted text-sm">How quickly the server reaches the database. Under 15ms is good.</p>
+        </div>
+        <span className={cn("flex items-center gap-1 text-xs font-semibold shrink-0", fast ? "text-success" : "text-warning")}>
+          {fast ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />} {health.dbMs === null ? "Unknown" : `${health.dbMs}ms`}
+        </span>
+      </div>
+      <p className="text-muted text-xs mt-2">
+        Server region: {health.serverRegion ?? "local"} · Database region: {health.dbRegion ?? "unknown"} · Pooled connection:{" "}
+        {health.pooled ? "yes" : "no"} · Shared live state: {health.sharedStore ? `on (${health.kvMs ?? "?"}ms)` : "off"}
+      </p>
+      {health.advice.length > 0 && (
+        <ul className="list-disc pl-5 mt-2 space-y-1 text-sm text-white/80">
+          {health.advice.map((a) => (
+            <li key={a}>{a}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 export default function AdminServicesPage() {
   const [services, setServices] = useState<Service[] | null>(null);
   const [error, setError] = useState(false);
@@ -62,6 +109,7 @@ export default function AdminServicesPage() {
         Outside services Fliq can use. Add the listed settings in Vercel → your project → Settings → Environment Variables, then
         redeploy. Values are never shown here, only whether they&apos;re set.
       </p>
+      <HostingHealth />
       {error && <ErrorState title="Couldn't load services" onRetry={load} />}
       {!services && !error && <Skeleton className="h-40 w-full rounded-2xl" />}
       <div className="flex flex-col gap-3">

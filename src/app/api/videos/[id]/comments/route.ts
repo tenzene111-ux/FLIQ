@@ -43,7 +43,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   const parsed = schema.safeParse(body);
   if (!parsed.success) return jsonError("Write something first", 422);
 
-  if (!checkRateLimit(req, `comment:${user.id}`, 15, 60_000)) return jsonError("You're commenting too fast. Take a short break.", 429);
+  if (!(await checkRateLimit(req, `comment:${user.id}`, 15, 60_000))) return jsonError("You're commenting too fast. Take a short break.", 429);
   const recent = await prisma.comment.findMany({
     where: { userId: user.id, createdAt: { gte: new Date(Date.now() - 10 * 60_000) } },
     select: { text: true },
