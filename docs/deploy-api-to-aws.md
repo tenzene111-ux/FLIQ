@@ -6,8 +6,9 @@ request to the website unchanged. It uses the same Supabase database and the
 same sign-in tokens as the website, so nothing changes for users.
 
 It runs in **Mumbai** on Amazon ECS Express Mode: one small server
-(0.5 CPU, 1 GB) that grows to 4 when busy, behind an HTTPS address AWS
-provides. Expected cost: about $45 a month.
+(0.25 CPU, 0.5 GB) that grows to 4 when busy, behind an HTTPS address AWS
+provides. Expected cost: about $30 a month at today's traffic (mostly the
+load balancer, about $18, plus the server, about $10).
 
 After the setup below, every API change merged into `main` deploys itself.
 

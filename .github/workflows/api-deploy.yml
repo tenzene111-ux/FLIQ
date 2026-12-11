@@ -94,8 +94,8 @@ jobs:
           infrastructure-role-arn: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/fliq-api-infrastructure
           container-port: 8080
           health-check-path: /api/health
-          cpu: 512
-          memory: 1024
+          cpu: 256
+          memory: 512
           min-task-count: 1
           max-task-count: 4
           auto-scaling-metric: AVERAGE_CPU
