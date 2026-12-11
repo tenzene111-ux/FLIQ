@@ -1,23 +1,38 @@
+import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import express from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
+import { websiteProxy } from './proxy/website-proxy.js';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+export async function createApp() {
+  const websiteUrl = process.env.WEBSITE_URL;
+  if (!websiteUrl) throw new Error('Set WEBSITE_URL to the website address, e.g. https://fliq-beta.vercel.app');
 
-  app.use(helmet());
+  // Body parsing is added after the proxy, so passed-on requests (including
+  // file uploads) reach the website untouched.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bodyParser: false, logger: ['error', 'warn', 'log'] });
+  app.set('trust proxy', true);
   app.enableCors({
     origin: (process.env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    credentials: true,
   });
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-    }),
-  );
-
-  await app.listen(process.env.PORT ?? 3000);
+  app.use(websiteProxy(websiteUrl));
+  // Marks answers that came from this API rather than the website.
+  app.use((_req: express.Request, res: express.Response, next: express.NextFunction) => {
+    res.setHeader('x-served-by', 'fliq-api');
+    next();
+  });
+  app.use(helmet());
+  app.use(express.json({ limit: '1mb' }));
+  app.setGlobalPrefix('api');
+  return app;
 }
-await bootstrap();
+
+if (process.env.NODE_ENV !== 'test') {
+  const app = await createApp();
+  app.enableShutdownHooks();
+  await app.listen(process.env.PORT ?? 4000, '0.0.0.0');
+  console.log(`FLIQ API listening on ${process.env.PORT ?? 4000}, passing other routes to ${process.env.WEBSITE_URL}`);
+}

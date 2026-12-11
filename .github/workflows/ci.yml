@@ -55,6 +55,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
       - run: npm ci
       - name: Type check
         run: npx tsc --noEmit
@@ -70,9 +73,33 @@ jobs:
           npx --yes wait-on@8 -t 60000 http-get://localhost:3000/login
       - name: API checks
         run: BASE_URL=http://localhost:3000 node scripts/api-smoke.mjs
+      # The FLIQ API (backend/): its own checks, then side by side with the
+      # website on the same database, and the website's checks through it.
+      - name: API (NestJS) install
+        working-directory: backend
+        run: npm ci
+      - name: API type check, lint and unit tests
+        working-directory: backend
+        run: npm run typecheck && npm run lint && npm test
+      - name: API rules match the website's
+        working-directory: backend
+        run: npm run check:shared
+      - name: API build and start
+        working-directory: backend
+        run: |
+          npm run build
+          WEBSITE_URL=http://localhost:3000 PORT=4000 node dist/main.js > ../api.log 2>&1 &
+          npx --yes wait-on@8 -t 60000 http-get://localhost:4000/api/health
+      - name: API gives the same answers as the website
+        working-directory: backend
+        run: WEBSITE=http://localhost:3000 API=http://localhost:4000 node test/parity.mjs
+      - name: Website checks through the API
+        run: BASE_URL=http://localhost:4000 node scripts/api-smoke.mjs
       - name: Server log
         if: failure()
-        run: tail -n 200 server.log
+        run: |
+          tail -n 200 server.log
+          tail -n 200 api.log || true
 
   mobile:
     runs-on: ubuntu-latest
