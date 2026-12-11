@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { prisma, databaseUrl } from "@/lib/db";
 import { kv, isSharedKvConfigured } from "@/lib/kv";
 
 // Closest Vercel function region for common cloud database regions.
@@ -23,7 +23,7 @@ const NEAREST_VERCEL_REGION: Record<string, string> = {
 /** Only the region part of the database host — never credentials. */
 function databaseRegion() {
   try {
-    const host = new URL(process.env.DATABASE_URL ?? "").hostname;
+    const host = new URL(databaseUrl()).hostname;
     return host.match(/\b(?:us|eu|ap|sa|ca|me|af)-(?:east|west|central|north|south|southeast|northeast)-\d\b/)?.[0] ?? null;
   } catch {
     return null;
@@ -31,8 +31,8 @@ function databaseRegion() {
 }
 
 function usesPooledConnection() {
-  const url = process.env.DATABASE_URL ?? "";
-  return /pooler|pgbouncer=true|-pooler\.|prisma\+postgres|accelerate/.test(url);
+  const url = databaseUrl();
+  return /pooler|pgbouncer=true|-pooler\.|:6543\/|prisma\+postgres|accelerate/.test(url);
 }
 
 async function timeIt(fn: () => Promise<unknown>, runs = 5) {
