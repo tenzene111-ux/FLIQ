@@ -1,0 +1,132 @@
+# One-time AWS setup for the FLIQ API (Phase 2). Creates, in your account:
+# - a private image store (ECR) for the API's container,
+# - the two roles Amazon ECS needs to run it (Express Mode),
+# - a role GitHub Actions can use to deploy, only from the main branch of
+#   tenzene111-ux/FLIQ, without any stored AWS password.
+# Upload it in AWS → CloudFormation → Create stack, in Asia Pacific (Mumbai).
+# Steps: docs/deploy-api-to-aws.md
+AWSTemplateFormatVersion: "2010-09-09"
+Description: FLIQ API - image store, ECS roles and GitHub deploy role
+
+Parameters:
+  GitHubRepository:
+    Type: String
+    Default: tenzene111-ux/FLIQ
+    Description: The GitHub repository allowed to deploy (owner/name)
+  CreateGitHubConnection:
+    Type: String
+    Default: "yes"
+    AllowedValues: ["yes", "no"]
+    Description: Choose "no" only if this AWS account is already connected to GitHub Actions (OIDC provider exists)
+
+Conditions:
+  MakeOidc: !Equals [!Ref CreateGitHubConnection, "yes"]
+
+Resources:
+  GitHubOidc:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeOidc
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  ImageStore:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: fliq-api
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {"rules":[{"rulePriority":1,"description":"Keep the last 20 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":20},"action":{"type":"expire"}}]}
+
+  TaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: fliq-api-task-execution
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+
+  InfrastructureRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: fliq-api-infrastructure
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSInfrastructureRoleforExpressGatewayServices
+
+  GitHubDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: fliq-api-github-deploy
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub:
+                  - !Sub repo:${GitHubRepository}:ref:refs/heads/main
+                  - !Sub repo:${GitHubRepository}:environment:production
+      Policies:
+        - PolicyName: deploy-fliq-api
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt ImageStore.Arn
+              - Effect: Allow
+                Action:
+                  - ecs:*
+                  - ec2:Describe*
+                  - elasticloadbalancing:Describe*
+                  - application-autoscaling:Describe*
+                  - logs:CreateLogGroup
+                  - logs:DescribeLogGroups
+                  - logs:PutRetentionPolicy
+                Resource: "*"
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !GetAtt TaskExecutionRole.Arn
+                  - !GetAtt InfrastructureRole.Arn
+              - Effect: Allow
+                Action: iam:CreateServiceLinkedRole
+                Resource: "*"
+                Condition:
+                  StringLike:
+                    iam:AWSServiceName:
+                      - ecs.amazonaws.com
+                      - elasticloadbalancing.amazonaws.com
+                      - ecs.application-autoscaling.amazonaws.com
+
+Outputs:
+  AccountId:
+    Description: Put this in GitHub as the AWS_ACCOUNT_ID variable
+    Value: !Ref AWS::AccountId

@@ -1,0 +1,38 @@
+// Checks that the rule files in src/core/ are exact copies of the website's
+// src/lib/ files, apart from their import lines. See src/core/README.md.
+//   node scripts/check-shared.mjs          check (CI)
+//   node scripts/check-shared.mjs --write  copy the website's files over
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = join(dirname(fileURLToPath(import.meta.url)), "..");
+const SHARED = ["serialize", "social", "ranking", "recommend", "moderation", "kv", "rate-limit", "presence", "live-events"];
+const IMPORTS = [
+  [`from "@/lib/db";`, `from "../prisma/client.js";`],
+  [`from "@/lib/kv";`, `from "./kv.js";`],
+  [`from "@/lib/captions";`, `from "./captions.js";`],
+];
+
+const write = process.argv.includes("--write");
+let differ = 0;
+for (const name of SHARED) {
+  const websitePath = join(here, "..", "src", "lib", `${name}.ts`);
+  const copyPath = join(here, "src", "core", `${name}.ts`);
+  let expected = readFileSync(websitePath, "utf8");
+  for (const [from, to] of IMPORTS) expected = expected.split(from).join(to);
+  const actual = readFileSync(copyPath, "utf8");
+  if (actual === expected) continue;
+  if (write) {
+    writeFileSync(copyPath, expected);
+    console.log(`updated src/core/${name}.ts`);
+  } else {
+    console.error(`src/core/${name}.ts differs from the website's src/lib/${name}.ts`);
+    differ++;
+  }
+}
+if (differ) {
+  console.error(`\nRun "node scripts/check-shared.mjs --write" in backend/ to copy the website's rules over.`);
+  process.exit(1);
+}
+if (!write) console.log("Shared rules match the website.");
