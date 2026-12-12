@@ -59,6 +59,14 @@ about 10 minutes. When it's green, its summary shows the API's address, like
 Check it: open `<address>/api/health` in a browser. It should say
 `"ok":true`.
 
+If the run stops at "configure-aws-credentials" with *Not authorized to
+perform sts:AssumeRoleWithWebIdentity*, the stack's repository name or ids
+don't match what GitHub sends. Since 15 Jul 2026 GitHub identifies new
+repositories as `repo:OWNER@OWNER_ID/NAME@REPO_ID:…`; the template accepts
+both forms. Check the stack's parameters: `GitHubRepository` must match the
+repository's exact capitals, and `GitHubOwnerId` / `GitHubRepositoryId` must be
+the `owner.id` and `id` shown at `https://api.github.com/repos/OWNER/NAME`.
+
 ## Switching back
 
 The phone app only uses the API when it's built with
