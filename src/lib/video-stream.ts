@@ -21,7 +21,7 @@ import { prisma } from "@/lib/db";
  *                                upload paths into URLs Stream can fetch
  */
 
-const API = "https://api.cloudflare.com/client/v4";
+const API = () => (process.env.CLOUDFLARE_API_BASE || "https://api.cloudflare.com/client/v4").replace(/\/+$/, "");
 
 export function isStreamEnabled() {
   return Boolean(process.env.CLOUDFLARE_ACCOUNT_ID && process.env.CLOUDFLARE_STREAM_TOKEN);
@@ -31,11 +31,15 @@ type StreamVideo = {
   uid: string;
   readyToStream: boolean;
   playback?: { hls?: string; dash?: string };
-  status?: { state?: string };
+  status?: { state?: string; errorReasonText?: string };
+  creator?: string | null;
+  meta?: Record<string, unknown>;
+  duration?: number;
+  thumbnail?: string;
 };
 
-async function streamFetch(path: string, init?: RequestInit): Promise<StreamVideo> {
-  const res = await fetch(`${API}/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/stream${path}`, {
+async function streamFetch<T = StreamVideo>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API()}/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/stream${path}`, {
     ...init,
     headers: {
       Authorization: `Bearer ${process.env.CLOUDFLARE_STREAM_TOKEN}`,
@@ -43,7 +47,7 @@ async function streamFetch(path: string, init?: RequestInit): Promise<StreamVide
       ...init?.headers,
     },
   });
-  const body = (await res.json().catch(() => null)) as { success?: boolean; result?: StreamVideo; errors?: unknown } | null;
+  const body = (await res.json().catch(() => null)) as { success?: boolean; result?: T; errors?: unknown } | null;
   if (!res.ok || !body?.success || !body.result) {
     throw new Error(`Cloudflare Stream request failed (${res.status}): ${JSON.stringify(body?.errors ?? body)}`);
   }
@@ -112,4 +116,90 @@ export function verifyStreamWebhook(rawBody: string, header: string | null, secr
   const a = Buffer.from(expected);
   const b = Buffer.from(parts.sig1);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+// ---------------------------------------------------------------------------
+// Direct uploads (Phase 4): the phone or browser sends the video straight to
+// Cloudflare Stream, so it never passes through the website. The post waits
+// in status "processing" until Stream has encoded it, then switches to the
+// status the creator chose (see finishDirectUpload).
+
+export const MAX_DIRECT_VIDEO_SECONDS = 10 * 60;
+
+/** A one-time link the caller POSTs the video file to (form field "file", up to 200 MB). */
+export async function createDirectUpload(userId: string) {
+  const result = await streamFetch<{ uploadURL: string; uid: string }>("/direct_upload", {
+    method: "POST",
+    body: JSON.stringify({
+      maxDurationSeconds: MAX_DIRECT_VIDEO_SECONDS,
+      creator: userId,
+      meta: { fliqUserId: userId },
+      expiry: new Date(Date.now() + 60 * 60_000).toISOString(),
+    }),
+  });
+  return { uploadUrl: result.uploadURL, uid: result.uid };
+}
+
+/** The Stream video if it was uploaded by this user, else null. */
+export async function ownStreamVideo(uid: string, userId: string) {
+  if (!/^[a-z0-9]{32}$/i.test(uid)) return null;
+  try {
+    const video = await streamFetch(`/${uid}`);
+    const owner = video.creator ?? (video.meta?.fliqUserId as string | undefined);
+    return owner === userId ? video : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Asks Stream for an MP4 copy (for downloads, duets and reusable sounds); returns its future URL. */
+async function requestMp4(uid: string) {
+  try {
+    const result = await streamFetch<{ default?: { url?: string } }>(`/${uid}/downloads`, { method: "POST" });
+    return result.default?.url ?? null;
+  } catch (err) {
+    console.error(`[stream] couldn't request an MP4 for ${uid}`, err);
+    return null;
+  }
+}
+
+/**
+ * Finishes a direct upload once Stream has encoded it: fills in the playback
+ * addresses and publishes the post (status "processing" → the status the
+ * creator picked). Returns the video's status afterwards. Safe to call again
+ * and again (webhook, the uploader's status checks, the backfill script).
+ */
+export async function finishDirectUpload(videoId: string, known?: StreamVideo) {
+  const video = await prisma.video.findUnique({
+    where: { id: videoId },
+    select: { id: true, status: true, streamUid: true, publishOnReady: true, videoUrl: true, thumbnailUrl: true },
+  });
+  if (!video?.streamUid) return video?.status ?? null;
+  if (video.status !== "processing") return video.status;
+  const stream: StreamVideo = known ?? (await streamFetch<StreamVideo>(`/${video.streamUid}`));
+  if (stream.status?.state === "error") {
+    await prisma.video.update({ where: { id: video.id }, data: { status: "failed" } });
+    return "failed";
+  }
+  if (!stream.readyToStream || !stream.playback?.hls) return "processing";
+
+  const mp4 = video.videoUrl ?? (await requestMp4(video.streamUid));
+  const target = video.publishOnReady === "draft" ? "draft" : "published";
+  // Only one caller gets to publish (the webhook and a status check can race).
+  const { count } = await prisma.video.updateMany({
+    where: { id: video.id, status: "processing" },
+    data: {
+      status: target,
+      publishOnReady: null,
+      hlsUrl: stream.playback.hls,
+      videoUrl: mp4,
+      ...(stream.thumbnail && !video.thumbnailUrl ? { thumbnailUrl: stream.thumbnail } : {}),
+      ...(stream.duration && stream.duration > 0 ? { duration: Math.max(1, Math.round(stream.duration)) } : {}),
+    },
+  });
+  if (count === 1 && target === "published") {
+    const { afterPublish } = await import("@/lib/publish");
+    await afterPublish(video.id, { moderate: true });
+  }
+  return target;
 }

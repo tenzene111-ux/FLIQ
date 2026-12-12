@@ -7,7 +7,7 @@ import { sendEmail } from "@/lib/mailer";
  * actually work. Powers Admin → Services. Only reports whether a setting is
  * present — values are never sent to the browser.
  */
-export type ServiceId = "redis" | "agora" | "cloudflare" | "stripe" | "email" | "google" | "apple" | "captions" | "storage";
+export type ServiceId = "redis" | "agora" | "cloudflare" | "stripe" | "email" | "google" | "apple" | "captions" | "storage" | "r2";
 
 export type ServiceDef = {
   id: ServiceId;
@@ -75,6 +75,22 @@ export const SERVICES: ServiceDef[] = [
       "NEXT_PUBLIC_APP_URL = your site address, e.g. https://fliq-beta.vercel.app",
     ],
     cost: "From $5/month (1,000 stored minutes) + $1 per 1,000 minutes watched.",
+  },
+  {
+    id: "r2",
+    name: "Direct photo uploads (Cloudflare R2)",
+    unlocks: "Photos go straight from the phone or browser to Cloudflare, with no size limit from the website. Videos go straight to Cloudflare Stream once Stream is set up.",
+    required: ["R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET", "R2_PUBLIC_URL"],
+    optional: ["R2_ACCOUNT_ID"],
+    setupUrl: "https://dash.cloudflare.com/?to=/:account/r2/overview",
+    steps: [
+      "Cloudflare dashboard → R2 → Create bucket (e.g. fliq-media, location Asia-Pacific) → R2_BUCKET.",
+      "Bucket → Settings → Public access → allow the r2.dev address (or connect a domain) → R2_PUBLIC_URL.",
+      "Bucket → Settings → CORS policy → allow PUT with header Content-Type from your site (see docs/direct-uploads.md).",
+      "R2 → Manage API tokens → Create (Object Read & Write, this bucket) → R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY.",
+      "Uses CLOUDFLARE_ACCOUNT_ID (or R2_ACCOUNT_ID). Optional: STORAGE_PROVIDER = r2 to keep avatars there too.",
+    ],
+    cost: "10 GB free, then $0.015 per GB a month; no fee for people viewing.",
   },
   {
     id: "stripe",
@@ -177,6 +193,11 @@ export async function testService(id: ServiceId, adminEmail: string): Promise<{ 
       case "captions": {
         const res = await fetch("https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` } });
         return res.ok ? { ok: true, message: "OpenAI accepted the key." } : { ok: false, message: `OpenAI rejected the key (${res.status}).` };
+      }
+      case "r2": {
+        const { putToR2 } = await import("@/lib/r2");
+        const { url } = await putToR2(Buffer.from("ok"), { folder: "health", ext: "txt", contentType: "text/plain" });
+        return { ok: true, message: `R2 accepted an upload (${url}).` };
       }
       case "storage": {
         const { list } = await import("@vercel/blob");
