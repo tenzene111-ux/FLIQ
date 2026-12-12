@@ -13,6 +13,16 @@ Parameters:
     Type: String
     Default: tenzene111-ux/FLIQ
     Description: The GitHub repository allowed to deploy (owner/name)
+  GitHubOwnerId:
+    Type: String
+    Default: "231441788"
+    AllowedPattern: "[0-9]+"
+    Description: Numeric id of the repository owner (api.github.com/repos/OWNER/NAME -> owner.id)
+  GitHubRepositoryId:
+    Type: String
+    Default: "1341468906"
+    AllowedPattern: "[0-9]+"
+    Description: Numeric id of the repository (api.github.com/repos/OWNER/NAME -> id)
   CreateGitHubConnection:
     Type: String
     Default: "yes"
@@ -81,8 +91,19 @@ Resources:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
               StringLike:
                 token.actions.githubusercontent.com:sub:
+                  # Older repositories: repo:OWNER/NAME:...
                   - !Sub repo:${GitHubRepository}:ref:refs/heads/main
                   - !Sub repo:${GitHubRepository}:environment:production
+                  # Repositories created or renamed after 15 Jul 2026 get
+                  # GitHub's immutable form: repo:OWNER@ID/NAME@ID:...
+                  - !Sub
+                    - repo:${Owner}@${GitHubOwnerId}/${Name}@${GitHubRepositoryId}:ref:refs/heads/main
+                    - Owner: !Select [0, !Split ["/", !Ref GitHubRepository]]
+                      Name: !Select [1, !Split ["/", !Ref GitHubRepository]]
+                  - !Sub
+                    - repo:${Owner}@${GitHubOwnerId}/${Name}@${GitHubRepositoryId}:environment:production
+                    - Owner: !Select [0, !Split ["/", !Ref GitHubRepository]]
+                      Name: !Select [1, !Split ["/", !Ref GitHubRepository]]
       Policies:
         - PolicyName: deploy-fliq-api
           PolicyDocument:
