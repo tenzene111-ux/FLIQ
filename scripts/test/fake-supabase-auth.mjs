@@ -16,6 +16,7 @@ const { publicKey, privateKey } = await generateKeyPair("ES256");
 const KID = `test-${Date.now()}`;
 const jwk = { ...(await exportJWK(publicKey)), kid: KID, alg: "ES256", use: "sig" };
 const users = new Map(); // id -> { id, email, password_hash, app_metadata }
+const refreshTokens = new Map(); // refresh token -> user id
 
 function send(res, status, body) {
   res.writeHead(status, { "content-type": "application/json" });
@@ -55,12 +56,24 @@ http
       }
     }
 
-    if (req.method === "POST" && url.pathname === "/auth/v1/token" && url.searchParams.get("grant_type") === "password") {
+    if (req.method === "POST" && url.pathname === "/auth/v1/token") {
       if (key !== PUBLISHABLE) return send(res, 401, { msg: "Invalid API key" });
-      const { email, password } = await readBody(req);
-      const user = [...users.values()].find((u) => u.email === email);
-      if (!user?.password_hash || !(await bcrypt.compare(password, user.password_hash)))
-        return send(res, 400, { error_code: "invalid_credentials", msg: "Invalid login credentials" });
+      const grant = url.searchParams.get("grant_type");
+      const body = await readBody(req);
+      let user;
+      if (grant === "password") {
+        user = [...users.values()].find((u) => u.email === body.email);
+        if (!user?.password_hash || !(await bcrypt.compare(body.password, user.password_hash)))
+          return send(res, 400, { error_code: "invalid_credentials", msg: "Invalid login credentials" });
+      } else if (grant === "refresh_token") {
+        const id = refreshTokens.get(body.refresh_token);
+        refreshTokens.delete(body.refresh_token); // single use, like Supabase
+        user = id && users.get(id);
+        if (!user) return send(res, 400, { error_code: "refresh_token_not_found", msg: "Invalid Refresh Token" });
+      } else return send(res, 400, { msg: "unsupported grant" });
+      const email = user.email;
+      const refresh = `r-${crypto.randomUUID()}`;
+      refreshTokens.set(refresh, user.id);
       const now = Math.floor(Date.now() / 1000);
       const access = await new SignJWT({ role: "authenticated", email })
         .setProtectedHeader({ alg: "ES256", kid: KID, typ: "JWT" })
@@ -70,7 +83,7 @@ http
         .setIssuedAt(now)
         .setExpirationTime(now + 3600)
         .sign(privateKey);
-      return send(res, 200, { access_token: access, refresh_token: "r-" + user.id, expires_in: 3600, expires_at: now + 3600 });
+      return send(res, 200, { access_token: access, refresh_token: refresh, expires_in: 3600, expires_at: now + 3600 });
     }
 
     if (url.pathname === "/_test/users") return send(res, 200, [...users.values()].map(({ id, email }) => ({ id, email })));

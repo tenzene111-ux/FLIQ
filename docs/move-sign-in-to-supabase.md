@@ -9,7 +9,10 @@ What changes once it's switched on:
 
 - Sign-in, sign-up, Google/Apple sign-in, password change and reset also
   create or update the account's Supabase user (`User.authUserId`).
-- The phone app gets a Supabase session next to its FLIQ token.
+- The phone app gets a Supabase session next to its FLIQ token, sends the
+  Supabase access token, and renews it through `/api/auth/refresh` shortly
+  before it runs out (the server holds the key). If renewing is refused it
+  carries on with the FLIQ token.
 - The website and the API on AWS accept a Supabase access token as well as the
   FLIQ token.
 - If Supabase is unreachable, sign-in still works with the FLIQ token.

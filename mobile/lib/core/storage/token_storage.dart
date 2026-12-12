@@ -1,10 +1,21 @@
+import 'dart:convert';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Where the session token lives (the phone's secure keychain/keystore).
+import '../auth/supabase_session.dart';
+
+/// Where the sign-in tokens live (the phone's secure keychain/keystore): the
+/// FLIQ session token and, once Supabase sign-in is on, a Supabase session.
 /// Abstracted so tests can use an in-memory fake.
 abstract class TokenStorage {
   Future<void> saveToken(String token);
   Future<String?> readToken();
+
+  /// Null removes the stored Supabase session.
+  Future<void> saveSupabaseSession(SupabaseSession? session);
+  Future<SupabaseSession?> readSupabaseSession();
+
+  /// Signs out: removes both.
   Future<void> clear();
 }
 
@@ -14,6 +25,7 @@ class SecureTokenStorage implements TokenStorage {
 
   final FlutterSecureStorage _storage;
   static const _key = 'fliq_session_token';
+  static const _supabaseKey = 'fliq_supabase_session';
 
   @override
   Future<void> saveToken(String token) =>
@@ -23,5 +35,24 @@ class SecureTokenStorage implements TokenStorage {
   Future<String?> readToken() => _storage.read(key: _key);
 
   @override
-  Future<void> clear() => _storage.delete(key: _key);
+  Future<void> saveSupabaseSession(SupabaseSession? session) => session == null
+      ? _storage.delete(key: _supabaseKey)
+      : _storage.write(key: _supabaseKey, value: jsonEncode(session.toJson()));
+
+  @override
+  Future<SupabaseSession?> readSupabaseSession() async {
+    final raw = await _storage.read(key: _supabaseKey);
+    if (raw == null) return null;
+    try {
+      return SupabaseSession.tryParse(jsonDecode(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> clear() async {
+    await _storage.delete(key: _key);
+    await _storage.delete(key: _supabaseKey);
+  }
 }
