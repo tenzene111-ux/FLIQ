@@ -168,12 +168,28 @@ export async function signInWithSupabase(email: string, password: string): Promi
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) return null;
-  const data = (await res.json().catch(() => null)) as {
-    access_token?: string;
-    refresh_token?: string;
-    expires_at?: number;
-    expires_in?: number;
-  } | null;
+  return toSession(await res.json().catch(() => null));
+}
+
+/**
+ * Swaps a Supabase refresh token for a new session (the phone app calls this
+ * through /api/auth/refresh shortly before its access token runs out).
+ * "refused" means the refresh token is used up or revoked.
+ */
+export async function refreshSupabaseSession(refreshToken: string): Promise<SupabaseSession | "refused" | null> {
+  if (!supabaseAuthEnabled()) return null;
+  const res = await fetch(`${supabaseUrl()}/auth/v1/token?grant_type=refresh_token`, {
+    method: "POST",
+    headers: { ...keyHeaders(publishableKey()), "content-type": "application/json" },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (res.status === 400 || res.status === 401 || res.status === 403) return "refused";
+  if (!res.ok) return null;
+  return toSession(await res.json().catch(() => null));
+}
+
+function toSession(data: { access_token?: string; refresh_token?: string; expires_at?: number; expires_in?: number } | null) {
   if (!data?.access_token || !data.refresh_token) return null;
   return {
     accessToken: data.access_token,

@@ -31,6 +31,15 @@ for (const [name, base] of [["website", WEBSITE], ...(API ? [["API", API]] : [])
   check(bad?.user === null, `${name} rejects a tampered Supabase token`);
 }
 
+const refreshed = await json(await post(`${WEBSITE}/api/auth/refresh`, { refreshToken: login?.supabase?.refreshToken }));
+check(Boolean(refreshed?.supabase?.accessToken), "the phone app can renew its Supabase session");
+const reused = await post(`${WEBSITE}/api/auth/refresh`, { refreshToken: login?.supabase?.refreshToken });
+check(reused.status === 401, "a used refresh token is refused");
+if (API) {
+  const viaApi = await json(await post(`${API}/api/auth/refresh`, { refreshToken: refreshed?.supabase?.refreshToken }));
+  check(Boolean(viaApi?.supabase?.accessToken), "renewing also works through the API");
+}
+
 const direct = await post(
   `${SUPABASE}/auth/v1/token?grant_type=password`,
   { email: "demo@fliq.app", password: "Password123!" },

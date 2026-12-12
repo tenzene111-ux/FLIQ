@@ -1,9 +1,11 @@
 import '../networking/api_client.dart';
 import '../storage/token_storage.dart';
 import 'fliq_user.dart';
+import 'supabase_session.dart';
 
 /// Sign-up, sign-in and sign-out against the FLIQ server's /api/auth routes,
-/// keeping the session token in [TokenStorage].
+/// keeping the session tokens (FLIQ token, plus a Supabase session when the
+/// server has Supabase sign-in on) in [TokenStorage].
 class AuthRepository {
   AuthRepository({required this.apiClient, required this.tokenStorage});
 
@@ -42,7 +44,9 @@ class AuthRepository {
 
   /// Null when there's no stored session or it's no longer valid.
   Future<FliqUser?> fetchCurrentUser() async {
-    if (await tokenStorage.readToken() == null) return null;
+    if (await tokenStorage.readToken() == null &&
+        await tokenStorage.readSupabaseSession() == null)
+      return null;
     try {
       final result = await apiClient.get('/auth/me');
       final user = result['user'];
@@ -63,6 +67,9 @@ class AuthRepository {
     if (token is! String)
       throw StateError('Server did not return a session token');
     await tokenStorage.saveToken(token);
+    await tokenStorage.saveSupabaseSession(
+      SupabaseSession.tryParse(result['supabase']),
+    );
     return FliqUser.fromJson(result['user'] as Map<String, dynamic>);
   }
 }
