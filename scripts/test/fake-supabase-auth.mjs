@@ -1,0 +1,79 @@
+// A tiny stand-in for Supabase Auth, for local tests and CI only. It speaks
+// the handful of endpoints src/lib/supabase-auth.ts uses (admin users, password
+// sign-in, signing keys) and checks bcrypt hashes the way Supabase does.
+//   PORT=54321 node scripts/test/fake-supabase-auth.mjs
+// Then: SUPABASE_URL=http://localhost:54321 SUPABASE_PUBLISHABLE_KEY=sb_publishable_test
+//       SUPABASE_SECRET_KEY=sb_secret_test
+import http from "node:http";
+import bcrypt from "bcryptjs";
+import { SignJWT, exportJWK, generateKeyPair } from "jose";
+
+const PORT = Number(process.env.PORT || 54321);
+const BASE = `http://localhost:${PORT}`;
+const PUBLISHABLE = "sb_publishable_test";
+const SECRET = "sb_secret_test";
+const { publicKey, privateKey } = await generateKeyPair("ES256");
+const KID = `test-${Date.now()}`;
+const jwk = { ...(await exportJWK(publicKey)), kid: KID, alg: "ES256", use: "sig" };
+const users = new Map(); // id -> { id, email, password_hash, app_metadata }
+
+function send(res, status, body) {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+async function readBody(req) {
+  let raw = "";
+  for await (const chunk of req) raw += chunk;
+  return raw ? JSON.parse(raw) : {};
+}
+
+http
+  .createServer(async (req, res) => {
+    const url = new URL(req.url, BASE);
+    const key = req.headers.apikey;
+    if (url.pathname === "/auth/v1/.well-known/jwks.json") return send(res, 200, { keys: [jwk] });
+
+    if (url.pathname.startsWith("/auth/v1/admin/")) {
+      if (key !== SECRET || req.headers.authorization) return send(res, 401, { msg: "Invalid API key" });
+      const id = url.pathname.split("/")[5];
+      if (req.method === "POST" && url.pathname === "/auth/v1/admin/users") {
+        const body = await readBody(req);
+        if (users.has(body.id)) return send(res, 422, { error_code: "user_already_exists", msg: "User already exists" });
+        if ([...users.values()].some((u) => u.email === body.email))
+          return send(res, 422, { error_code: "email_exists", msg: "A user with this email address has already been registered" });
+        const user = { id: body.id || crypto.randomUUID(), email: body.email, password_hash: body.password_hash ?? null, app_metadata: body.app_metadata ?? {} };
+        users.set(user.id, user);
+        return send(res, 200, { id: user.id, email: user.email, app_metadata: user.app_metadata });
+      }
+      const user = users.get(id);
+      if (!user) return send(res, 404, { error_code: "user_not_found", msg: "User not found" });
+      if (req.method === "GET") return send(res, 200, { id: user.id, email: user.email, app_metadata: user.app_metadata });
+      if (req.method === "PUT") {
+        const body = await readBody(req);
+        if (body.password_hash) user.password_hash = body.password_hash;
+        return send(res, 200, { id: user.id, email: user.email });
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/auth/v1/token" && url.searchParams.get("grant_type") === "password") {
+      if (key !== PUBLISHABLE) return send(res, 401, { msg: "Invalid API key" });
+      const { email, password } = await readBody(req);
+      const user = [...users.values()].find((u) => u.email === email);
+      if (!user?.password_hash || !(await bcrypt.compare(password, user.password_hash)))
+        return send(res, 400, { error_code: "invalid_credentials", msg: "Invalid login credentials" });
+      const now = Math.floor(Date.now() / 1000);
+      const access = await new SignJWT({ role: "authenticated", email })
+        .setProtectedHeader({ alg: "ES256", kid: KID, typ: "JWT" })
+        .setIssuer(`${BASE}/auth/v1`)
+        .setAudience("authenticated")
+        .setSubject(user.id)
+        .setIssuedAt(now)
+        .setExpirationTime(now + 3600)
+        .sign(privateKey);
+      return send(res, 200, { access_token: access, refresh_token: "r-" + user.id, expires_in: 3600, expires_at: now + 3600 });
+    }
+
+    if (url.pathname === "/_test/users") return send(res, 200, [...users.values()].map(({ id, email }) => ({ id, email })));
+    send(res, 404, { msg: "Not found" });
+  })
+  .listen(PORT, () => console.log(`Fake Supabase Auth on ${BASE}`));

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { verifyPassword, createSession, isMobileClient, PUBLIC_USER_SELECT } from "@/lib/auth";
 import { jsonError, jsonOk, checkRateLimit, withErrorHandling } from "@/lib/api";
+import { ensureAuthUser, signInWithSupabase, softly, supabaseAuthEnabled } from "@/lib/supabase-auth";
 
 const schema = z.object({
   identifier: z.string().min(1), // email or username
@@ -41,6 +42,15 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
   }
 
   const token = await createSession(user.id);
+  const mobile = await isMobileClient();
+
+  // Phase 3: give the account its Supabase Auth twin (same password hash) and,
+  // for the phone app, a Supabase session next to the FLIQ token.
+  let supabase = null;
+  if (supabaseAuthEnabled()) {
+    await softly("link account", () => ensureAuthUser(user));
+    if (mobile) supabase = await softly("sign in", () => signInWithSupabase(user.email, password));
+  }
 
   const safeUser = await prisma.user.findUnique({
     where: { id: user.id },
@@ -48,5 +58,5 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
   });
 
   // The phone app keeps the token itself (it has no browser cookies).
-  return jsonOk({ user: safeUser, ...((await isMobileClient()) ? { token } : {}) });
+  return jsonOk({ user: safeUser, ...(mobile ? { token, ...(supabase ? { supabase } : {}) } : {}) });
 });

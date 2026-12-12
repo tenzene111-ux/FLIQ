@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { hashPassword, verifyPassword } from "@/lib/auth";
+import { ensureAuthUser, softly, syncAuthPassword } from "@/lib/supabase-auth";
 
 const schema = z.object({
   currentPassword: z.string().min(1),
@@ -22,6 +23,9 @@ export const POST = withAuth(async (req, { user }) => {
 
   const passwordHash = await hashPassword(parsed.data.newPassword);
   await prisma.user.update({ where: { id: user.id }, data: { passwordHash } });
+  await softly<unknown>("update password", () =>
+    full.authUserId ? syncAuthPassword(full.authUserId, passwordHash) : ensureAuthUser({ ...full, passwordHash }),
+  );
 
   return jsonOk({ ok: true });
 });

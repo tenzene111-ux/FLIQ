@@ -3,12 +3,14 @@ import type { Request } from 'express';
 import { HttpException } from '@nestjs/common';
 import { prisma } from '../prisma/client.js';
 import { touchPresence } from '../core/presence.js';
+import { userIdForAuthUser, verifySupabaseToken } from '../core/supabase-auth.js';
 
 /**
  * Sign-in still happens on the website during the move (Phase 3 moves it to
  * Supabase Auth). The website signs a token with JWT_SECRET; the phone app
  * sends it as "Authorization: Bearer <token>" and the website itself uses the
- * fliq_session cookie. This API accepts both, with the same JWT_SECRET.
+ * fliq_session cookie. This API accepts both, with the same JWT_SECRET, and
+ * also a Supabase access token for a linked account (Phase 3).
  */
 const SESSION_COOKIE = 'fliq_session';
 
@@ -26,7 +28,7 @@ function readCookie(req: Request, name: string) {
   return null;
 }
 
-export function sessionUserId(req: Request): string | null {
+export async function sessionUserId(req: Request): Promise<string | null> {
   const auth = req.headers.authorization;
   const bearer = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : null;
   const token = bearer || readCookie(req, SESSION_COOKIE);
@@ -35,7 +37,8 @@ export function sessionUserId(req: Request): string | null {
     const payload = jwt.verify(token, jwtSecret()) as { sub: string };
     return payload.sub;
   } catch {
-    return null;
+    const authUserId = await verifySupabaseToken(token);
+    return authUserId ? userIdForAuthUser(authUserId) : null;
   }
 }
 
@@ -78,8 +81,7 @@ type CachedRequest = Request & { [CACHE]?: Promise<CurrentUser | null> };
 export function currentUser(req: Request): Promise<CurrentUser | null> {
   const r = req as CachedRequest;
   if (!r[CACHE]) {
-    const id = sessionUserId(req);
-    r[CACHE] = id ? loadUser(id) : Promise.resolve(null);
+    r[CACHE] = sessionUserId(req).then((id) => (id ? loadUser(id) : null));
   }
   return r[CACHE];
 }

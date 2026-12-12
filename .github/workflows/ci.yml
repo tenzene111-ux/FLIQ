@@ -49,6 +49,10 @@ jobs:
       # Placeholder Agora keys (not a real project) so room passes can be made in tests.
       AGORA_APP_ID: 0123456789abcdef0123456789abcdef
       AGORA_APP_CERTIFICATE: fedcba9876543210fedcba9876543210
+      # Phase 3 sign-in bridge, against a stand-in for Supabase Auth.
+      SUPABASE_URL: http://localhost:54321
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_test
+      SUPABASE_SECRET_KEY: sb_secret_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -69,6 +73,7 @@ jobs:
         run: npm run db:seed
       - name: Start server
         run: |
+          PORT=54321 node scripts/test/fake-supabase-auth.mjs > fake-supabase.log 2>&1 &
           npx next start -p 3000 > server.log 2>&1 &
           npx --yes wait-on@8 -t 60000 http-get://localhost:3000/login
       - name: API checks
@@ -95,6 +100,8 @@ jobs:
         run: WEBSITE=http://localhost:3000 API=http://localhost:4000 node test/parity.mjs
       - name: Website checks through the API
         run: BASE_URL=http://localhost:4000 node scripts/api-smoke.mjs
+      - name: Supabase sign-in bridge (website and API)
+        run: WEBSITE=http://localhost:3000 API=http://localhost:4000 node scripts/test/supabase-auth-check.mjs
       - name: Server log
         if: failure()
         run: |

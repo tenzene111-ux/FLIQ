@@ -1,0 +1,193 @@
+// Supabase Auth bridge (Phase 3 of the stack move).
+//
+// FLIQ accounts keep living in the User table; each one gets a matching
+// Supabase Auth user (User.authUserId) that carries the same bcrypt password
+// hash, so nobody has to reset their password. While the move is under way:
+// - sign-in still checks the password here, then makes sure the Supabase user
+//   exists and (for the phone app) hands back a Supabase session as well;
+// - the website and the API accept both the old FLIQ token and a Supabase
+//   access token.
+// Everything here is off until SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY and
+// SUPABASE_SECRET_KEY are set, and every call fails soft: if Supabase is down,
+// people still sign in with the old token.
+//
+// The API keeps an exact copy in backend/src/core/ (see backend/scripts/check-shared.mjs).
+import { createHash } from "node:crypto";
+import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { prisma } from "../prisma/client.js";
+
+function supabaseUrl() {
+  return (process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/+$/, "");
+}
+function publishableKey() {
+  return (
+    process.env.SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    ""
+  );
+}
+function secretKey() {
+  return process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+}
+
+/** True when Supabase Auth is set up (all three settings present). */
+export function supabaseAuthEnabled() {
+  return Boolean(supabaseUrl() && publishableKey() && secretKey());
+}
+
+// Supabase's API gateway takes the new keys (sb_publishable_…, sb_secret_…)
+// in the apikey header only; the older JWT-style keys also go in Authorization.
+function keyHeaders(key: string): Record<string, string> {
+  return key.startsWith("eyJ") ? { apikey: key, Authorization: `Bearer ${key}` } : { apikey: key };
+}
+
+let jwks: { url: string; get: JWTVerifyGetKey } | null = null;
+function keySet(url: string) {
+  if (!jwks || jwks.url !== url) {
+    jwks = { url, get: createRemoteJWKSet(new URL(`${url}/auth/v1/.well-known/jwks.json`), { cacheMaxAge: 10 * 60_000 }) };
+  }
+  return jwks.get;
+}
+
+/**
+ * The Supabase user id in a Supabase access token, or null if the token isn't
+ * a valid, unexpired Supabase token for this project. Signing keys (ES256/RS256)
+ * are checked against the project's public keys; HS256 tokens only when the
+ * project's legacy SUPABASE_JWT_SECRET is set.
+ */
+export async function verifySupabaseToken(token: string): Promise<string | null> {
+  const url = supabaseUrl();
+  if (!url || !token) return null;
+  try {
+    const options = { issuer: `${url}/auth/v1`, audience: "authenticated" };
+    const { alg } = decodeProtectedHeader(token);
+    let sub: unknown;
+    if (alg === "HS256") {
+      const legacy = process.env.SUPABASE_JWT_SECRET;
+      if (!legacy) return null;
+      sub = (await jwtVerify(token, new TextEncoder().encode(legacy), options)).payload.sub;
+    } else {
+      sub = (await jwtVerify(token, keySet(url), options)).payload.sub;
+    }
+    return typeof sub === "string" && sub ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The FLIQ user linked to a Supabase user id, if any. */
+export async function userIdForAuthUser(authUserId: string): Promise<string | null> {
+  const user = await prisma.user.findUnique({ where: { authUserId }, select: { id: true } });
+  return user?.id ?? null;
+}
+
+/**
+ * The Supabase user id FLIQ uses for an existing account: a UUID derived from
+ * the FLIQ id, so importing the same account twice can never make two users.
+ */
+export function authUserIdFor(userId: string) {
+  const h = createHash("sha1").update(`fliq-user:${userId}`).digest();
+  h[6] = (h[6] & 0x0f) | 0x50;
+  h[8] = (h[8] & 0x3f) | 0x80;
+  const x = h.subarray(0, 16).toString("hex");
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20, 32)}`;
+}
+
+async function adminRequest(method: string, path: string, body?: unknown) {
+  const res = await fetch(`${supabaseUrl()}/auth/v1/admin${path}`, {
+    method,
+    headers: { ...keyHeaders(secretKey()), "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(10_000),
+  });
+  const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  return { ok: res.ok, status: res.status, data };
+}
+
+type AuthLinkUser = {
+  id: string;
+  email: string;
+  passwordHash: string | null;
+  emailVerified: boolean;
+  authUserId: string | null;
+};
+
+export type EnsureResult = "linked" | "created" | "exists" | "conflict" | "off";
+
+/**
+ * Makes sure this FLIQ account has a Supabase Auth user with the same email
+ * and password hash, and records the link. Safe to call again and again.
+ * "conflict" means the email already belongs to a different Supabase user
+ * (nothing is changed then).
+ */
+export async function ensureAuthUser(user: AuthLinkUser): Promise<EnsureResult> {
+  if (!supabaseAuthEnabled()) return "off";
+  if (user.authUserId) return "linked";
+  const id = authUserIdFor(user.id);
+  const created = await adminRequest("POST", "/users", {
+    id,
+    email: user.email,
+    ...(user.passwordHash ? { password_hash: user.passwordHash } : {}),
+    // FLIQ lets people in before they verify their email, so Supabase must too;
+    // the real state stays in User.emailVerified (and app_metadata).
+    email_confirm: true,
+    app_metadata: { fliq_user_id: user.id, fliq_email_verified: user.emailVerified },
+  });
+  let result: EnsureResult = "created";
+  if (!created.ok) {
+    // Already there from an earlier run? Then it has our id.
+    const existing = await adminRequest("GET", `/users/${id}`);
+    if (!existing.ok || existing.data?.id !== id) {
+      const reason = created.data?.msg || created.data?.message || created.data?.error_code || created.status;
+      if (created.status === 422 || created.status === 409) return "conflict";
+      throw new Error(`Supabase Auth: couldn't create the user (${reason})`);
+    }
+    result = "exists";
+  }
+  await prisma.user.update({ where: { id: user.id }, data: { authUserId: id } });
+  return result;
+}
+
+/** Copies a new password hash to the linked Supabase user, if there is one. */
+export async function syncAuthPassword(authUserId: string | null, passwordHash: string) {
+  if (!supabaseAuthEnabled() || !authUserId) return;
+  const res = await adminRequest("PUT", `/users/${authUserId}`, { password_hash: passwordHash });
+  if (!res.ok) throw new Error(`Supabase Auth: couldn't update the password (${res.status})`);
+}
+
+export type SupabaseSession = { accessToken: string; refreshToken: string; expiresAt: number };
+
+/** Signs in to Supabase with email + password; null if Supabase says no. */
+export async function signInWithSupabase(email: string, password: string): Promise<SupabaseSession | null> {
+  if (!supabaseAuthEnabled()) return null;
+  const res = await fetch(`${supabaseUrl()}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: { ...keyHeaders(publishableKey()), "content-type": "application/json" },
+    body: JSON.stringify({ email, password }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) return null;
+  const data = (await res.json().catch(() => null)) as {
+    access_token?: string;
+    refresh_token?: string;
+    expires_at?: number;
+    expires_in?: number;
+  } | null;
+  if (!data?.access_token || !data.refresh_token) return null;
+  return {
+    accessToken: data.access_token,
+    refreshToken: data.refresh_token,
+    expiresAt: data.expires_at ?? Math.floor(Date.now() / 1000) + (data.expires_in ?? 3600),
+  };
+}
+
+/** Runs a Supabase step without letting a Supabase problem break sign-in. */
+export async function softly<T>(what: string, step: () => Promise<T>): Promise<T | null> {
+  try {
+    return await step();
+  } catch (err) {
+    console.error(`[supabase-auth] ${what}:`, err instanceof Error ? err.message : err);
+    return null;
+  }
+}
