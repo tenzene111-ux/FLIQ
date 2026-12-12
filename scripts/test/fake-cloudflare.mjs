@@ -33,6 +33,8 @@ const view = (v) => ({
   duration: v.ready ? 12.4 : -1,
 });
 
+let webhook = null; // the "video is ready" address the site registered
+
 http
   .createServer(async (req, res) => {
     const url = new URL(req.url, BASE);
@@ -47,6 +49,13 @@ http
         const uid = randomBytes(16).toString("hex");
         videos.set(uid, { uid, creator: body.creator ?? null, meta: body.meta ?? {}, uploaded: false, ready: false });
         return ok(res, { uid, uploadURL: `${BASE}/upload/${uid}` });
+      }
+      if (req.method === "GET" && rest === "") return ok(res, [...videos.values()].slice(0, 1).map(view));
+      if (req.method === "PUT" && rest === "/webhook") {
+        const body = JSON.parse((await read(req)).toString() || "{}");
+        if (!/^https?:\/\//.test(body.notificationUrl || "")) return send(res, 400, { success: false, errors: [{ message: "notificationUrl" }] });
+        webhook = body.notificationUrl;
+        return ok(res, { notificationUrl: webhook, secret: "whsec-test", modified: new Date().toISOString() });
       }
       const m = rest.match(/^\/([a-f0-9]{32})(\/downloads)?$/);
       const v = m && videos.get(m[1]);
@@ -74,6 +83,7 @@ http
       res.writeHead(200, { etag: '"x"' });
       return res.end();
     }
+    if (p === "/_test/webhook") return send(res, 200, { url: webhook });
     if (p.startsWith("/_test/ready/")) {
       const v = videos.get(p.split("/")[3]);
       if (v) v.ready = true;

@@ -24,8 +24,16 @@ because captions are made from the file on the server).
 
 Already described in Admin → Services → Cloudflare Stream:
 `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_STREAM_TOKEN` (Stream: Edit),
-`NEXT_PUBLIC_APP_URL`, and ideally `CLOUDFLARE_STREAM_WEBHOOK_SECRET`
-(`node scripts/stream-setup.mjs`) so posts go live the moment encoding ends.
+and `NEXT_PUBLIC_APP_URL`. Then press **Check it works** on Admin → Services →
+Cloudflare Stream: it connects Stream's "video is ready" webhook to
+`/api/webhooks/stream` (so posts go live the moment encoding ends, even if the
+uploader has closed the page) and publishes any posts still waiting. Pressing it
+again is harmless and is also the way to unstick posts.
+
+Without `CLOUDFLARE_STREAM_WEBHOOK_SECRET` the webhook trusts nothing in the
+call: it re-reads the video's state from Stream with our own key. Adding the
+secret (printed by `npx tsx scripts/stream-setup.ts webhook`) makes it accept
+only signed calls.
 
 ## Photos: Cloudflare R2
 
