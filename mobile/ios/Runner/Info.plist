@@ -3,9 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>NSCameraUsageDescription</key>
-	<string>FLIQ uses your camera when you go LIVE.</string>
+	<string>FLIQ uses your camera to record videos and when you go LIVE.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>FLIQ uses your microphone when you go LIVE.</string>
+	<string>FLIQ uses your microphone to record videos and when you go LIVE.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>FLIQ opens your photo library so you can pick a video to post.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 import '../auth/supabase_session.dart';
 import '../storage/token_storage.dart';
@@ -45,6 +46,101 @@ class ApiClient {
 
   Future<Map<String, dynamic>> delete(String path) => _send('DELETE', path);
 
+  /// POSTs a form (and optionally one file) to an /api route, signed in.
+  Future<Map<String, dynamic>> postForm(
+    String path, {
+    required Map<String, String> fields,
+    UploadFile? file,
+    String fileField = 'file',
+    void Function(double fraction)? onProgress,
+  }) async {
+    final headers = <String, String>{'x-fliq-client': 'mobile'};
+    final token = await _bearerToken();
+    if (token != null) headers['Authorization'] = 'Bearer $token';
+    final http.Response response;
+    try {
+      response = await _multipart(
+        Uri.parse('$baseUrl$path'),
+        headers: headers,
+        fields: fields,
+        file: file,
+        fileField: fileField,
+        onProgress: onProgress,
+      );
+    } catch (_) {
+      throw ApiException(0, "Can't reach FLIQ. Check your connection.");
+    }
+    return _decode(response, token);
+  }
+
+  /// Sends a file straight to an outside upload link (Cloudflare), without
+  /// the FLIQ token. Returns the HTTP status.
+  Future<int> uploadToUrl(
+    String url,
+    UploadFile file, {
+    String field = 'file',
+    void Function(double fraction)? onProgress,
+  }) async {
+    try {
+      final response = await _multipart(
+        Uri.parse(url),
+        headers: const {},
+        fields: const {},
+        file: file,
+        fileField: field,
+        onProgress: onProgress,
+      );
+      return response.statusCode;
+    } catch (_) {
+      throw ApiException(
+        0,
+        "The upload didn't go through. Check your connection.",
+      );
+    }
+  }
+
+  Future<http.Response> _multipart(
+    Uri uri, {
+    required Map<String, String> headers,
+    required Map<String, String> fields,
+    UploadFile? file,
+    required String fileField,
+    void Function(double fraction)? onProgress,
+  }) async {
+    final form = http.MultipartRequest('POST', uri)
+      ..headers.addAll(headers)
+      ..fields.addAll(fields);
+    if (file != null) {
+      form.files.add(
+        http.MultipartFile(
+          fileField,
+          file.open(),
+          file.length,
+          filename: file.name,
+          contentType: MediaType.parse(file.contentType),
+        ),
+      );
+    }
+    // Re-sends the finished form as a stream so upload progress can be counted.
+    final body = form.finalize();
+    final total = form.contentLength;
+    var sent = 0;
+    final request = http.StreamedRequest('POST', uri)
+      ..headers.addAll(form.headers)
+      ..contentLength = total;
+    body.listen(
+      (chunk) {
+        sent += chunk.length;
+        if (total > 0) onProgress?.call(sent / total);
+        request.sink.add(chunk);
+      },
+      onDone: request.sink.close,
+      onError: request.sink.addError,
+      cancelOnError: true,
+    );
+    return http.Response.fromStream(await _client.send(request));
+  }
+
   Future<Map<String, dynamic>> _send(
     String method,
     String path, {
@@ -75,6 +171,10 @@ class ApiClient {
       throw ApiException(0, "Can't reach FLIQ. Check your connection.");
     }
 
+    return _decode(response, token);
+  }
+
+  Map<String, dynamic> _decode(http.Response response, String? token) {
     dynamic decoded;
     try {
       decoded = response.body.isEmpty
@@ -140,4 +240,19 @@ class ApiClient {
     }
     return 'Something went wrong. Please try again.';
   }
+}
+
+/// A file to upload: opened lazily so large videos are streamed from disk.
+class UploadFile {
+  UploadFile({
+    required this.name,
+    required this.contentType,
+    required this.length,
+    required this.open,
+  });
+
+  final String name;
+  final String contentType;
+  final int length;
+  final Stream<List<int>> Function() open;
 }

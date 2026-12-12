@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../core/data/fliq_api.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
 import 'video_page.dart';
+import 'video_preloader.dart';
 
 /// Full-screen vertical feed with "Following" / "For You" tabs, like TikTok.
 class FeedScreen extends StatefulWidget {
@@ -26,6 +28,20 @@ class _FeedScreenState extends State<FeedScreen> {
   bool _loading = false;
   String? _error;
 
+  /// Gets the next two videos ready so swiping feels instant.
+  final _preloader = VideoPreloader<VideoPlayerController>(
+    open: openPlayer,
+    close: (p) => p.dispose(),
+  );
+  static const _preloadAhead = 2;
+
+  void _warmUpcoming() {
+    final from = _index + 1;
+    if (from >= _videos.length) return _preloader.warm(const []);
+    final to = (from + _preloadAhead).clamp(0, _videos.length);
+    _preloader.warm(_videos.sublist(from, to));
+  }
+
   @override
   void initState() {
     super.initState();
@@ -34,6 +50,7 @@ class _FeedScreenState extends State<FeedScreen> {
 
   @override
   void dispose() {
+    _preloader.clear();
     _controller.dispose();
     super.dispose();
   }
@@ -61,6 +78,7 @@ class _FeedScreenState extends State<FeedScreen> {
         _videos.addAll(fresh);
         _nextOffset = fresh.isEmpty ? null : page.nextOffset;
       });
+      _warmUpcoming();
     } on ApiException catch (e) {
       setState(() => _error = e.message);
     } finally {
@@ -134,6 +152,7 @@ class _FeedScreenState extends State<FeedScreen> {
         itemCount: _videos.length,
         onPageChanged: (i) {
           setState(() => _index = i);
+          _warmUpcoming();
           if (i >= _videos.length - 3) _load(); // fetch the next page early
         },
         itemBuilder: (context, i) => VideoPage(
@@ -141,6 +160,7 @@ class _FeedScreenState extends State<FeedScreen> {
           video: _videos[i],
           isActive: widget.isVisible && i == _index,
           preload: i == _index + 1,
+          preloader: _preloader,
         ),
       ),
     );
