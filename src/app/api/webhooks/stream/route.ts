@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { verifyStreamWebhook } from "@/lib/video-stream";
+import { finishDirectUpload, verifyStreamWebhook } from "@/lib/video-stream";
 
 // Cloudflare Stream calls this when a video finishes encoding (or fails).
 // Only signed requests are trusted; the stored hlsUrl is what players use.
@@ -20,6 +20,13 @@ export async function POST(req: NextRequest) {
     status?: { state?: string; errorReasonText?: string };
   };
   if (!event.uid) return NextResponse.json({ ok: true });
+
+  // A direct upload waiting to go live (Phase 4): publish it now.
+  const waiting = await prisma.video.findFirst({ where: { streamUid: event.uid, status: "processing" }, select: { id: true } });
+  if (waiting) {
+    await finishDirectUpload(waiting.id);
+    return NextResponse.json({ ok: true });
+  }
 
   if (event.readyToStream && event.playback?.hls) {
     await prisma.video.updateMany({ where: { streamUid: event.uid }, data: { hlsUrl: event.playback.hls } });

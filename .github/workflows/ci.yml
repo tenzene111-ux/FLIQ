@@ -53,6 +53,15 @@ jobs:
       SUPABASE_URL: http://localhost:54321
       SUPABASE_PUBLISHABLE_KEY: sb_publishable_test
       SUPABASE_SECRET_KEY: sb_secret_test
+      # Phase 4 direct uploads, against a stand-in for Cloudflare Stream and R2.
+      CLOUDFLARE_API_BASE: http://localhost:54322/client/v4
+      CLOUDFLARE_ACCOUNT_ID: acct
+      CLOUDFLARE_STREAM_TOKEN: cf-test
+      R2_ENDPOINT: http://localhost:54322/r2
+      R2_BUCKET: fliq
+      R2_ACCESS_KEY_ID: r2key
+      R2_SECRET_ACCESS_KEY: r2secret
+      R2_PUBLIC_URL: http://localhost:54322/public
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -74,6 +83,7 @@ jobs:
       - name: Start server
         run: |
           PORT=54321 node scripts/test/fake-supabase-auth.mjs > fake-supabase.log 2>&1 &
+          PORT=54322 node scripts/test/fake-cloudflare.mjs > fake-cloudflare.log 2>&1 &
           npx next start -p 3000 > server.log 2>&1 &
           npx --yes wait-on@8 -t 60000 http-get://localhost:3000/login
       - name: API checks
@@ -102,6 +112,8 @@ jobs:
         run: BASE_URL=http://localhost:4000 node scripts/api-smoke.mjs
       - name: Supabase sign-in bridge (website and API)
         run: WEBSITE=http://localhost:3000 API=http://localhost:4000 node scripts/test/supabase-auth-check.mjs
+      - name: Direct uploads to Cloudflare (Stream and R2)
+        run: WEBSITE=http://localhost:3000 CLOUDFLARE=http://localhost:54322 node scripts/test/direct-upload-check.mjs
       - name: Server log
         if: failure()
         run: |
