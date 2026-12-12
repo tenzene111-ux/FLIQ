@@ -329,26 +329,47 @@ export default function EditorPage() {
     }
   }
 
+  // Grabs a cover frame from the finished video. iPhones (Safari) don't load a
+  // video that isn't on screen unless asked to, and sometimes never report it
+  // ready at all, so ask explicitly and give up after a few seconds: the post
+  // page lets people pick a cover anyway, and a missing one must never block posting.
   async function generateCover(url: string): Promise<void> {
     return new Promise((resolve) => {
-      const v = document.createElement("video");
-      v.src = url;
-      v.muted = true;
-      v.onloadeddata = () => {
-        v.currentTime = Math.min(0.5, v.duration / 2);
-      };
-      v.onseeked = () => {
-        const canvas = document.createElement("canvas");
-        canvas.width = 405;
-        canvas.height = 720;
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
-          draft.setCover(canvas.toDataURL("image/jpeg", 0.85));
-        }
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        v.removeAttribute("src");
+        v.load();
         resolve();
       };
-      v.onerror = () => resolve();
+      const timer = setTimeout(finish, 5000);
+      const v = document.createElement("video");
+      v.muted = true;
+      v.playsInline = true;
+      v.preload = "auto";
+      v.onloadeddata = () => {
+        v.currentTime = Number.isFinite(v.duration) ? Math.min(0.5, v.duration / 2) : 0.1;
+      };
+      v.onseeked = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = 405;
+          canvas.height = 720;
+          const ctx = canvas.getContext("2d");
+          if (ctx) {
+            ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+            draft.setCover(canvas.toDataURL("image/jpeg", 0.85));
+          }
+        } catch {
+          // no cover — the post page lets people choose one
+        }
+        finish();
+      };
+      v.onerror = finish;
+      v.src = url;
+      v.load();
     });
   }
 
