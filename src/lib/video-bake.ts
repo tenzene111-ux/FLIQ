@@ -51,12 +51,13 @@ export interface BakeResult {
   duration: number;
 }
 
-function pickMimeType(): string {
-  const candidates = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+// iPhones and iPads (Safari) can only record MP4; everyone else gets WebM.
+function pickMimeType(): string | undefined {
+  const candidates = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4;codecs=avc1,mp4a", "video/mp4"];
   for (const c of candidates) {
     if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported?.(c)) return c;
   }
-  return "video/webm";
+  return undefined; // let the browser choose
 }
 
 function loadVideo(url: string): Promise<HTMLVideoElement> {
@@ -66,6 +67,7 @@ function loadVideo(url: string): Promise<HTMLVideoElement> {
     el.muted = false;
     el.volume = 0; // silence output while still producing an audio track for captureStream
     el.playsInline = true;
+    el.preload = "auto";
     el.crossOrigin = "anonymous";
     el.onloadedmetadata = () => {
       if (Number.isFinite(el.duration)) {
@@ -83,6 +85,7 @@ function loadVideo(url: string): Promise<HTMLVideoElement> {
       };
     };
     el.onerror = () => reject(new Error("Couldn't load clip"));
+    el.load(); // Safari doesn't start loading an off-screen video by itself
   });
 }
 
@@ -148,7 +151,11 @@ export async function bakeVideo(opts: BakeOptions): Promise<BakeResult> {
     }
   }
 
-  const canvasStream = (canvas as HTMLCanvasElement & { captureStream: (fps?: number) => MediaStream }).captureStream(opts.fps ?? 30);
+  const canvasStream = (
+    canvas as HTMLCanvasElement & {
+      captureStream: (fps?: number) => MediaStream;
+    }
+  ).captureStream(opts.fps ?? 30);
   const combined = new MediaStream([...canvasStream.getVideoTracks(), ...(hasAudio ? destination.stream.getAudioTracks() : [])]);
 
   const chunks: Blob[] = [];
@@ -156,7 +163,11 @@ export async function bakeVideo(opts: BakeOptions): Promise<BakeResult> {
   // 480p/720p uploads several times bigger than needed and slow to stream.
   const pixels = width * height;
   const videoBitsPerSecond = pixels > 1_000_000 ? 4_000_000 : pixels > 500_000 ? 2_500_000 : 1_200_000;
-  const recorder = new MediaRecorder(combined, { mimeType: pickMimeType(), videoBitsPerSecond });
+  const mimeType = pickMimeType();
+  const recorder = new MediaRecorder(combined, {
+    ...(mimeType ? { mimeType } : {}),
+    videoBitsPerSecond,
+  });
   recorder.ondataavailable = (e) => {
     if (e.data.size > 0) chunks.push(e.data);
   };
@@ -170,7 +181,12 @@ export async function bakeVideo(opts: BakeOptions): Promise<BakeResult> {
 
   const startedAt = performance.now();
   const finished = new Promise<Blob>((resolve) => {
-    recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
+    recorder.onstop = () =>
+      resolve(
+        new Blob(chunks, {
+          type: (recorder.mimeType || mimeType || "video/webm").split(";")[0],
+        }),
+      );
   });
 
   recorder.start(250);
@@ -178,68 +194,90 @@ export async function bakeVideo(opts: BakeOptions): Promise<BakeResult> {
 
   const TRANSITION_MS = 280;
 
-  for (let i = 0; i < videos.length; i++) {
-    const v = videos[i];
-    const clipMeta = opts.clips[i];
-    const start = clipMeta.trimStart ?? 0;
-    const end = clipMeta.trimEnd ?? v.duration;
-    v.playbackRate = opts.speed;
-    v.currentTime = start;
-    await new Promise<void>((res) => {
-      const onSeeked = () => {
-        v.removeEventListener("seeked", onSeeked);
-        res();
-      };
-      v.addEventListener("seeked", onSeeked);
-    });
-    await v.play().catch(() => {});
+  try {
+    for (let i = 0; i < videos.length; i++) {
+      const v = videos[i];
+      const clipMeta = opts.clips[i];
+      const start = clipMeta.trimStart ?? 0;
+      const end = clipMeta.trimEnd ?? v.duration;
+      v.playbackRate = opts.speed;
+      v.currentTime = start;
+      // Safari may not report "seeked" when the clip is already at that spot.
+      await new Promise<void>((res) => {
+        const onSeeked = () => {
+          v.removeEventListener("seeked", onSeeked);
+          clearTimeout(t);
+          res();
+        };
+        const t = setTimeout(onSeeked, 1500);
+        v.addEventListener("seeked", onSeeked);
+      });
+      await v.play().catch(() => {});
 
-    const next = videos[i + 1];
-    let nextStarted = false;
-    const effectiveFilterCss = [opts.filterCss, beautyFallbackCss].filter(Boolean).join(" ");
+      const next = videos[i + 1];
+      let nextStarted = false;
+      const effectiveFilterCss = [opts.filterCss, beautyFallbackCss].filter(Boolean).join(" ");
 
-    await new Promise<void>((resolveClip) => {
-      function draw() {
-        const remainingMs = ((end - v.currentTime) / opts.speed) * 1000;
-        const inTransition = opts.transition === "fade" && next && remainingMs <= TRANSITION_MS && remainingMs >= 0;
+      let lastTime = -1;
+      let lastMoved = performance.now();
+      await new Promise<void>((resolveClip, rejectClip) => {
+        function draw() {
+          const remainingMs = ((end - v.currentTime) / opts.speed) * 1000;
+          const inTransition = opts.transition === "fade" && next && remainingMs <= TRANSITION_MS && remainingMs >= 0;
 
-        drawFrame(ctx, v, width, height, effectiveFilterCss, opts.zoom ?? 1);
+          drawFrame(ctx, v, width, height, effectiveFilterCss, opts.zoom ?? 1);
 
-        if (faceLandmarker) {
-          const landmarks = faceLandmarker.detectForVideo(v, performance.now()).faceLandmarks?.[0] ?? null;
-          if (landmarks) {
-            drawFaceSmoothing(ctx, landmarks, width, height, opts.beauty ?? 0, false);
-            drawArEffect(ctx, opts.arEffectId ?? "none", landmarks, width, height, false);
+          if (faceLandmarker) {
+            const landmarks = faceLandmarker.detectForVideo(v, performance.now()).faceLandmarks?.[0] ?? null;
+            if (landmarks) {
+              drawFaceSmoothing(ctx, landmarks, width, height, opts.beauty ?? 0, false);
+              drawArEffect(ctx, opts.arEffectId ?? "none", landmarks, width, height, false);
+            }
           }
-        }
 
-        if (inTransition) {
-          if (!nextStarted) {
-            nextStarted = true;
-            next.currentTime = opts.clips[i + 1]?.trimStart ?? 0;
-            next.playbackRate = opts.speed;
-            next.play().catch(() => {});
+          if (inTransition) {
+            if (!nextStarted) {
+              nextStarted = true;
+              next.currentTime = opts.clips[i + 1]?.trimStart ?? 0;
+              next.playbackRate = opts.speed;
+              next.play().catch(() => {});
+            }
+            const alpha = 1 - Math.max(0, remainingMs) / TRANSITION_MS;
+            ctx.save();
+            ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
+            drawFrame(ctx, next, width, height, effectiveFilterCss, opts.zoom ?? 1);
+            ctx.restore();
           }
-          const alpha = 1 - Math.max(0, remainingMs) / TRANSITION_MS;
-          ctx.save();
-          ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
-          drawFrame(ctx, next, width, height, effectiveFilterCss, opts.zoom ?? 1);
-          ctx.restore();
-        }
 
-        drawOverlays(ctx, width, height, opts.textLayers, opts.stickerLayers);
+          drawOverlays(ctx, width, height, opts.textLayers, opts.stickerLayers);
 
-        opts.onProgress?.(Math.min(99, ((performance.now() - startedAt) / (totalDuration * 1000)) * 100));
+          opts.onProgress?.(Math.min(99, ((performance.now() - startedAt) / (totalDuration * 1000)) * 100));
 
-        if (v.currentTime >= end - 0.02 || v.ended) {
-          v.pause();
-          resolveClip();
-          return;
+          if (v.currentTime >= end - 0.02 || v.ended) {
+            v.pause();
+            resolveClip();
+            return;
+          }
+          // If the browser stops playing the clip (e.g. it blocked playback), don't spin forever.
+          if (v.currentTime !== lastTime) {
+            lastTime = v.currentTime;
+            lastMoved = performance.now();
+          } else if (performance.now() - lastMoved > 4000) {
+            v.pause();
+            rejectClip(new Error("The clip stopped playing while applying edits"));
+            return;
+          }
+          requestAnimationFrame(draw);
         }
         requestAnimationFrame(draw);
-      }
-      requestAnimationFrame(draw);
-    });
+      });
+    }
+  } catch (err) {
+    if (recorder.state !== "inactive") recorder.stop();
+    voiceoverEl?.pause();
+    videos.forEach((v) => v.pause());
+    audioCtx.close().catch(() => {});
+    throw err;
   }
 
   await new Promise((r) => setTimeout(r, 150));
@@ -279,7 +317,7 @@ function drawOverlays(
   width: number,
   height: number,
   textLayers?: BakeTextLayer[],
-  stickerLayers?: BakeStickerLayer[]
+  stickerLayers?: BakeStickerLayer[],
 ) {
   textLayers?.forEach((t) => {
     const px = (t.x / 100) * width;
