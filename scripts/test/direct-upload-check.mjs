@@ -67,6 +67,51 @@ const shown = await json(await api(`/users/${user.username}/videos`));
 const live = (shown.videos || []).find((v) => v.id === videoId);
 check(Boolean(live?.hlsUrl?.includes(up.uid)), "the live post plays from Stream");
 check(Boolean(live?.videoUrl?.endsWith("default.mp4")), "and has an MP4 copy for downloads and sounds");
+
+// Safety net when the uploader leaves before Stream is done (Admin → Services).
+async function waitingUpload(caption) {
+  const slot = await json(await post("/uploads/direct", { kind: "video" }));
+  const f = new FormData();
+  f.append("file", new Blob([new Uint8Array(2048)], { type: "video/mp4" }), "clip.mp4");
+  await fetch(slot.uploadUrl, { method: "POST", body: f });
+  const fd = new FormData();
+  fd.append("postType", "video");
+  fd.append("streamUid", slot.uid);
+  fd.append("caption", caption);
+  fd.append("duration", "5");
+  const made = await json(await api("/videos", { method: "POST", body: fd }));
+  return { uid: slot.uid, id: made.video?.id };
+}
+const statusOf = async (uid) => (await json(await api(`/uploads/video/${uid}`))).status;
+
+// The webhook without a signing secret is only a hint: a fake "ready" call for
+// a video Stream hasn't finished changes nothing; a real one publishes it.
+const hinted = await waitingUpload("Webhook test");
+const hook = (uid) =>
+  fetch(`${WEBSITE}/api/webhooks/stream`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ uid, readyToStream: true, playback: { hls: "https://evil.example/x.m3u8" } }),
+  });
+await hook(hinted.uid);
+check((await statusOf(hinted.uid)) === "processing", "a fake 'ready' call doesn't publish a video Stream hasn't finished");
+await fetch(`${CF}/_test/ready/${hinted.uid}`);
+check((await hook(hinted.uid)).ok, "Stream's webhook call is accepted");
+const hintedVideo = (await json(await api(`/users/${user.username}/videos`))).videos?.find((v) => v.id === hinted.id);
+check(Boolean(hintedVideo?.hlsUrl?.includes(hinted.uid)), "the webhook publishes it, with the address read back from Stream");
+
+// Admin → Services → Cloudflare Stream → "Check it works" connects the webhook
+// and finishes posts left waiting after the uploader closed the page.
+const left = await waitingUpload("Left behind");
+await fetch(`${CF}/_test/ready/${left.uid}`);
+const tested = await json(await post("/admin/services/test", { id: "cloudflare" }));
+check(tested.ok === true && /webhook is connected/.test(tested.message || ""), `the Stream check connects the webhook (${tested.message})`);
+check(/went live/.test(tested.message || ""), "and publishes videos that were left waiting");
+const registered = await json(await fetch(`${CF}/_test/webhook`));
+check(registered.url === `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/webhooks/stream`, "Cloudflare now calls this site's webhook");
+const leftShown = (await json(await api(`/users/${user.username}/videos`))).videos || [];
+check(leftShown.some((v) => v.id === left.id), "the left-behind post is live");
+
 const notes = await json(await api("/notifications", {}, other.auth));
 check(JSON.stringify(notes).includes(videoId), "the @mention is notified when it goes live");
 

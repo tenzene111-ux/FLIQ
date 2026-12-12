@@ -203,3 +203,44 @@ export async function finishDirectUpload(videoId: string, known?: StreamVideo) {
   }
   return target;
 }
+
+/**
+ * Finishes every direct upload still waiting as "processing" (oldest first).
+ * A safety net for posts whose uploader closed the page before Stream was done
+ * and when the Stream webhook isn't connected. Used by Admin → Services.
+ */
+export async function finishPendingUploads(limit = 25) {
+  const pending = await prisma.video.findMany({
+    where: { status: "processing", streamUid: { not: null } },
+    select: { id: true },
+    orderBy: { createdAt: "asc" },
+    take: limit,
+  });
+  const result = { published: 0, waiting: 0, failed: 0 };
+  for (const v of pending) {
+    const status = await finishDirectUpload(v.id).catch((err) => {
+      console.error(`[stream] couldn't finish ${v.id}`, err);
+      return "processing";
+    });
+    if (status === "failed") result.failed++;
+    else if (status === "processing") result.waiting++;
+    else result.published++;
+  }
+  return result;
+}
+
+/**
+ * Points Cloudflare Stream's "video is ready" webhook at this site. Safe to
+ * repeat (Cloudflare keeps one webhook per account). Returns the signing secret
+ * Cloudflare hands back, so it can be added as CLOUDFLARE_STREAM_WEBHOOK_SECRET.
+ */
+export async function connectStreamWebhook(): Promise<{ url: string; secret: string | null }> {
+  const app = process.env.NEXT_PUBLIC_APP_URL;
+  if (!app) throw new Error("Set NEXT_PUBLIC_APP_URL to your live site first");
+  const url = new URL("/api/webhooks/stream", app).toString();
+  const result = await streamFetch<{ notificationUrl?: string; secret?: string }>("/webhook", {
+    method: "PUT",
+    body: JSON.stringify({ notificationUrl: url }),
+  });
+  return { url: result.notificationUrl ?? url, secret: result.secret ?? null };
+}

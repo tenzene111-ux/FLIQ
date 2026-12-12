@@ -1,38 +1,44 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { finishDirectUpload, verifyStreamWebhook } from "@/lib/video-stream";
+import { checkRateLimit } from "@/lib/api";
+import { finishDirectUpload, isStreamEnabled, refreshStreamStatus, verifyStreamWebhook } from "@/lib/video-stream";
 
 // Cloudflare Stream calls this when a video finishes encoding (or fails).
-// Only signed requests are trusted; the stored hlsUrl is what players use.
+//
+// With CLOUDFLARE_STREAM_WEBHOOK_SECRET set, only signed calls are accepted.
+// Without it (Admin → Services → Cloudflare Stream → "Check it works" connects
+// the webhook but can't store the secret), a call is only a hint: nothing in
+// it is trusted, and the video's real state is read back from Cloudflare with
+// our own key. A fake call can at most make us re-check a video early.
 export async function POST(req: NextRequest) {
+  if (!isStreamEnabled()) return NextResponse.json({ error: "Stream not configured" }, { status: 400 });
   const secret = process.env.CLOUDFLARE_STREAM_WEBHOOK_SECRET;
-  if (!secret) return NextResponse.json({ error: "Webhook not configured" }, { status: 400 });
-
   const rawBody = await req.text();
-  if (!verifyStreamWebhook(rawBody, req.headers.get("webhook-signature"), secret)) {
+  if (secret && !verifyStreamWebhook(rawBody, req.headers.get("webhook-signature"), secret)) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
-
-  const event = JSON.parse(rawBody) as {
-    uid?: string;
-    readyToStream?: boolean;
-    playback?: { hls?: string };
-    status?: { state?: string; errorReasonText?: string };
-  };
-  if (!event.uid) return NextResponse.json({ ok: true });
-
-  // A direct upload waiting to go live (Phase 4): publish it now.
-  const waiting = await prisma.video.findFirst({ where: { streamUid: event.uid, status: "processing" }, select: { id: true } });
-  if (waiting) {
-    await finishDirectUpload(waiting.id);
-    return NextResponse.json({ ok: true });
+  if (!secret && !(await checkRateLimit(req, "stream-webhook", 120, 60_000))) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
-  if (event.readyToStream && event.playback?.hls) {
-    await prisma.video.updateMany({ where: { streamUid: event.uid }, data: { hlsUrl: event.playback.hls } });
-  } else if (event.status?.state === "error") {
-    // Leave hlsUrl empty: the video keeps playing from its original file.
-    console.error(`[stream] encoding failed for ${event.uid}: ${event.status.errorReasonText ?? "unknown"}`);
+  let uid: string | undefined;
+  try {
+    uid = (JSON.parse(rawBody) as { uid?: unknown }).uid as string | undefined;
+  } catch {
+    return NextResponse.json({ error: "Bad request" }, { status: 400 });
+  }
+  if (typeof uid !== "string" || !uid || uid.length > 64) return NextResponse.json({ ok: true });
+
+  const video = await prisma.video.findFirst({ where: { streamUid: uid }, select: { id: true, status: true, hlsUrl: true } });
+  if (!video) return NextResponse.json({ ok: true });
+
+  try {
+    // A direct upload waiting to go live (Phase 4): publish it if Stream is done.
+    if (video.status === "processing") await finishDirectUpload(video.id);
+    // An older video sent to Stream after upload: switch it to the adaptive stream.
+    else if (!video.hlsUrl) await refreshStreamStatus(video.id);
+  } catch (err) {
+    console.error(`[stream] webhook couldn't update ${video.id}`, err);
   }
   return NextResponse.json({ ok: true });
 }

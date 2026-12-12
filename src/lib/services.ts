@@ -177,10 +177,21 @@ export async function testService(id: ServiceId, adminEmail: string): Promise<{ 
   try {
     switch (id) {
       case "cloudflare": {
-        const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/stream?limit=1`, {
+        const res = await fetch(`${(process.env.CLOUDFLARE_API_BASE || "https://api.cloudflare.com/client/v4").replace(/\/+$/, "")}/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/stream?limit=1`, {
           headers: { Authorization: `Bearer ${process.env.CLOUDFLARE_STREAM_TOKEN}` },
         });
-        return res.ok ? { ok: true, message: "Cloudflare accepted the keys." } : { ok: false, message: `Cloudflare rejected the keys (${res.status}). Check the Account ID and that the token has Stream: Edit.` };
+        if (!res.ok) return { ok: false, message: `Cloudflare rejected the keys (${res.status}). Check the Account ID and that the token has Stream: Edit.` };
+        // Also connect the "video is ready" webhook and finish any posts stuck on "processing".
+        const { connectStreamWebhook, finishPendingUploads } = await import("@/lib/video-stream");
+        const hook = await connectStreamWebhook().then(() => "The \"video is ready\" webhook is connected.").catch(
+          (err) => `Couldn't connect the webhook (${err instanceof Error ? err.message : err}).`,
+        );
+        const done = await finishPendingUploads();
+        const parts = [`Cloudflare accepted the keys. ${hook}`];
+        if (done.published) parts.push(`${done.published} waiting video${done.published === 1 ? "" : "s"} went live.`);
+        if (done.waiting) parts.push(`${done.waiting} still being prepared by Cloudflare; check again in a minute.`);
+        if (done.failed) parts.push(`${done.failed} couldn't be processed by Cloudflare (marked failed).`);
+        return { ok: true, message: parts.join(" ") };
       }
       case "stripe": {
         const account = await getStripe().balance.retrieve();
