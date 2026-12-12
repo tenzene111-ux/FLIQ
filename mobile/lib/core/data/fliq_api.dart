@@ -1,0 +1,235 @@
+import 'dart:math';
+
+import '../models/comment.dart';
+import '../models/live.dart';
+import '../models/profile.dart';
+import '../models/video.dart';
+import '../networking/api_client.dart';
+
+typedef FeedTab = String; // 'foryou' | 'following'
+
+class FeedPage {
+  FeedPage(this.videos, this.nextOffset);
+  final List<FliqVideo> videos;
+  final int? nextOffset;
+}
+
+/// The FLIQ server endpoints the app's screens use. Same routes as the website.
+class FliqApi {
+  FliqApi(this.client);
+  final ApiClient client;
+
+  Future<FeedPage> feed(
+    FeedTab tab, {
+    int offset = 0,
+    List<String> exclude = const [],
+  }) async {
+    final query = {'tab': tab, 'offset': '$offset'};
+    // Tells the server what's already on screen so pages never repeat.
+    if (tab == 'foryou' && exclude.isNotEmpty) {
+      query['exclude'] = exclude
+          .sublist(exclude.length > 200 ? exclude.length - 200 : 0)
+          .join(',');
+    }
+    final data = await client.get('/videos/feed', query: query);
+    final videos = ((data['videos'] as List?) ?? const [])
+        .map((v) => FliqVideo.fromJson((v as Map).cast<String, dynamic>()))
+        .toList();
+    return FeedPage(videos, (data['nextOffset'] as num?)?.toInt());
+  }
+
+  Future<void> setLiked(String videoId, bool liked) => liked
+      ? client.post('/videos/$videoId/like')
+      : client.delete('/videos/$videoId/like');
+
+  /// Watch time teaches the For You feed what this person likes.
+  Future<void> recordView(
+    String videoId, {
+    required double watchSeconds,
+    required bool completed,
+  }) => client.post(
+    '/videos/$videoId/view',
+    body: {'watchSeconds': watchSeconds, 'completed': completed},
+  );
+
+  Future<void> recordShare(String videoId) =>
+      client.post('/videos/$videoId/share', body: {'target': 'external'});
+
+  Future<List<FliqComment>> comments(String videoId) async {
+    final data = await client.get('/videos/$videoId/comments');
+    return ((data['comments'] as List?) ?? const [])
+        .map((c) => FliqComment.fromJson((c as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<FliqComment> addComment(String videoId, String text) async {
+    final data = await client.post(
+      '/videos/$videoId/comments',
+      body: {'text': text},
+    );
+    return FliqComment.fromJson(
+      (data['comment'] as Map).cast<String, dynamic>(),
+    );
+  }
+
+  Future<FliqProfile> profile(String username) async =>
+      FliqProfile.fromJson(await client.get('/users/$username'));
+
+  Future<List<FliqVideo>> profileVideos(String username) async {
+    final data = await client.get(
+      '/users/$username/videos',
+      query: {'tab': 'videos'},
+    );
+    return ((data['videos'] as List?) ?? const [])
+        .map((v) => FliqVideo.fromJson((v as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// Returns the new follow status: none | pending (private account) | accepted.
+  Future<String> setFollowing(String username, bool follow) async {
+    final data = follow
+        ? await client.post('/users/$username/follow')
+        : await client.delete('/users/$username/follow');
+    return (data['status'] as String?) ?? (follow ? 'accepted' : 'none');
+  }
+
+  // ---- LIVE ----
+
+  Future<List<LiveRoom>> liveRooms() async {
+    final data = await client.get('/live');
+    return ((data['streams'] as List?) ?? const [])
+        .map((s) => LiveRoom.fromJson((s as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// Starts a phone-app LIVE (video through Agora).
+  Future<LiveRoom> startLive({
+    required String title,
+    String category = 'Chat',
+    bool giftsEnabled = true,
+    bool audioOnly = false,
+    bool guestsEnabled = true,
+    int maxGuests = 3,
+  }) async {
+    final data = await client.post(
+      '/live',
+      body: {
+        'title': title,
+        'category': category,
+        'giftsEnabled': giftsEnabled,
+        'guestsEnabled': guestsEnabled,
+        'maxGuests': maxGuests,
+        'videoProvider': 'agora',
+        'roomType': audioOnly ? 'audio' : 'video',
+      },
+    );
+    final stream = (data['stream'] as Map).cast<String, dynamic>();
+    // The create response has no "user"; fill it from the signed-in host.
+    return LiveRoom.fromJson({
+      ...stream,
+      'user': stream['user'] ?? (await client.get('/auth/me'))['user'],
+    });
+  }
+
+  Future<void> endLive(String id) => client.post('/live/$id/end');
+
+  Future<StageState> stage(String id) async =>
+      StageState.fromJson(await client.get('/live/$id/stage'));
+
+  /// Ask the host to let me on stage (or take the request back).
+  Future<void> requestStage(String id) =>
+      client.post('/live/$id/guests/request');
+  Future<void> cancelStageRequest(String id) =>
+      client.delete('/live/$id/guests/request');
+
+  /// Answer the host's invite to join the stage.
+  Future<void> respondToInvite(String id, bool accept) =>
+      client.post('/live/$id/guests/respond', body: {'accept': accept});
+
+  /// Host: put someone who asked on stage.
+  Future<void> acceptGuest(String id, String username) =>
+      client.post('/live/$id/guests/invite', body: {'username': username});
+
+  /// Host: decline a request or take someone off stage. Guests use it to leave.
+  Future<void> removeGuest(String id, String username) =>
+      client.delete('/live/$id/guests/$username');
+
+  Future<void> setGuestMuted(String id, String username, bool muted) => muted
+      ? client.post('/live/$id/guests/$username/mute')
+      : client.delete('/live/$id/guests/$username/mute');
+
+  // ---- PK battles ----
+
+  Future<List<PkCandidate>> pkCandidates() async {
+    final data = await client.get('/pk/candidates');
+    return ((data['rooms'] as List?) ?? const [])
+        .map((r) => PkCandidate.fromJson((r as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<void> challenge(String opponentRoomId, {int durationSec = 300}) =>
+      client.post(
+        '/pk',
+        body: {'opponentRoomId': opponentRoomId, 'durationSec': durationSec},
+      );
+
+  Future<void> respondToPk(String pkId, bool accept) =>
+      client.post('/pk/$pkId/respond', body: {'accept': accept});
+
+  Future<void> endPk(String pkId) => client.post('/pk/$pkId/end');
+
+  /// Agora relay settings for sending my camera into the other room.
+  Future<Map<String, dynamic>> pkRelay(String pkId) =>
+      client.get('/pk/$pkId/relay');
+
+  Future<RoomPass> roomPass(String id) async =>
+      RoomPass.fromJson(await client.get('/live/$id/rtc'));
+
+  /// Counts this person as watching (and announces them in chat).
+  Future<int> joinLive(String id) async =>
+      ((await client.post('/live/$id/join'))['viewerCount'] as num?)?.toInt() ??
+      0;
+
+  Future<void> leaveLive(String id) => client.delete('/live/$id/join');
+
+  Future<List<LiveChatEvent>> liveChat(String id, {String? since}) async {
+    final data = await client.get(
+      '/live/$id/chat',
+      query: since == null ? null : {'since': since},
+    );
+    return ((data['events'] as List?) ?? const [])
+        .map((e) => LiveChatEvent.fromJson((e as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<void> sendLiveChat(String id, String text) =>
+      client.post('/live/$id/chat', body: {'type': 'chat', 'text': text});
+
+  Future<void> sendLiveReaction(String id, String emoji) =>
+      client.post('/live/$id/chat', body: {'type': 'reaction', 'emoji': emoji});
+
+  Future<List<GiftItem>> gifts() async {
+    final data = await client.get('/gifts');
+    return ((data['gifts'] as List?) ?? const [])
+        .map((g) => GiftItem.fromJson((g as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  /// [requestId] is made once per tap, so a retry is never charged twice.
+  Future<void> sendGift(String liveId, String giftId, String requestId) =>
+      client.post(
+        '/live/$liveId/gifts',
+        body: {'giftId': giftId, 'quantity': 1, 'requestId': requestId},
+      );
+
+  Future<WalletBalance> wallet() async =>
+      WalletBalance.fromJson(await client.get('/wallet'));
+
+  static final _random = Random.secure();
+
+  /// A random id for one gift tap.
+  static String newRequestId() => List.generate(
+    16,
+    (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
+}

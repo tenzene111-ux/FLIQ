@@ -9,7 +9,7 @@ export type ConversationGate = { ok: true; conversationId: string } | { ok: fals
  * even though everyone else still sees it (real Restrict behavior).
  */
 export async function canShowOnlineStatus(targetUserId: string, viewerId?: string | null): Promise<boolean> {
-  if (!isOnline(targetUserId)) return false;
+  if (!(await isOnline(targetUserId))) return false;
   const settings = await prisma.userSettings.findUnique({ where: { userId: targetUserId } });
   if (!(settings?.showActivityStatus ?? true)) return false;
   if (viewerId) {

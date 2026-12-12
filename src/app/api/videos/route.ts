@@ -1,7 +1,12 @@
+import { after } from "next/server";
 import { prisma } from "@/lib/db";
+import { finishDirectUpload, isStreamEnabled, ownStreamVideo, sendToStream } from "@/lib/video-stream";
+import { isOwnR2Upload } from "@/lib/r2";
+import { afterPublish } from "@/lib/publish";
+import { checkPost, autoReport, moderateNewPost, blockedMessage } from "@/lib/moderation";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { getStorage, MAX_VIDEO_BYTES, MAX_IMAGE_BYTES, ALLOWED_IMAGE_TYPES } from "@/lib/storage";
-import { extractHashtags, extractMentions } from "@/lib/utils";
+import { extractHashtags } from "@/lib/utils";
 import { generateCaptions } from "@/lib/captions";
 import { videoInclude, serializeVideo } from "@/lib/serialize";
 import { getFollowingIdSet } from "@/lib/social";
@@ -45,8 +50,10 @@ export const POST = withAuth(async (req, { user }) => {
     }
   }
 
+  const captionVerdict = caption ? await checkPost(caption, user) : { verdict: "allow" as const };
+  if (captionVerdict.verdict === "block") return jsonError(blockedMessage(captionVerdict), 422);
+
   const hashtagTags = extractHashtags(caption);
-  const mentionUsernames = extractMentions(caption);
 
   const captionsRequested = form.get("generateCaptions") === "true";
 
@@ -55,8 +62,27 @@ export const POST = withAuth(async (req, { user }) => {
   let duration: number;
   let photoUrls: string[] = [];
   let captions: string | null = null;
+  // Phase 4 direct uploads: the file already went straight to Cloudflare.
+  const streamUid = form.get("streamUid") ? String(form.get("streamUid")) : null;
+  let streamVideo: Awaited<ReturnType<typeof ownStreamVideo>> = null;
+  const directPhotoUrls = form.getAll("photoUrls").map(String).filter(Boolean);
 
-  if (postType === "photo") {
+  if (postType === "photo" && directPhotoUrls.length) {
+    if (directPhotoUrls.length > MAX_PHOTOS) return jsonError(`You can post up to ${MAX_PHOTOS} photos`, 422);
+    if (!directPhotoUrls.every((u) => isOwnR2Upload(u, "photos", user.id))) return jsonError("Unknown photo upload", 422);
+    photoUrls = directPhotoUrls;
+    thumbnailUrl = thumbnailUrl || photoUrls[0];
+    duration = Math.max(1, Math.round(Number(form.get("duration")) || photoUrls.length * 3));
+  } else if (postType === "video" && streamUid) {
+    if (!isStreamEnabled()) return jsonError("Direct video uploads are off", 422);
+    streamVideo = await ownStreamVideo(streamUid, user.id);
+    if (!streamVideo) return jsonError("Unknown video upload", 422);
+    if (await prisma.video.findUnique({ where: { streamUid }, select: { id: true } })) {
+      return jsonError("This video was already posted", 409);
+    }
+    const rawDuration = Number(form.get("duration"));
+    duration = Number.isFinite(rawDuration) && rawDuration > 0 ? Math.max(1, Math.round(rawDuration)) : 15;
+  } else if (postType === "photo") {
     const photoFiles = form.getAll("photos").filter((f): f is File => f instanceof File);
     if (photoFiles.length === 0) return jsonError("At least one photo is required", 422);
     if (photoFiles.length > MAX_PHOTOS) return jsonError(`You can post up to ${MAX_PHOTOS} photos`, 422);
@@ -113,7 +139,9 @@ export const POST = withAuth(async (req, { user }) => {
       allowReuse,
       captions,
       soundId: soundId || undefined,
-      status,
+      // A direct upload waits as "processing" until Stream has encoded it.
+      status: streamVideo ? "processing" : status,
+      ...(streamVideo ? { streamUid: streamVideo.uid, publishOnReady: status } : {}),
       duetOfId,
       stitchOfId,
       analytics: { create: {} },
@@ -134,36 +162,26 @@ export const POST = withAuth(async (req, { user }) => {
     include: videoInclude(user.id),
   });
 
-  if (status === "published" && mentionUsernames.length) {
-    const mentioned = await prisma.user.findMany({ where: { username: { in: mentionUsernames } } });
-    for (const m of mentioned) {
-      if (m.id === user.id) continue;
-      await prisma.notification.create({ data: { recipientId: m.id, actorId: user.id, type: "mention", videoId: video.id } });
-    }
+  let finalVideo = video;
+  if (streamVideo) {
+    // Already encoded (short clips can be)? Then it goes live right away.
+    const now = await finishDirectUpload(video.id, streamVideo).catch((err) => {
+      console.error(`[stream] couldn't finish ${video.id}`, err);
+      return "processing";
+    });
+    if (now !== "processing") finalVideo = await prisma.video.findUniqueOrThrow({ where: { id: video.id }, include: videoInclude(user.id) });
+  } else if (status === "published") {
+    await afterPublish(video.id);
+    finalVideo = await prisma.video.findUniqueOrThrow({ where: { id: video.id }, include: videoInclude(user.id) });
   }
 
-  // Exposes this video's own audio as a reusable Fliq sound (unless the
-  // creator already picked one from the library, or opted out). The audio
-  // track plays back fine through an <audio> element even though the file
-  // is the whole video container — no separate extraction step needed.
-  let finalVideo = video;
-  if (status === "published" && postType === "video" && !soundId && allowSoundReuse && video.videoUrl) {
-    const originalSound = await prisma.sound.create({
-      data: {
-        title: "original sound",
-        artist: user.displayName,
-        coverUrl: video.thumbnailUrl,
-        audioUrl: video.videoUrl,
-        duration: video.duration,
-        isOriginal: true,
-        ownerId: user.id,
-      },
-    });
-    finalVideo = await prisma.video.update({
-      where: { id: video.id },
-      data: { soundId: originalSound.id },
-      include: videoInclude(user.id),
-    });
+  // Adaptive streaming: encode in the background so posting stays instant.
+  if (status === "published" && postType === "video" && !streamVideo) after(() => sendToStream(video.id));
+  // Safety: check the cover/photos in the background; flagged captions go to review.
+  // (Direct uploads are checked when they go live, in finishDirectUpload.)
+  if (status === "published" && !streamVideo) after(() => moderateNewPost(video.id));
+  if (captionVerdict.verdict === "review") {
+    after(() => autoReport({ targetType: "video", videoId: video.id, reportedUserId: user.id, verdict: captionVerdict }));
   }
 
   const followingIds = await getFollowingIdSet(user.id);

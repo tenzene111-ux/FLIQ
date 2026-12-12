@@ -1,101 +1,258 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
+import '../auth/supabase_session.dart';
 import '../storage/token_storage.dart';
 import 'api_exception.dart';
 
-/// Talks to the Fliq NestJS backend. Handles JSON encode/decode, attaching
-/// the access token on authenticated calls, and — matching the backend's
-/// refresh-token-rotation design — transparently refreshing once on a 401
-/// before giving up, so a short-lived access token expiring mid-session
-/// doesn't kick the user back to the login screen.
+/// Talks to the FLIQ server's /api routes (the same ones the website uses).
+/// Sends the sign-in token as a Bearer header (the Supabase access token when
+/// there is a Supabase session, renewing it shortly before it runs out;
+/// otherwise the FLIQ token), identifies itself as the mobile client (so
+/// sign-in returns the tokens), and turns error responses into [ApiException]
+/// with the server's message.
 class ApiClient {
-  ApiClient({required this.baseUrl, required this.tokenStorage, http.Client? client})
-      : _client = client ?? http.Client();
+  ApiClient({
+    required this.baseUrl,
+    required this.tokenStorage,
+    http.Client? client,
+    DateTime Function()? clock,
+  }) : _client = client ?? http.Client(),
+       _clock = clock ?? DateTime.now;
 
   final String baseUrl;
   final TokenStorage tokenStorage;
   final http.Client _client;
+  final DateTime Function() _clock;
+  Future<SupabaseSession?>? _refreshing;
 
-  Future<Map<String, dynamic>> get(String path, {bool auth = false}) =>
-      _send('GET', path, auth: auth);
+  /// Called when the server says the session is no longer valid.
+  void Function()? onUnauthorized;
 
-  Future<Map<String, dynamic>> post(String path, {Map<String, dynamic>? body, bool auth = false}) =>
-      _send('POST', path, body: body, auth: auth);
+  Future<Map<String, dynamic>> get(String path, {Map<String, String>? query}) =>
+      _send('GET', path, query: query);
 
-  Future<Map<String, dynamic>> patch(String path, {Map<String, dynamic>? body, bool auth = false}) =>
-      _send('PATCH', path, body: body, auth: auth);
+  Future<Map<String, dynamic>> post(
+    String path, {
+    Map<String, dynamic>? body,
+  }) => _send('POST', path, body: body ?? const {});
 
-  Future<Map<String, dynamic>> delete(String path, {bool auth = false}) =>
-      _send('DELETE', path, auth: auth);
+  Future<Map<String, dynamic>> patch(
+    String path, {
+    Map<String, dynamic>? body,
+  }) => _send('PATCH', path, body: body ?? const {});
+
+  Future<Map<String, dynamic>> delete(String path) => _send('DELETE', path);
+
+  /// POSTs a form (and optionally one file) to an /api route, signed in.
+  Future<Map<String, dynamic>> postForm(
+    String path, {
+    required Map<String, String> fields,
+    UploadFile? file,
+    String fileField = 'file',
+    void Function(double fraction)? onProgress,
+  }) async {
+    final headers = <String, String>{'x-fliq-client': 'mobile'};
+    final token = await _bearerToken();
+    if (token != null) headers['Authorization'] = 'Bearer $token';
+    final http.Response response;
+    try {
+      response = await _multipart(
+        Uri.parse('$baseUrl$path'),
+        headers: headers,
+        fields: fields,
+        file: file,
+        fileField: fileField,
+        onProgress: onProgress,
+      );
+    } catch (_) {
+      throw ApiException(0, "Can't reach FLIQ. Check your connection.");
+    }
+    return _decode(response, token);
+  }
+
+  /// Sends a file straight to an outside upload link (Cloudflare), without
+  /// the FLIQ token. Returns the HTTP status.
+  Future<int> uploadToUrl(
+    String url,
+    UploadFile file, {
+    String field = 'file',
+    void Function(double fraction)? onProgress,
+  }) async {
+    try {
+      final response = await _multipart(
+        Uri.parse(url),
+        headers: const {},
+        fields: const {},
+        file: file,
+        fileField: field,
+        onProgress: onProgress,
+      );
+      return response.statusCode;
+    } catch (_) {
+      throw ApiException(
+        0,
+        "The upload didn't go through. Check your connection.",
+      );
+    }
+  }
+
+  Future<http.Response> _multipart(
+    Uri uri, {
+    required Map<String, String> headers,
+    required Map<String, String> fields,
+    UploadFile? file,
+    required String fileField,
+    void Function(double fraction)? onProgress,
+  }) async {
+    final form = http.MultipartRequest('POST', uri)
+      ..headers.addAll(headers)
+      ..fields.addAll(fields);
+    if (file != null) {
+      form.files.add(
+        http.MultipartFile(
+          fileField,
+          file.open(),
+          file.length,
+          filename: file.name,
+          contentType: MediaType.parse(file.contentType),
+        ),
+      );
+    }
+    // Re-sends the finished form as a stream so upload progress can be counted.
+    final body = form.finalize();
+    final total = form.contentLength;
+    var sent = 0;
+    final request = http.StreamedRequest('POST', uri)
+      ..headers.addAll(form.headers)
+      ..contentLength = total;
+    body.listen(
+      (chunk) {
+        sent += chunk.length;
+        if (total > 0) onProgress?.call(sent / total);
+        request.sink.add(chunk);
+      },
+      onDone: request.sink.close,
+      onError: request.sink.addError,
+      cancelOnError: true,
+    );
+    return http.Response.fromStream(await _client.send(request));
+  }
 
   Future<Map<String, dynamic>> _send(
     String method,
     String path, {
     Map<String, dynamic>? body,
-    bool auth = false,
-    bool isRetryAfterRefresh = false,
+    Map<String, String>? query,
   }) async {
-    final uri = Uri.parse('$baseUrl$path');
-    final headers = <String, String>{'Content-Type': 'application/json'};
-    if (auth) {
-      final token = await tokenStorage.readAccessToken();
-      if (token != null) headers['Authorization'] = 'Bearer $token';
-    }
-    final encodedBody = body != null ? jsonEncode(body) : null;
-
-    final response = await switch (method) {
-      'GET' => _client.get(uri, headers: headers),
-      'POST' => _client.post(uri, headers: headers, body: encodedBody),
-      'PATCH' => _client.patch(uri, headers: headers, body: encodedBody),
-      'DELETE' => _client.delete(uri, headers: headers),
-      _ => throw UnsupportedError('Unsupported method: $method'),
+    var uri = Uri.parse('$baseUrl$path');
+    if (query != null && query.isNotEmpty)
+      uri = uri.replace(queryParameters: {...uri.queryParameters, ...query});
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      'x-fliq-client': 'mobile',
     };
+    final token = await _bearerToken();
+    if (token != null) headers['Authorization'] = 'Bearer $token';
+    final encoded = body != null ? jsonEncode(body) : null;
 
-    if (response.statusCode == 401 && auth && !isRetryAfterRefresh) {
-      final refreshed = await _tryRefresh();
-      if (refreshed) {
-        return _send(method, path, body: body, auth: auth, isRetryAfterRefresh: true);
-      }
+    final http.Response response;
+    try {
+      response = await switch (method) {
+        'GET' => _client.get(uri, headers: headers),
+        'POST' => _client.post(uri, headers: headers, body: encoded),
+        'PATCH' => _client.patch(uri, headers: headers, body: encoded),
+        'DELETE' => _client.delete(uri, headers: headers),
+        _ => throw UnsupportedError('Unsupported method: $method'),
+      };
+    } catch (_) {
+      throw ApiException(0, "Can't reach FLIQ. Check your connection.");
     }
 
-    final decoded = response.body.isEmpty ? <String, dynamic>{} : jsonDecode(response.body);
-    if (response.statusCode >= 400) {
-      throw ApiException(response.statusCode, _extractMessage(decoded));
-    }
-    return decoded as Map<String, dynamic>;
+    return _decode(response, token);
   }
 
-  Future<bool> _tryRefresh() async {
-    final refreshToken = await tokenStorage.readRefreshToken();
-    if (refreshToken == null) return false;
+  Map<String, dynamic> _decode(http.Response response, String? token) {
+    dynamic decoded;
+    try {
+      decoded = response.body.isEmpty
+          ? <String, dynamic>{}
+          : jsonDecode(response.body);
+    } catch (_) {
+      decoded = <String, dynamic>{};
+    }
+    if (response.statusCode >= 400) {
+      if (response.statusCode == 401 && token != null) onUnauthorized?.call();
+      throw ApiException(response.statusCode, _message(decoded));
+    }
+    return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+  }
 
+  /// The token to send: a fresh Supabase access token if there's a Supabase
+  /// session (renewed when it has under a minute left), else the FLIQ token.
+  Future<String?> _bearerToken() async {
+    final session = await tokenStorage.readSupabaseSession();
+    if (session != null) {
+      if (!session.expiresSoon(_clock())) return session.accessToken;
+      final fresh = await (_refreshing ??= _refresh(session)
+          .whenComplete(() => _refreshing = null));
+      if (fresh != null) return fresh.accessToken;
+    }
+    return tokenStorage.readToken();
+  }
+
+  Future<SupabaseSession?> _refresh(SupabaseSession session) async {
     try {
       final response = await _client.post(
         Uri.parse('$baseUrl/auth/refresh'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'refreshToken': refreshToken}),
+        headers: {
+          'Content-Type': 'application/json',
+          'x-fliq-client': 'mobile',
+        },
+        body: jsonEncode({'refreshToken': session.refreshToken}),
       );
-      if (response.statusCode != 200) {
-        await tokenStorage.clear();
-        return false;
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        final fresh = SupabaseSession.tryParse(
+          decoded is Map ? decoded['supabase'] : null,
+        );
+        if (fresh != null) {
+          await tokenStorage.saveSupabaseSession(fresh);
+          return fresh;
+        }
+      } else if (response.statusCode == 400 || response.statusCode == 401) {
+        // The refresh token is used up or revoked: carry on with the FLIQ token.
+        await tokenStorage.saveSupabaseSession(null);
       }
-      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-      await tokenStorage.saveTokens(
-        accessToken: decoded['accessToken'] as String,
-        refreshToken: decoded['refreshToken'] as String,
-      );
-      return true;
     } catch (_) {
-      return false;
+      // Offline or the server hiccuped: use the FLIQ token this time.
     }
+    return null;
   }
 
-  String _extractMessage(dynamic decoded) {
-    if (decoded is! Map<String, dynamic>) return 'Request failed';
-    final message = decoded['message'];
-    if (message is List) return message.join(', ');
-    return message?.toString() ?? 'Request failed';
+  String _message(dynamic decoded) {
+    if (decoded is Map<String, dynamic>) {
+      final m = decoded['error'] ?? decoded['message'];
+      if (m is List) return m.join(', ');
+      if (m != null) return m.toString();
+    }
+    return 'Something went wrong. Please try again.';
   }
+}
+
+/// A file to upload: opened lazily so large videos are streamed from disk.
+class UploadFile {
+  UploadFile({
+    required this.name,
+    required this.contentType,
+    required this.length,
+    required this.open,
+  });
+
+  final String name;
+  final String contentType;
+  final int length;
+  final Stream<List<int>> Function() open;
 }

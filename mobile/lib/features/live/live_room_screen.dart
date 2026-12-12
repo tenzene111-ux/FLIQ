@@ -1,0 +1,1687 @@
+import 'dart:async';
+
+import 'package:agora_rtc_engine/agora_rtc_engine.dart';
+import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/auth/auth_state.dart';
+import '../../core/auth/fliq_user.dart';
+import '../../core/data/fliq_api.dart';
+import '../../core/models/live.dart';
+import '../../core/networking/api_exception.dart';
+import '../feed/format.dart';
+
+/// One LIVE room. The host sends their camera (or only their voice in an
+/// audio room); guests the host lets on stage join them; everyone else
+/// watches and listens. Video and voice go through Agora using short-lived
+/// passes from the FLIQ server. Chat, gifts and who may be on stage go
+/// through the FLIQ server, which keeps every coin and diamond.
+class LiveRoomScreen extends StatefulWidget {
+  const LiveRoomScreen({super.key, required this.room, required this.isHost});
+
+  final LiveRoom room;
+  final bool isHost;
+
+  @override
+  State<LiveRoomScreen> createState() => _LiveRoomScreenState();
+}
+
+enum _VideoState { connecting, waitingForHost, playing, unavailable }
+
+const _brandGradient = LinearGradient(
+  colors: [Color(0xFFFE2C55), Color(0xFF7C3AED)],
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+);
+
+class _LiveRoomScreenState extends State<LiveRoomScreen> {
+  late final FliqApi _api = context.read<FliqApi>();
+  late final String? _myUsername = context.read<AuthState>().user?.username;
+  RtcEngine? _engine;
+  RoomPass? _pass;
+  _VideoState _video = _VideoState.connecting;
+  String? _videoError;
+  bool _ended = false;
+
+  /// People actually sending video or voice right now, by Agora id.
+  final Set<int> _online = {};
+
+  /// Who is talking (Agora id → loudness 0-255); 0 is me.
+  final Map<int, int> _volumes = {};
+
+  // Stage
+  StageState? _stage;
+  bool _publishing = false; // I'm sending camera/voice
+  bool _stageBusy = false;
+  bool _micOn = true;
+  bool _inviteShown = false;
+
+  // PK battle
+  String? _relayFor; // battle id my camera is being relayed for
+  String? _pkPrompted; // battle id I was already asked about
+  Timer? _tick; // redraws the countdown each second
+
+  // Chat
+  final List<LiveChatEvent> _chat = [];
+  String? _lastEventId;
+  Timer? _chatPoll;
+  Timer? _stagePoll;
+  final _message = TextEditingController();
+  final _chatScroll = ScrollController();
+
+  bool get _isAudio => widget.room.isAudio;
+
+  @override
+  void initState() {
+    super.initState();
+    _myUsername; // read now; dispose can't look it up
+    if (!widget.isHost) _api.joinLive(widget.room.id).ignore();
+    _fetchChat();
+    _chatPoll = Timer.periodic(const Duration(seconds: 2), (_) => _fetchChat());
+    _fetchStage();
+    _stagePoll = Timer.periodic(
+      const Duration(seconds: 3),
+      (_) => _fetchStage(),
+    );
+    if (widget.room.playsInApp) {
+      _startVideo();
+    } else {
+      _video = _VideoState.unavailable;
+      _videoError = 'This LIVE was started on the website. Watch it there; chat and gifts work here.';
+    }
+  }
+
+  @override
+  void dispose() {
+    _chatPoll?.cancel();
+    _stagePoll?.cancel();
+    _tick?.cancel();
+    _message.dispose();
+    _chatScroll.dispose();
+    final engine = _engine;
+    if (engine != null) {
+      engine.leaveChannel().then((_) => engine.release()).ignore();
+    }
+    if (!widget.isHost && !_ended) {
+      if (_stage?.myStatus == 'accepted') {
+        _leaveStageOnServer().ignore();
+      }
+      _api.leaveLive(widget.room.id).ignore();
+    }
+    super.dispose();
+  }
+
+  // ---- Video and voice (Agora) ----
+
+  Future<bool> _askPermissions() async {
+    final wanted = [Permission.microphone, if (!_isAudio) Permission.camera];
+    final granted = await wanted.request();
+    return granted.values.every((s) => s.isGranted);
+  }
+
+  ChannelMediaOptions _options(bool publish) => ChannelMediaOptions(
+    clientRoleType: publish
+        ? ClientRoleType.clientRoleBroadcaster
+        : ClientRoleType.clientRoleAudience,
+    channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
+    publishCameraTrack: publish && !_isAudio,
+    publishMicrophoneTrack: publish,
+    // Low-latency viewing (about a second) instead of ultra-low; it's cheaper per minute.
+    audienceLatencyLevel:
+        AudienceLatencyLevelType.audienceLatencyLevelLowLatency,
+  );
+
+  Future<void> _startVideo() async {
+    try {
+      if (widget.isHost && !await _askPermissions()) {
+        throw _VideoProblem(
+          _isAudio
+              ? 'FLIQ needs your microphone to start an audio room.'
+              : 'FLIQ needs your camera and microphone to go LIVE.',
+        );
+      }
+      final pass = await _api.roomPass(widget.room.id);
+      final engine = createAgoraRtcEngine();
+      await engine.initialize(
+        RtcEngineContext(
+          appId: pass.appId,
+          channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
+        ),
+      );
+      engine.registerEventHandler(
+        RtcEngineEventHandler(
+          onJoinChannelSuccess: (_, _) {
+            if (mounted && widget.isHost) {
+              setState(() => _video = _VideoState.playing);
+            }
+          },
+          onUserJoined: (_, uid, _) {
+            if (!mounted) return;
+            setState(() {
+              _online.add(uid);
+              if (uid == pass.hostUid) _video = _VideoState.playing;
+            });
+          },
+          onUserOffline: (_, uid, _) {
+            if (!mounted) return;
+            setState(() {
+              _online.remove(uid);
+              if (uid == pass.hostUid) _video = _VideoState.waitingForHost;
+            });
+          },
+          onAudioVolumeIndication: (_, speakers, _, _) {
+            if (!mounted) return;
+            setState(() {
+              for (final s in speakers) {
+                _volumes[s.uid ?? 0] = s.volume ?? 0;
+              }
+            });
+          },
+          onTokenPrivilegeWillExpire: (_, _) async {
+            try {
+              final fresh = await _api.roomPass(widget.room.id);
+              await engine.renewToken(fresh.token);
+            } catch (_) {}
+          },
+          onError: (err, msg) => debugPrint('Agora error $err $msg'),
+        ),
+      );
+      if (_isAudio) {
+        await engine.disableVideo();
+      } else {
+        await engine.enableVideo();
+      }
+      await engine.enableAudioVolumeIndication(
+        interval: 400,
+        smooth: 3,
+        reportVad: true,
+      );
+      final publish = pass.canSendVideo;
+      await engine.setClientRole(
+        role: publish
+            ? ClientRoleType.clientRoleBroadcaster
+            : ClientRoleType.clientRoleAudience,
+      );
+      if (publish && !_isAudio) await engine.startPreview();
+      await engine.joinChannel(
+        token: pass.token,
+        channelId: pass.channel,
+        uid: pass.uid,
+        options: _options(publish),
+      );
+      if (!mounted) {
+        await engine.leaveChannel();
+        await engine.release();
+        return;
+      }
+      setState(() {
+        _engine = engine;
+        _pass = pass;
+        _publishing = publish;
+        if (!widget.isHost && _video == _VideoState.connecting) {
+          _video = _VideoState.waitingForHost;
+        }
+      });
+    } on _VideoProblem catch (e) {
+      _showVideoError(e.message);
+    } on ApiException catch (e) {
+      _showVideoError(e.message);
+    } catch (_) {
+      _showVideoError("Couldn't connect to the LIVE.");
+    }
+  }
+
+  void _showVideoError(String message) {
+    if (!mounted) return;
+    setState(() {
+      _video = _VideoState.unavailable;
+      _videoError = message;
+    });
+  }
+
+  /// Switches between sending (on stage) and only receiving, with a new pass
+  /// that allows it.
+  Future<void> _setPublishing(bool publish) async {
+    final engine = _engine;
+    if (engine == null || publish == _publishing) return;
+    if (publish && !await _askPermissions()) {
+      _toast(
+        'Allow the microphone${_isAudio ? '' : ' and camera'} to join the stage.',
+      );
+      await _leaveStageOnServer();
+      return;
+    }
+    try {
+      final pass = await _api.roomPass(widget.room.id);
+      await engine.renewToken(pass.token);
+      await engine.setClientRole(
+        role: publish
+            ? ClientRoleType.clientRoleBroadcaster
+            : ClientRoleType.clientRoleAudience,
+      );
+      if (!_isAudio) {
+        if (publish) {
+          await engine.startPreview();
+        } else {
+          await engine.stopPreview();
+        }
+      }
+      await engine.updateChannelMediaOptions(_options(publish));
+      if (publish) await engine.muteLocalAudioStream(false);
+      if (mounted) {
+        setState(() {
+          _pass = pass;
+          _publishing = publish;
+          _micOn = true;
+        });
+      }
+    } catch (_) {
+      _toast("Couldn't switch your camera or microphone. Try again.");
+    }
+  }
+
+  Future<void> _toggleMic() async {
+    final engine = _engine;
+    if (engine == null) return;
+    if (!_micOn && (_stage?.myMutedByHost ?? false)) {
+      _toast('The host muted you.');
+      return;
+    }
+    await engine.muteLocalAudioStream(_micOn);
+    setState(() => _micOn = !_micOn);
+  }
+
+  // ---- Stage (FLIQ server) ----
+
+  Future<void> _fetchStage() async {
+    try {
+      final stage = await _api.stage(widget.room.id);
+      if (!mounted) return;
+      final before = _stage;
+      setState(() => _stage = stage);
+      _syncPk(stage.pk);
+
+      if (stage.status != 'live' && !widget.isHost) {
+        _ended = true;
+        _toast('This LIVE has ended.');
+        Navigator.of(context).maybePop();
+        return;
+      }
+      if (widget.isHost) return;
+
+      final onStage = stage.myStatus == 'accepted';
+      if (onStage != _publishing && !_stageBusy) {
+        _stageBusy = true;
+        await _setPublishing(onStage);
+        _stageBusy = false;
+        if (onStage && before?.myStatus != 'accepted') {
+          _toast("You're on stage.");
+        }
+      }
+      // The host muted me: turn my microphone off.
+      if (onStage && stage.myMutedByHost && _micOn && _engine != null) {
+        await _engine!.muteLocalAudioStream(true);
+        if (mounted) setState(() => _micOn = false);
+      }
+      if (stage.myStatus == 'invited' && !_inviteShown) {
+        _inviteShown = true;
+        _answerInvite();
+      }
+    } catch (_) {
+      // A missed poll is fine; the next one catches up.
+    }
+  }
+
+  Future<void> _answerInvite() async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Join the stage?'),
+        content: Text('@${widget.room.host.username} invited you to join.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Join'),
+          ),
+        ],
+      ),
+    );
+    try {
+      await _api.respondToInvite(widget.room.id, yes == true);
+      _fetchStage();
+    } on ApiException catch (e) {
+      _toast(e.message);
+    }
+  }
+
+  Future<void> _leaveStageOnServer() async {
+    final me = _myUsername;
+    if (me != null) await _api.removeGuest(widget.room.id, me);
+  }
+
+  /// Viewer's stage button: ask, take back the request, or leave the stage.
+  Future<void> _stageButton() async {
+    final status = _stage?.myStatus ?? 'none';
+    try {
+      if (status == 'accepted') {
+        await _leaveStageOnServer();
+      } else if (status == 'requested') {
+        await _api.cancelStageRequest(widget.room.id);
+      } else if (status == 'invited') {
+        await _api.respondToInvite(widget.room.id, true);
+      } else {
+        await _api.requestStage(widget.room.id);
+        _toast('Asked the host to let you on stage.');
+      }
+      await _fetchStage();
+    } on ApiException catch (e) {
+      _toast(e.message);
+    }
+  }
+
+  Future<void> _openRequests() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF161616),
+      builder: (_) => _RequestsSheet(
+        api: _api,
+        liveId: widget.room.id,
+        load: () async => (await _api.stage(widget.room.id)).requests,
+        onChanged: _fetchStage,
+      ),
+    );
+  }
+
+  /// Host: what to do with someone on stage.
+  Future<void> _seatMenu(StageSeat seat) async {
+    if (!widget.isHost) return;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF161616),
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text('@${seat.user.username}'),
+              subtitle: const Text('On stage'),
+            ),
+            ListTile(
+              leading: Icon(seat.mutedByHost ? Icons.mic : Icons.mic_off),
+              title: Text(seat.mutedByHost ? 'Unmute' : 'Mute'),
+              onTap: () => Navigator.pop(c, 'mute'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.person_remove),
+              title: const Text('Remove from stage'),
+              onTap: () => Navigator.pop(c, 'remove'),
+            ),
+          ],
+        ),
+      ),
+    );
+    try {
+      if (action == 'mute') {
+        await _api.setGuestMuted(
+          widget.room.id,
+          seat.user.username,
+          !seat.mutedByHost,
+        );
+      } else if (action == 'remove') {
+        await _api.removeGuest(widget.room.id, seat.user.username);
+      }
+      await _fetchStage();
+    } on ApiException catch (e) {
+      _toast(e.message);
+    }
+  }
+
+  // ---- PK battles ----
+
+  void _syncPk(PkBattle? pk) {
+    final active = pk?.isActive ?? false;
+    if (active && _tick == null) {
+      _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() {});
+      });
+    } else if (!active && _tick != null) {
+      _tick?.cancel();
+      _tick = null;
+    }
+
+    if (widget.isHost) {
+      if (active && _relayFor != pk!.id) _startRelay(pk.id);
+      if (!active && _relayFor != null) _stopRelay();
+    }
+    if (pk != null && pk.canRespond && _pkPrompted != pk.id) {
+      _pkPrompted = pk.id;
+      _answerPk(pk);
+    }
+  }
+
+  /// Sends my camera into the other room so its viewers see me too.
+  Future<void> _startRelay(String pkId) async {
+    final engine = _engine;
+    if (engine == null) return;
+    _relayFor = pkId;
+    try {
+      final r = await _api.pkRelay(pkId);
+      final src = (r['source'] as Map).cast<String, dynamic>();
+      final dest = (r['destination'] as Map).cast<String, dynamic>();
+      await engine.startOrUpdateChannelMediaRelay(
+        ChannelMediaRelayConfiguration(
+          srcInfo: ChannelMediaInfo(
+            channelName: src['channel'] as String,
+            uid: 0,
+            token: src['token'] as String,
+          ),
+          destInfos: [
+            ChannelMediaInfo(
+              channelName: dest['channel'] as String,
+              uid: (dest['uid'] as num).toInt(),
+              token: dest['token'] as String,
+            ),
+          ],
+          destCount: 1,
+        ),
+      );
+    } catch (_) {
+      _relayFor = null; // try again on the next poll
+    }
+  }
+
+  Future<void> _stopRelay() async {
+    _relayFor = null;
+    try {
+      await _engine?.stopChannelMediaRelay();
+    } catch (_) {}
+  }
+
+  Future<void> _answerPk(PkBattle pk) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('PK challenge!'),
+        content: Text(
+          '@${pk.them.host.username} wants to battle. Gifts in each room count as points.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(c, false),
+            child: const Text('Decline'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('Accept'),
+          ),
+        ],
+      ),
+    );
+    try {
+      await _api.respondToPk(pk.id, yes == true);
+      _fetchStage();
+    } on ApiException catch (e) {
+      _toast(e.message);
+    }
+  }
+
+  Future<void> _openChallenge() async {
+    final picked = await showModalBottomSheet<({String roomId, int seconds})>(
+      context: context,
+      backgroundColor: const Color(0xFF161616),
+      builder: (_) => _ChallengeSheet(api: _api),
+    );
+    if (picked == null) return;
+    try {
+      await _api.challenge(picked.roomId, durationSec: picked.seconds);
+      _toast('Challenge sent. They have 30 seconds to accept.');
+      _fetchStage();
+    } on ApiException catch (e) {
+      _toast(e.message);
+    }
+  }
+
+  Future<void> _endPk(PkBattle pk) async {
+    try {
+      await _api.endPk(pk.id);
+      _fetchStage();
+    } on ApiException catch (e) {
+      _toast(e.message);
+    }
+  }
+
+  /// Both hosts side by side while a battle runs (and while its result shows).
+  Widget _pkStage(PkBattle pk) {
+    final pass = _pass;
+    final ours = _camera(
+      uid: pass?.hostUid ?? 0,
+      user: widget.room.host,
+      isMe: widget.isHost,
+    );
+    final theirs = _camera(uid: pk.them.uid ?? -1, user: pk.them.host);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 112),
+        child: AspectRatio(
+          aspectRatio: 3 / 2,
+          child: Row(
+            children: [
+              Expanded(child: ClipRect(child: ours)),
+              const SizedBox(width: 2),
+              Expanded(child: ClipRect(child: theirs)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pkBar(PkBattle pk) {
+    final total = pk.us.score + pk.them.score;
+    final share = total == 0 ? 0.5 : pk.us.score / total;
+    final left = pk.secondsLeft;
+    final String label = switch (pk.status) {
+      'invited' =>
+        pk.waitingForAnswer
+            ? 'Waiting for @${pk.them.host.username}...'
+            : 'PK invite from @${pk.them.host.username}',
+      'active' => 'PK ${left ~/ 60}:${(left % 60).toString().padLeft(2, '0')}',
+      _ => switch (pk.result) {
+        'us' => '@${pk.us.host.username} wins!',
+        'them' => '@${pk.them.host.username} wins!',
+        _ => "It's a draw",
+      },
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.sports_mma, size: 16, color: Color(0xFFFFD54F)),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  label,
+                  key: const Key('pk_label'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (pk.canEnd || pk.waitingForAnswer)
+                TextButton(
+                  onPressed: () => _endPk(pk),
+                  child: Text(pk.waitingForAnswer ? 'Cancel' : 'End PK'),
+                ),
+            ],
+          ),
+          if (pk.status != 'invited')
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: SizedBox(
+                height: 20,
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: (share * 1000).round().clamp(1, 999),
+                      child: Container(
+                        color: const Color(0xFFFE2C55),
+                        alignment: Alignment.centerLeft,
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Text(
+                          formatCount(pk.us.score),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      flex: ((1 - share) * 1000).round().clamp(1, 999),
+                      child: Container(
+                        color: const Color(0xFF3B82F6),
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 6),
+                        child: Text(
+                          formatCount(pk.them.score),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          if (pk.us.topGifters.isNotEmpty || pk.them.topGifters.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                children: [
+                  for (final g in pk.us.topGifters)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Avatar(
+                        url: g.user.avatarUrl,
+                        name: g.user.displayName,
+                        size: 22,
+                      ),
+                    ),
+                  const Spacer(),
+                  for (final g in pk.them.topGifters)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Avatar(
+                        url: g.user.avatarUrl,
+                        name: g.user.displayName,
+                        size: 22,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ---- Chat (FLIQ server) ----
+
+  Future<void> _fetchChat() async {
+    try {
+      final events = await _api.liveChat(widget.room.id, since: _lastEventId);
+      if (!mounted || events.isEmpty) return;
+      setState(() {
+        final seen = _chat.map((e) => e.id).toSet();
+        _chat.addAll(
+          events.where((e) => !seen.contains(e.id) && e.type != 'reaction'),
+        );
+        if (_chat.length > 200) _chat.removeRange(0, _chat.length - 200);
+        _lastEventId = events.last.id;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_chatScroll.hasClients) {
+          _chatScroll.jumpTo(_chatScroll.position.maxScrollExtent);
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _sendMessage() async {
+    final text = _message.text.trim();
+    if (text.isEmpty) return;
+    _message.clear();
+    try {
+      await _api.sendLiveChat(widget.room.id, text);
+      _fetchChat();
+    } on ApiException catch (e) {
+      _toast(e.message);
+    }
+  }
+
+  Future<void> _openGifts() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF161616),
+      builder: (_) =>
+          _GiftSheet(api: _api, liveId: widget.room.id, onSent: _fetchChat),
+    );
+  }
+
+  Future<void> _leave() async {
+    if (widget.isHost) {
+      final end = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: const Text('End your LIVE?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Keep going'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('End LIVE'),
+            ),
+          ],
+        ),
+      );
+      if (end != true) return;
+      try {
+        await _api.endLive(widget.room.id);
+      } catch (_) {}
+      _ended = true;
+    }
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  // ---- Layout ----
+
+  /// One person's camera, or their picture while it isn't showing.
+  Widget _camera({
+    required int uid,
+    required FliqUser user,
+    bool isMe = false,
+  }) {
+    final engine = _engine;
+    final pass = _pass;
+    if (engine != null && pass != null) {
+      if (isMe && _publishing) {
+        return AgoraVideoView(
+          controller: VideoViewController(
+            rtcEngine: engine,
+            canvas: const VideoCanvas(uid: 0),
+          ),
+        );
+      }
+      if (!isMe && _online.contains(uid)) {
+        return AgoraVideoView(
+          controller: VideoViewController.remote(
+            rtcEngine: engine,
+            canvas: VideoCanvas(uid: uid),
+            connection: RtcConnection(channelId: pass.channel),
+          ),
+        );
+      }
+    }
+    return DecoratedBox(
+      decoration: const BoxDecoration(gradient: _brandGradient),
+      child: Center(
+        child: Avatar(url: user.avatarUrl, name: user.displayName, size: 64),
+      ),
+    );
+  }
+
+  Widget _statusCover() {
+    final label = switch (_video) {
+      _VideoState.connecting => 'Connecting to the LIVE...',
+      _VideoState.waitingForHost =>
+        _isAudio
+            ? 'Waiting for the host...'
+            : "Waiting for the host's video...",
+      _VideoState.unavailable => _videoError ?? 'Video unavailable',
+      _VideoState.playing => '',
+    };
+    return DecoratedBox(
+      decoration: const BoxDecoration(gradient: _brandGradient),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Avatar(
+                url: widget.room.host.avatarUrl,
+                name: widget.room.host.displayName,
+                size: 96,
+              ),
+              const SizedBox(height: 16),
+              Text(label, textAlign: TextAlign.center),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Video rooms: the host alone fills the screen; with guests, everyone on
+  /// stage shares a grid.
+  Widget _videoStage() {
+    final pass = _pass;
+    if (pass == null || (_video != _VideoState.playing && !_publishing)) {
+      return _statusCover();
+    }
+    final pk = _stage?.pk;
+    if (pk != null && pk.status != 'invited') return _pkStage(pk);
+    final seats = _stage?.seats ?? const <StageSeat>[];
+    final myUid = pass.uid;
+    final host = _camera(
+      uid: pass.hostUid,
+      user: widget.room.host,
+      isMe: widget.isHost,
+    );
+    if (seats.isEmpty) return host;
+    final tiles = <Widget>[
+      _tile(child: host, user: widget.room.host, label: 'Host'),
+      for (final s in seats)
+        GestureDetector(
+          onTap: () => _seatMenu(s),
+          child: _tile(
+            child: _camera(uid: s.uid, user: s.user, isMe: s.uid == myUid),
+            user: s.user,
+            muted: s.mutedByHost,
+          ),
+        ),
+    ];
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.only(top: 56),
+        child: GridView.count(
+          crossAxisCount: 2,
+          childAspectRatio: 3 / 4,
+          mainAxisSpacing: 2,
+          crossAxisSpacing: 2,
+          physics: const NeverScrollableScrollPhysics(),
+          children: tiles,
+        ),
+      ),
+    );
+  }
+
+  Widget _tile({
+    required Widget child,
+    required FliqUser user,
+    String? label,
+    bool muted = false,
+  }) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        child,
+        Positioned(
+          left: 6,
+          bottom: 6,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.black54,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (muted) const Icon(Icons.mic_off, size: 12),
+                Text(
+                  label ?? '@${user.username}',
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Audio rooms: the host at the top and a row of seats, with a glowing
+  /// ring around whoever is talking.
+  Widget _audioStage() {
+    final pass = _pass;
+    final stage = _stage;
+    final seats = stage?.seats ?? const <StageSeat>[];
+    final maxSeats = stage?.maxGuests ?? 8;
+    bool talking(int uid) =>
+        (_volumes[pass != null && uid == pass.uid ? 0 : uid] ?? 0) > 20;
+    return DecoratedBox(
+      decoration: const BoxDecoration(gradient: _brandGradient),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(top: 72),
+          child: Column(
+            children: [
+              _Seat(
+                user: widget.room.host,
+                label: 'Host',
+                talking: pass != null && talking(pass.hostUid),
+                size: 88,
+              ),
+              const SizedBox(height: 20),
+              Wrap(
+                spacing: 16,
+                runSpacing: 16,
+                alignment: WrapAlignment.center,
+                children: [
+                  for (var i = 0; i < maxSeats; i++)
+                    if (i < seats.length)
+                      GestureDetector(
+                        onTap: () => _seatMenu(seats[i]),
+                        child: _Seat(
+                          user: seats[i].user,
+                          talking: talking(seats[i].uid),
+                          muted: seats[i].mutedByHost,
+                        ),
+                      )
+                    else
+                      _EmptySeat(
+                        onTap: widget.isHost || !widget.room.guestsEnabled
+                            ? null
+                            : (_stage?.myStatus == 'none'
+                                  ? _stageButton
+                                  : null),
+                      ),
+                ],
+              ),
+              if (_video == _VideoState.unavailable || pass == null) ...[
+                const SizedBox(height: 24),
+                Text(
+                  _videoError ??
+                      (_video == _VideoState.connecting ? 'Connecting...' : ''),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget? _stageAction() {
+    if (widget.isHost) {
+      if (!widget.room.guestsEnabled) return null;
+      final count = _stage?.requests.length ?? 0;
+      return IconButton(
+        key: const Key('stage_requests_button'),
+        tooltip: 'Requests to join',
+        onPressed: _openRequests,
+        icon: Badge(
+          isLabelVisible: count > 0,
+          label: Text('$count'),
+          child: const Icon(Icons.group_add),
+        ),
+      );
+    }
+    if (!widget.room.guestsEnabled || !widget.room.playsInApp) return null;
+    final status = _stage?.myStatus ?? 'none';
+    final (IconData icon, String tip) = switch (status) {
+      'accepted' => (Icons.logout, 'Leave the stage'),
+      'requested' => (
+        Icons.hourglass_top,
+        'Waiting for the host. Tap to cancel',
+      ),
+      'invited' => (Icons.how_to_reg, 'Accept the invite'),
+      _ => (Icons.front_hand, 'Ask to join the stage'),
+    };
+    return IconButton(
+      key: const Key('stage_button'),
+      tooltip: tip,
+      onPressed: _stageButton,
+      icon: Icon(icon),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final room = widget.room;
+    final stageAction = _stageAction();
+    return PopScope(
+      canPop: !widget.isHost,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _leave();
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        resizeToAvoidBottomInset: true,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            _isAudio ? _audioStage() : _videoStage(),
+            SafeArea(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Row(
+                      children: [
+                        Avatar(
+                          url: room.host.avatarUrl,
+                          name: room.host.displayName,
+                          size: 36,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                room.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                '@${room.host.username} · ${formatCount(_stage?.viewerCount ?? room.viewerCount)} watching',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.white70,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (widget.isHost &&
+                            !_isAudio &&
+                            _engine != null &&
+                            _stage != null &&
+                            _stage!.pk == null)
+                          IconButton(
+                            key: const Key('pk_button'),
+                            tooltip: 'Start a PK battle',
+                            onPressed: _openChallenge,
+                            icon: const Icon(Icons.sports_mma),
+                          ),
+                        if (_publishing && !_isAudio)
+                          IconButton(
+                            tooltip: 'Flip camera',
+                            onPressed: () => _engine?.switchCamera(),
+                            icon: const Icon(Icons.cameraswitch),
+                          ),
+                        if (_publishing)
+                          IconButton(
+                            tooltip: _micOn
+                                ? 'Mute microphone'
+                                : 'Unmute microphone',
+                            onPressed: _toggleMic,
+                            icon: Icon(_micOn ? Icons.mic : Icons.mic_off),
+                          ),
+                        IconButton(
+                          key: const Key('leave_live_button'),
+                          tooltip: widget.isHost ? 'End LIVE' : 'Leave',
+                          onPressed: _leave,
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_stage?.pk != null) _pkBar(_stage!.pk!),
+                  const Spacer(),
+                  SizedBox(
+                    height: 200,
+                    child: ShaderMask(
+                      shaderCallback: (r) => const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.transparent, Colors.white],
+                        stops: [0, 0.2],
+                      ).createShader(r),
+                      blendMode: BlendMode.dstIn,
+                      child: ListView.builder(
+                        controller: _chatScroll,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        itemCount: _chat.length,
+                        itemBuilder: (_, i) => _ChatLine(event: _chat[i]),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _message,
+                            maxLength: 300,
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => _sendMessage(),
+                            decoration: InputDecoration(
+                              counterText: '',
+                              hintText: room.commentsOn
+                                  ? 'Say something...'
+                                  : 'Comments are off',
+                              enabled: room.commentsOn || widget.isHost,
+                              filled: true,
+                              fillColor: Colors.black45,
+                              isDense: true,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
+                        ),
+                        ?stageAction,
+                        if (!widget.isHost && room.giftsEnabled) ...[
+                          const SizedBox(width: 4),
+                          IconButton.filled(
+                            key: const Key('open_gifts_button'),
+                            tooltip: 'Send a gift',
+                            onPressed: _openGifts,
+                            icon: const Icon(Icons.card_giftcard),
+                          ),
+                        ],
+                        if (!widget.isHost)
+                          IconButton(
+                            tooltip: 'Send a heart',
+                            onPressed: () =>
+                                _api.sendLiveReaction(room.id, '❤️').ignore(),
+                            icon: const Icon(
+                              Icons.favorite,
+                              color: Color(0xFFFE2C55),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Seat extends StatelessWidget {
+  const _Seat({
+    required this.user,
+    this.label,
+    this.talking = false,
+    this.muted = false,
+    this.size = 64,
+  });
+  final FliqUser user;
+  final String? label;
+  final bool talking;
+  final bool muted;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size + 16,
+      child: Column(
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: talking ? const Color(0xFF4ADE80) : Colors.transparent,
+                width: 3,
+              ),
+            ),
+            child: Stack(
+              children: [
+                Avatar(url: user.avatarUrl, name: user.displayName, size: size),
+                if (muted)
+                  const Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: CircleAvatar(
+                      radius: 10,
+                      backgroundColor: Colors.black87,
+                      child: Icon(Icons.mic_off, size: 12),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label ?? user.displayName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptySeat extends StatelessWidget {
+  const _EmptySeat({this.onTap});
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 80,
+      child: Column(
+        children: [
+          InkWell(
+            onTap: onTap,
+            customBorder: const CircleBorder(),
+            child: Container(
+              width: 70,
+              height: 70,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white12,
+              ),
+              child: Icon(
+                onTap == null ? Icons.event_seat : Icons.add,
+                color: Colors.white54,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            onTap == null ? 'Empty' : 'Ask to join',
+            style: const TextStyle(fontSize: 12, color: Colors.white54),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Host: people asking to join the stage.
+class _RequestsSheet extends StatefulWidget {
+  const _RequestsSheet({
+    required this.api,
+    required this.liveId,
+    required this.load,
+    required this.onChanged,
+  });
+  final FliqApi api;
+  final String liveId;
+  final Future<List<FliqUser>> Function() load;
+  final VoidCallback onChanged;
+
+  @override
+  State<_RequestsSheet> createState() => _RequestsSheetState();
+}
+
+class _RequestsSheetState extends State<_RequestsSheet> {
+  List<FliqUser>? _requests;
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  Future<void> _reload() async {
+    try {
+      final r = await widget.load();
+      if (mounted) setState(() => _requests = r);
+    } catch (_) {
+      if (mounted) setState(() => _requests = const []);
+    }
+  }
+
+  Future<void> _answer(FliqUser u, bool accept) async {
+    try {
+      if (accept) {
+        await widget.api.acceptGuest(widget.liveId, u.username);
+      } else {
+        await widget.api.removeGuest(widget.liveId, u.username);
+      }
+      widget.onChanged();
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+    _reload();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final requests = _requests;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text(
+                'Asking to join the stage',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            if (requests == null)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: CircularProgressIndicator(),
+              )
+            else if (requests.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Text('No requests right now.'),
+              )
+            else
+              for (final u in requests)
+                ListTile(
+                  leading: Avatar(url: u.avatarUrl, name: u.displayName),
+                  title: Text(u.displayName),
+                  subtitle: Text('@${u.username}'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Decline',
+                        onPressed: () => _answer(u, false),
+                        icon: const Icon(Icons.close),
+                      ),
+                      IconButton.filled(
+                        tooltip: 'Let them on stage',
+                        onPressed: () => _answer(u, true),
+                        icon: const Icon(Icons.check),
+                      ),
+                    ],
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _VideoProblem implements Exception {
+  const _VideoProblem(this.message);
+  final String message;
+}
+
+class _ChatLine extends StatelessWidget {
+  const _ChatLine({required this.event});
+  final LiveChatEvent event;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = event;
+    final (String body, Color color) = switch (e.type) {
+      'join' => ('joined', Colors.white60),
+      'gift' => (
+        'sent ${e.giftEmoji ?? ''} ${e.giftName ?? 'a gift'}${e.quantity > 1 ? ' x${e.quantity}' : ''}',
+        const Color(0xFFFFD54F),
+      ),
+      _ => (e.text ?? '', Colors.white),
+    };
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: '${e.username}  ',
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: Colors.white70,
+              ),
+            ),
+            TextSpan(
+              text: body,
+              style: TextStyle(color: color),
+            ),
+          ],
+        ),
+        style: const TextStyle(shadows: [Shadow(blurRadius: 4)]),
+      ),
+    );
+  }
+}
+
+/// Pick a gift and send it. Coins are taken by the server, never here.
+class _GiftSheet extends StatefulWidget {
+  const _GiftSheet({
+    required this.api,
+    required this.liveId,
+    required this.onSent,
+  });
+  final FliqApi api;
+  final String liveId;
+  final VoidCallback onSent;
+
+  @override
+  State<_GiftSheet> createState() => _GiftSheetState();
+}
+
+class _GiftSheetState extends State<_GiftSheet> {
+  List<GiftItem>? _gifts;
+  int? _coins;
+  String? _sending;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final results = await Future.wait([
+        widget.api.gifts(),
+        widget.api.wallet(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _gifts = results[0] as List<GiftItem>;
+        _coins = (results[1] as WalletBalance).coins;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _gifts = const []);
+    }
+  }
+
+  Future<void> _send(GiftItem gift) async {
+    if (_sending != null) return;
+    setState(() => _sending = gift.id);
+    final requestId = FliqApi.newRequestId();
+    try {
+      try {
+        await widget.api.sendGift(widget.liveId, gift.id, requestId);
+      } on ApiException catch (e) {
+        // Lost connection: try once more with the same id, so it's never charged twice.
+        if (e.statusCode != 0) rethrow;
+        await widget.api.sendGift(widget.liveId, gift.id, requestId);
+      }
+      widget.onSent();
+      if (mounted) setState(() => _coins = (_coins ?? 0) - gift.coinCost);
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _sending = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gifts = _gifts;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Text(
+                  'Send a gift',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                const Spacer(),
+                const Icon(
+                  Icons.monetization_on,
+                  size: 16,
+                  color: Color(0xFFFFD54F),
+                ),
+                const SizedBox(width: 4),
+                Text(_coins == null ? '...' : formatCount(_coins!)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (gifts == null)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else
+              GridView.count(
+                crossAxisCount: 4,
+                shrinkWrap: true,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                children: [
+                  for (final g in gifts)
+                    InkWell(
+                      onTap: () => _send(g),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Ink(
+                        decoration: BoxDecoration(
+                          color: Colors.white10,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            _sending == g.id
+                                ? const SizedBox(
+                                    width: 24,
+                                    height: 24,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : Text(
+                                    g.emoji,
+                                    style: const TextStyle(fontSize: 26),
+                                  ),
+                            const SizedBox(height: 4),
+                            Text(g.name, style: const TextStyle(fontSize: 11)),
+                            Text(
+                              '${g.coinCost}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: Color(0xFFFFD54F),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 8),
+            const Text(
+              'Buying coins in the app is coming soon.',
+              style: TextStyle(fontSize: 12, color: Colors.white60),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Host: pick someone to battle and how long.
+class _ChallengeSheet extends StatefulWidget {
+  const _ChallengeSheet({required this.api});
+  final FliqApi api;
+
+  @override
+  State<_ChallengeSheet> createState() => _ChallengeSheetState();
+}
+
+class _ChallengeSheetState extends State<_ChallengeSheet> {
+  List<PkCandidate>? _rooms;
+  String? _error;
+  int _seconds = 300;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api
+        .pkCandidates()
+        .then((r) {
+          if (mounted) setState(() => _rooms = r);
+        })
+        .catchError((Object e) {
+          if (mounted) {
+            setState(() {
+              _rooms = const [];
+              _error = e is ApiException ? e.message : null;
+            });
+          }
+        });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rooms = _rooms;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text(
+                'Start a PK battle',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                'Gifts in each room count as points. Most points wins.',
+              ),
+            ),
+            SegmentedButton<int>(
+              segments: const [
+                ButtonSegment(value: 180, label: Text('3 min')),
+                ButtonSegment(value: 300, label: Text('5 min')),
+                ButtonSegment(value: 600, label: Text('10 min')),
+              ],
+              selected: {_seconds},
+              onSelectionChanged: (v) => setState(() => _seconds = v.first),
+            ),
+            const SizedBox(height: 8),
+            if (rooms == null)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: CircularProgressIndicator(),
+              )
+            else if (rooms.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  _error ?? 'No other hosts are free for a PK right now.',
+                ),
+              )
+            else
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final r in rooms)
+                      ListTile(
+                        leading: Avatar(
+                          url: r.host.avatarUrl,
+                          name: r.host.displayName,
+                        ),
+                        title: Text('@${r.host.username}'),
+                        subtitle: Text(
+                          '${r.title} · ${formatCount(r.viewerCount)} watching',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: FilledButton(
+                          onPressed: () => Navigator.pop(context, (
+                            roomId: r.roomId,
+                            seconds: _seconds,
+                          )),
+                          child: const Text('Challenge'),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

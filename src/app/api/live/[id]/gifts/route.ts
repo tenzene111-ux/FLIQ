@@ -1,14 +1,25 @@
 import { z } from "zod";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk, checkRateLimit } from "@/lib/api";
 import { getOrCreateWallet } from "@/lib/wallet";
 import { pushLiveEvent } from "@/lib/live-chat";
 import { logLiveEvent } from "@/lib/live-events";
+import { moveAll, InsufficientFundsError } from "@/lib/ledger";
+import { coinsToDiamonds } from "@/lib/creator-money";
+import { addGiftToBattle } from "@/lib/pk";
 
-const schema = z.object({ giftId: z.string().min(1), quantity: z.number().int().min(1).max(99).default(1) });
+// requestId: a random id the app makes once per tap. If the same request
+// arrives twice (a retry after a dropped connection, a double tap), the
+// second one returns the first gift instead of charging again.
+const schema = z.object({
+  giftId: z.string().min(1),
+  quantity: z.number().int().min(1).max(99).default(1),
+  requestId: z.string().min(8).max(64).optional(),
+});
 
 export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
-  if (!checkRateLimit(req, "live-gift", 30, 60_000)) return jsonError("Too many gifts sent — slow down a moment", 429);
+  if (!(await checkRateLimit(req, "live-gift", 30, 60_000))) return jsonError("Too many gifts sent — slow down a moment", 429);
 
   const stream = await prisma.liveStream.findUnique({ where: { id: params.id } });
   if (!stream) return jsonError("Live stream not found", 404);
@@ -20,27 +31,23 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   const parsed = schema.safeParse(body);
   if (!parsed.success) return jsonError("Invalid gift", 422);
 
+  const requestId = parsed.data.requestId ? `${user.id}:${parsed.data.requestId}` : undefined;
+  if (requestId) {
+    const already = await prisma.giftTransaction.findUnique({ where: { requestId } });
+    if (already) return jsonOk({ transaction: already, duplicate: true }, 200);
+  }
+
   const gift = await prisma.gift.findUnique({ where: { id: parsed.data.giftId } });
   if (!gift) return jsonError("This gift isn't available", 404);
 
   const totalCost = gift.coinCost * parsed.data.quantity;
+  const diamonds = coinsToDiamonds(totalCost);
   await getOrCreateWallet(user.id);
   await getOrCreateWallet(stream.userId);
 
   try {
     const transaction = await prisma.$transaction(async (tx) => {
-      // Never trust a client-sent balance — decrement is conditional on the
-      // server's own row, atomically, inside the transaction.
-      const debited = await tx.userWallet.updateMany({
-        where: { userId: user.id, balance: { gte: totalCost } },
-        data: { balance: { decrement: totalCost } },
-      });
-      if (debited.count === 0) throw new Error("INSUFFICIENT_BALANCE");
-
-      await tx.userWallet.update({ where: { userId: stream.userId }, data: { balance: { increment: totalCost } } });
-      await tx.liveStream.update({ where: { id: stream.id }, data: { coinsEarned: { increment: totalCost } } });
-
-      return tx.giftTransaction.create({
+      const created = await tx.giftTransaction.create({
         data: {
           senderId: user.id,
           recipientId: stream.userId,
@@ -48,11 +55,22 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
           giftId: gift.id,
           quantity: parsed.data.quantity,
           coinAmount: totalCost,
+          diamondAmount: diamonds,
+          requestId,
         },
       });
+      // Never trust a client-sent balance: the ledger only debits if the
+      // server's own row covers it, atomically, inside this transaction.
+      await moveAll(tx, [
+        { userId: user.id, currency: "coins", amount: -totalCost, kind: "gift_sent", refId: created.id },
+        ...(diamonds > 0 ? [{ userId: stream.userId, currency: "diamonds" as const, amount: diamonds, kind: "gift_received" as const, refId: created.id }] : []),
+      ]);
+      await tx.liveStream.update({ where: { id: stream.id }, data: { coinsEarned: { increment: totalCost } } });
+      await addGiftToBattle(tx, stream.id, totalCost);
+      return created;
     });
 
-    pushLiveEvent(stream.id, {
+    await pushLiveEvent(stream.id, {
       type: "gift",
       userId: user.id,
       username: user.username,
@@ -65,8 +83,11 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
 
     return jsonOk({ transaction }, 201);
   } catch (err) {
-    if (err instanceof Error && err.message === "INSUFFICIENT_BALANCE") {
-      return jsonError("Not enough coins for this gift", 402);
+    if (err instanceof InsufficientFundsError) return jsonError("Not enough coins for this gift", 402);
+    // The same requestId raced in twice; return the one that won.
+    if (requestId && err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      const already = await prisma.giftTransaction.findUnique({ where: { requestId } });
+      if (already) return jsonOk({ transaction: already, duplicate: true }, 200);
     }
     throw err;
   }

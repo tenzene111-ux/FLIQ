@@ -1,0 +1,120 @@
+# Builds the FLIQ API (backend/) and runs it on AWS in Mumbai with Amazon ECS
+# Express Mode. Runs on every change to the API merged into main, and by hand
+# from the Actions tab. Does nothing until AWS is set up:
+# docs/deploy-api-to-aws.md
+name: Deploy API to AWS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "prisma/schema.prisma"
+      - ".github/workflows/api-deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: api-deploy
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-south-1
+  SERVICE: fliq-api
+
+jobs:
+  deploy:
+    if: vars.AWS_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the API's settings are in GitHub
+        env:
+          API_DATABASE_URL: ${{ secrets.API_DATABASE_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+        run: |
+          [ -n "$API_DATABASE_URL" ] || { echo "Add the API_DATABASE_URL secret (Supabase Transaction pooler address)."; exit 1; }
+          [ -n "$JWT_SECRET" ] || { echo "Add the JWT_SECRET secret (the same value as in Vercel)."; exit 1; }
+
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/fliq-api-github-deploy
+          role-session-name: fliq-api-deploy
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and upload the API image
+        id: image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/fliq-api:${{ github.sha }}
+        run: |
+          docker build -f backend/Dockerfile -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "uri=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare settings
+        id: settings
+        env:
+          API_DATABASE_URL: ${{ secrets.API_DATABASE_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          WEBSITE_URL: ${{ vars.WEBSITE_URL || 'https://fliq-beta.vercel.app' }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+        run: |
+          json=$(jq -cn \
+            --arg db "$API_DATABASE_URL" --arg jwt "$JWT_SECRET" --arg site "$WEBSITE_URL" \
+            --arg rurl "$UPSTASH_REDIS_REST_URL" --arg rtok "$UPSTASH_REDIS_REST_TOKEN" --arg openai "$OPENAI_API_KEY" --arg sb "$SUPABASE_URL" \
+            --arg version "${GITHUB_SHA::7}" '
+            [ {name:"SUPABASE_DB_URL", value:$db}, {name:"JWT_SECRET", value:$jwt},
+              {name:"WEBSITE_URL", value:$site}, {name:"APP_VERSION", value:$version},
+              {name:"UPSTASH_REDIS_REST_URL", value:$rurl}, {name:"UPSTASH_REDIS_REST_TOKEN", value:$rtok},
+              {name:"OPENAI_API_KEY", value:$openai}, {name:"SUPABASE_URL", value:$sb} ] | map(select(.value != ""))')
+          echo "::add-mask::$json"
+          {
+            echo "env<<FLIQ_EOF"
+            echo "$json"
+            echo "FLIQ_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Amazon ECS Express Mode
+        id: deploy
+        uses: aws-actions/amazon-ecs-deploy-express-service@v1
+        with:
+          service-name: ${{ env.SERVICE }}
+          image: ${{ steps.image.outputs.uri }}
+          execution-role-arn: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/fliq-api-task-execution
+          infrastructure-role-arn: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/fliq-api-infrastructure
+          container-port: 8080
+          health-check-path: /api/health
+          cpu: 256
+          memory: 512
+          min-task-count: 1
+          max-task-count: 4
+          auto-scaling-metric: AVERAGE_CPU
+          auto-scaling-target-value: 60
+          environment-variables: ${{ steps.settings.outputs.env }}
+
+      - name: Check the live API
+        env:
+          ENDPOINT: ${{ steps.deploy.outputs.endpoint }}
+        run: |
+          url="${ENDPOINT%/}"
+          [ -n "$url" ] || url="https://$SERVICE.ecs.$AWS_REGION.on.aws"
+          for i in $(seq 1 30); do
+            body=$(curl -fsS "$url/api/health" 2>/dev/null) && break
+            sleep 10
+          done
+          echo "Health: $body"
+          echo "$body" | grep -q '"ok":true' || { echo "The API didn't come up healthy at $url"; exit 1; }
+          echo "### FLIQ API is live" >> "$GITHUB_STEP_SUMMARY"
+          echo "Address: $url" >> "$GITHUB_STEP_SUMMARY"
+          echo "Health: \`$body\`" >> "$GITHUB_STEP_SUMMARY"

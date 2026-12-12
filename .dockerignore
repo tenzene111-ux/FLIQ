@@ -1,0 +1,7 @@
+# Only what the API container needs (see backend/Dockerfile).
+*
+!prisma/schema.prisma
+!backend/
+backend/node_modules
+backend/dist
+backend/.env

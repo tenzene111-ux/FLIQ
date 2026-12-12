@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 export type FacingMode = "user" | "environment";
 
-export function useCameraRecorder() {
+export function useCameraRecorder({ enabled = true }: { enabled?: boolean } = {}) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -17,6 +17,9 @@ export function useCameraRecorder() {
   const [paused, setPaused] = useState(false);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
+  const [micOn, setMicOn] = useState(true);
+  const [mediaStream, setMediaStream] = useState<MediaStream | null>(null);
+  const micOnRef = useRef(true);
 
   const startCamera = useCallback(async (mode: FacingMode) => {
     setError(null);
@@ -27,6 +30,8 @@ export function useCameraRecorder() {
         audio: true,
       });
       streamRef.current = stream;
+      setMediaStream(stream);
+      stream.getAudioTracks().forEach((t) => (t.enabled = micOnRef.current));
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play().catch(() => {});
@@ -42,12 +47,13 @@ export function useCameraRecorder() {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     startCamera(facing);
     return () => {
       streamRef.current?.getTracks().forEach((t) => t.stop());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [facing]);
+  }, [facing, enabled]);
 
   const flip = useCallback(() => setFacing((f) => (f === "user" ? "environment" : "user")), []);
 
@@ -62,6 +68,13 @@ export function useCameraRecorder() {
       // torch control isn't available on this device/browser — no-op
     }
   }, [torchOn, torchSupported]);
+
+  const toggleMic = useCallback(() => {
+    const next = !micOnRef.current;
+    micOnRef.current = next;
+    streamRef.current?.getAudioTracks().forEach((t) => (t.enabled = next));
+    setMicOn(next);
+  }, []);
 
   function pickMimeType() {
     const candidates = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm", "video/mp4"];
@@ -109,6 +122,8 @@ export function useCameraRecorder() {
 
   return {
     videoRef,
+    /** The live camera+mic stream (changes on flip/retry); null until ready. */
+    mediaStream,
     ready,
     error,
     facing,
@@ -119,6 +134,8 @@ export function useCameraRecorder() {
     pauseRecording,
     resumeRecording,
     stopRecording,
+    micOn,
+    toggleMic,
     torchSupported,
     torchOn,
     toggleTorch,

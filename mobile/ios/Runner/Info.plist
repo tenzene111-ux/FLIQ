@@ -2,12 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>FLIQ uses your camera to record videos and when you go LIVE.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>FLIQ uses your microphone to record videos and when you go LIVE.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>FLIQ opens your photo library so you can pick a video to post.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Fliq Mobile</string>
+	<string>Fliq</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

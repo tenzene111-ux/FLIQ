@@ -1,0 +1,80 @@
+import '../auth/fliq_user.dart';
+import '../config/app_config.dart';
+
+/// A post in the feed, as the server's serializeVideo() sends it.
+class FliqVideo {
+  FliqVideo({
+    required this.id,
+    required this.caption,
+    required this.postType,
+    required this.thumbnailUrl,
+    required this.duration,
+    required this.user,
+    required this.likes,
+    required this.comments,
+    required this.shares,
+    required this.views,
+    required this.isLiked,
+    required this.isFollowingAuthor,
+    required this.allowComments,
+    this.videoUrl,
+    this.hlsUrl,
+    this.photos = const [],
+    this.soundTitle,
+    this.promoted = false,
+  });
+
+  factory FliqVideo.fromJson(Map<String, dynamic> j) {
+    final counts = (j['counts'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final viewer = (j['viewer'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final sound = (j['sound'] as Map?)?.cast<String, dynamic>();
+    return FliqVideo(
+      id: j['id'] as String,
+      caption: (j['caption'] as String?) ?? '',
+      postType: (j['postType'] as String?) ?? 'video',
+      videoUrl: AppConfig.mediaUrl(j['videoUrl'] as String?),
+      hlsUrl: AppConfig.mediaUrl(j['hlsUrl'] as String?),
+      thumbnailUrl: AppConfig.mediaUrl(j['thumbnailUrl'] as String?),
+      photos: ((j['photos'] as List?) ?? const [])
+          .map((p) => AppConfig.mediaUrl(p as String)!)
+          .toList(),
+      duration: (j['duration'] as num?)?.toInt() ?? 15,
+      user: FliqUser.fromJson((j['user'] as Map).cast<String, dynamic>()),
+      likes: (counts['likes'] as num?)?.toInt() ?? 0,
+      comments: (counts['comments'] as num?)?.toInt() ?? 0,
+      shares: (counts['shares'] as num?)?.toInt() ?? 0,
+      views: (counts['views'] as num?)?.toInt() ?? 0,
+      isLiked: (viewer['isLiked'] as bool?) ?? false,
+      isFollowingAuthor: (viewer['isFollowingAuthor'] as bool?) ?? false,
+      allowComments: (j['allowComments'] as bool?) ?? true,
+      soundTitle: sound == null
+          ? null
+          : '${sound['title']} · ${sound['artist'] ?? ''}'.trim(),
+      promoted: (j['promoted'] as bool?) ?? false,
+    );
+  }
+
+  final String id;
+  final String caption;
+  final String postType;
+  final String? videoUrl;
+  final String? hlsUrl;
+  final String? thumbnailUrl;
+  final List<String> photos;
+  final int duration;
+  final FliqUser user;
+  int likes;
+  int comments;
+  final int shares;
+  final int views;
+  bool isLiked;
+  bool isFollowingAuthor;
+  final bool allowComments;
+  final String? soundTitle;
+  final bool promoted;
+
+  bool get isPhoto => postType == 'photo';
+
+  /// Adaptive stream when Cloudflare has encoded it, otherwise the original file.
+  String? get playbackUrl => hlsUrl ?? videoUrl;
+}

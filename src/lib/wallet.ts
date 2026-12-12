@@ -1,17 +1,29 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { move } from "@/lib/ledger";
 
-// Coins move via gifts (peer-to-peer), the one-time starter grant, or a real
-// Stripe purchase (CoinPurchase) — there's still no cash-out/withdrawal path.
+// Coins come from the one-time starter grant or a real purchase (Stripe on
+// the web; app stores on phones) and are spent on gifts. Gifts turn into
+// diamonds for the host, which creators in the program cash out — see
+// creator-money.ts. All changes go through the ledger (ledger.ts).
 export const STARTER_BALANCE = 500;
 
 export async function getOrCreateWallet(userId: string) {
   const existing = await prisma.userWallet.findUnique({ where: { userId } });
   if (existing) return existing;
-  return prisma.userWallet.upsert({
-    where: { userId },
-    create: { userId, balance: STARTER_BALANCE },
-    update: {},
-  });
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.userWallet.create({ data: { userId, balance: 0 } });
+      if (STARTER_BALANCE > 0) await move(tx, { userId, currency: "coins", amount: STARTER_BALANCE, kind: "starter", refId: userId });
+      return tx.userWallet.findUniqueOrThrow({ where: { userId } });
+    });
+  } catch (err) {
+    // Another request created it at the same moment.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      return prisma.userWallet.findUniqueOrThrow({ where: { userId } });
+    }
+    throw err;
+  }
 }
 
 const DEFAULT_GIFTS: { name: string; emoji: string; coinCost: number }[] = [
