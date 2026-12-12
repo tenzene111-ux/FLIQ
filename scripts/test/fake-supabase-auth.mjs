@@ -1,6 +1,6 @@
 // A tiny stand-in for Supabase Auth, for local tests and CI only. It speaks
-// the handful of endpoints src/lib/supabase-auth.ts uses (admin users, password
-// sign-in, signing keys) and checks bcrypt hashes the way Supabase does.
+// the handful of endpoints src/lib/supabase-auth.ts uses (admin users, sign-in
+// links, password sign-in, signing keys) and checks bcrypt hashes the way Supabase does.
 //   PORT=54321 node scripts/test/fake-supabase-auth.mjs
 // Then: SUPABASE_URL=http://localhost:54321 SUPABASE_PUBLISHABLE_KEY=sb_publishable_test
 //       SUPABASE_SECRET_KEY=sb_secret_test
@@ -17,6 +17,7 @@ const KID = `test-${Date.now()}`;
 const jwk = { ...(await exportJWK(publicKey)), kid: KID, alg: "ES256", use: "sig" };
 const users = new Map(); // id -> { id, email, password_hash, app_metadata }
 const refreshTokens = new Map(); // refresh token -> user id
+const linkTokens = new Map(); // one-time sign-in link hash -> user id
 
 function send(res, status, body) {
   res.writeHead(status, { "content-type": "application/json" });
@@ -36,6 +37,14 @@ http
 
     if (url.pathname.startsWith("/auth/v1/admin/")) {
       if (key !== SECRET || req.headers.authorization) return send(res, 401, { msg: "Invalid API key" });
+      if (req.method === "POST" && url.pathname === "/auth/v1/admin/generate_link") {
+        const body = await readBody(req);
+        const user = [...users.values()].find((u) => u.email === body.email);
+        if (body.type !== "magiclink" || !user) return send(res, 422, { msg: "User not found" });
+        const hash = `h-${crypto.randomUUID()}`;
+        linkTokens.set(hash, user.id);
+        return send(res, 200, { id: user.id, email: user.email, hashed_token: hash, verification_type: "magiclink" });
+      }
       const id = url.pathname.split("/")[5];
       if (req.method === "POST" && url.pathname === "/auth/v1/admin/users") {
         const body = await readBody(req);
@@ -56,12 +65,18 @@ http
       }
     }
 
-    if (req.method === "POST" && url.pathname === "/auth/v1/token") {
+    const isVerify = req.method === "POST" && url.pathname === "/auth/v1/verify";
+    if ((req.method === "POST" && url.pathname === "/auth/v1/token") || isVerify) {
       if (key !== PUBLISHABLE) return send(res, 401, { msg: "Invalid API key" });
-      const grant = url.searchParams.get("grant_type");
+      const grant = isVerify ? "link" : url.searchParams.get("grant_type");
       const body = await readBody(req);
       let user;
-      if (grant === "password") {
+      if (grant === "link") {
+        const id = linkTokens.get(body.token_hash);
+        linkTokens.delete(body.token_hash); // single use
+        user = body.type === "magiclink" && id && users.get(id);
+        if (!user) return send(res, 403, { error_code: "otp_expired", msg: "Email link is invalid or has expired" });
+      } else if (grant === "password") {
         user = [...users.values()].find((u) => u.email === body.email);
         if (!user?.password_hash || !(await bcrypt.compare(body.password, user.password_hash)))
           return send(res, 400, { error_code: "invalid_credentials", msg: "Invalid login credentials" });

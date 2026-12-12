@@ -112,6 +112,8 @@ jobs:
         run: BASE_URL=http://localhost:4000 node scripts/api-smoke.mjs
       - name: Supabase sign-in bridge (website and API)
         run: WEBSITE=http://localhost:3000 API=http://localhost:4000 node scripts/test/supabase-auth-check.mjs
+      - name: Live updates (Supabase Realtime signals)
+        run: WEBSITE=http://localhost:3000 API=http://localhost:4000 node scripts/test/realtime-check.mjs
       - name: Direct uploads to Cloudflare (Stream and R2)
         run: WEBSITE=http://localhost:3000 CLOUDFLARE=http://localhost:54322 node scripts/test/direct-upload-check.mjs
       - name: Server log
