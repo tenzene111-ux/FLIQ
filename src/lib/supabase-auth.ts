@@ -31,6 +31,11 @@ function secretKey() {
   return process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "";
 }
 
+/** What an app needs to open a Realtime connection (both values are public). */
+export function realtimeConfig() {
+  return { url: supabaseUrl(), key: publishableKey() };
+}
+
 /** True when Supabase Auth is set up (all three settings present). */
 export function supabaseAuthEnabled() {
   return Boolean(supabaseUrl() && publishableKey() && secretKey());
@@ -185,6 +190,29 @@ export async function refreshSupabaseSession(refreshToken: string): Promise<Supa
     signal: AbortSignal.timeout(10_000),
   });
   if (res.status === 400 || res.status === 401 || res.status === 403) return "refused";
+  if (!res.ok) return null;
+  return toSession(await res.json().catch(() => null));
+}
+
+/**
+ * Opens a Supabase session for a user who is already signed in to FLIQ some
+ * other way (the website's cookie), without their password: the admin API makes
+ * a one-time sign-in link and we redeem it straight away. Nothing is emailed.
+ * The website uses this so its pages can join the user's private live channel.
+ */
+export async function sessionForUser(email: string): Promise<SupabaseSession | null> {
+  if (!supabaseAuthEnabled()) return null;
+  const link = await adminRequest("POST", "/generate_link", { type: "magiclink", email });
+  if (!link.ok) return null;
+  const props = link.data?.properties as { hashed_token?: unknown } | undefined;
+  const tokenHash = link.data?.hashed_token ?? props?.hashed_token;
+  if (typeof tokenHash !== "string" || !tokenHash) return null;
+  const res = await fetch(`${supabaseUrl()}/auth/v1/verify`, {
+    method: "POST",
+    headers: { ...keyHeaders(publishableKey()), "content-type": "application/json" },
+    body: JSON.stringify({ type: "magiclink", token_hash: tokenHash }),
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!res.ok) return null;
   return toSession(await res.json().catch(() => null));
 }
