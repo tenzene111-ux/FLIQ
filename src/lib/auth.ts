@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "@/lib/db";
+import { userIdForAuthUser, verifySupabaseToken } from "@/lib/supabase-auth";
 
 const JWT_SECRET = process.env.JWT_SECRET || "dev-secret-change-in-production";
 const SESSION_COOKIE = "fliq_session";
@@ -46,7 +47,8 @@ export async function isMobileClient() {
 }
 
 // The web app uses the session cookie; the phone app sends the same signed
-// token as "Authorization: Bearer <token>".
+// token as "Authorization: Bearer <token>". A Supabase access token for a
+// linked account works too (Phase 3, see src/lib/supabase-auth.ts).
 export async function getSessionUserId(): Promise<string | null> {
   const store = await cookies();
   const auth = (await headers()).get("authorization");
@@ -57,7 +59,8 @@ export async function getSessionUserId(): Promise<string | null> {
     const payload = jwt.verify(token, JWT_SECRET) as { sub: string };
     return payload.sub;
   } catch {
-    return null;
+    const authUserId = await verifySupabaseToken(token);
+    return authUserId ? userIdForAuthUser(authUserId) : null;
   }
 }
 

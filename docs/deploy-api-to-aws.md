@@ -69,7 +69,8 @@ the `owner.id` and `id` shown at `https://api.github.com/repos/OWNER/NAME`.
 
 ## Switching back
 
-The phone app only uses the API when it's built with
-`--dart-define=FLIQ_API_URL=<address>`. Building it without that setting
-makes it talk to the website directly again. To stop the API (and its
+The phone app uses the API on AWS by default (its address is in
+`mobile/lib/core/config/app_config.dart`). Building it with
+`--dart-define=FLIQ_API_URL=` (empty) makes it talk to the website directly
+again. To stop the API (and its
 cost): AWS → ECS → the `fliq-api` service → **Delete**.

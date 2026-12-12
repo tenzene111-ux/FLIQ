@@ -68,15 +68,16 @@ jobs:
           UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           WEBSITE_URL: ${{ vars.WEBSITE_URL || 'https://fliq-beta.vercel.app' }}
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
         run: |
           json=$(jq -cn \
             --arg db "$API_DATABASE_URL" --arg jwt "$JWT_SECRET" --arg site "$WEBSITE_URL" \
-            --arg rurl "$UPSTASH_REDIS_REST_URL" --arg rtok "$UPSTASH_REDIS_REST_TOKEN" --arg openai "$OPENAI_API_KEY" \
+            --arg rurl "$UPSTASH_REDIS_REST_URL" --arg rtok "$UPSTASH_REDIS_REST_TOKEN" --arg openai "$OPENAI_API_KEY" --arg sb "$SUPABASE_URL" \
             --arg version "${GITHUB_SHA::7}" '
             [ {name:"SUPABASE_DB_URL", value:$db}, {name:"JWT_SECRET", value:$jwt},
               {name:"WEBSITE_URL", value:$site}, {name:"APP_VERSION", value:$version},
               {name:"UPSTASH_REDIS_REST_URL", value:$rurl}, {name:"UPSTASH_REDIS_REST_TOKEN", value:$rtok},
-              {name:"OPENAI_API_KEY", value:$openai} ] | map(select(.value != ""))')
+              {name:"OPENAI_API_KEY", value:$openai}, {name:"SUPABASE_URL", value:$sb} ] | map(select(.value != ""))')
           echo "::add-mask::$json"
           {
             echo "env<<FLIQ_EOF"

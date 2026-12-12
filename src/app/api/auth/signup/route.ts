@@ -5,6 +5,7 @@ import { hashPassword, createSession, isMobileClient } from "@/lib/auth";
 import { jsonError, jsonOk, checkRateLimit, withErrorHandling } from "@/lib/api";
 import { isValidUsername } from "@/lib/utils";
 import { PUBLIC_USER_SELECT } from "@/lib/auth";
+import { ensureAuthUser, signInWithSupabase, softly, supabaseAuthEnabled } from "@/lib/supabase-auth";
 
 const schema = z.object({
   email: z.string().email(),
@@ -50,6 +51,15 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
   });
 
   const token = await createSession(user.id);
+  const mobile = await isMobileClient();
 
-  return jsonOk({ user, ...((await isMobileClient()) ? { token } : {}) }, 201);
+  let supabase = null;
+  if (supabaseAuthEnabled()) {
+    await softly("link account", () =>
+      ensureAuthUser({ id: user.id, email: user.email, passwordHash, emailVerified: false, authUserId: null }),
+    );
+    if (mobile) supabase = await softly("sign in", () => signInWithSupabase(user.email, password));
+  }
+
+  return jsonOk({ user, ...(mobile ? { token, ...(supabase ? { supabase } : {}) } : {}) }, 201);
 });

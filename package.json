@@ -16,7 +16,8 @@
     "db:reset": "prisma migrate reset --force",
     "gen:seed-videos": "node scripts/gen-seed-videos.mjs",
     "db:deploy": "node scripts/migrate.mjs",
-    "db:check-move": "node scripts/db-move-check.mjs"
+    "db:check-move": "node scripts/db-move-check.mjs",
+    "auth:copy-to-supabase": "tsx scripts/supabase-auth-import.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
@@ -31,6 +32,7 @@
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "hls.js": "^1.7.5",
+    "jose": "^6.3.1",
     "jsonwebtoken": "^9.0.3",
     "lucide-react": "^1.33.0",
     "nanoid": "^6.0.1",
