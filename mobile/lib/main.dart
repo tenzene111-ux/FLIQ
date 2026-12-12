@@ -5,6 +5,7 @@ import 'core/auth/auth_repository.dart';
 import 'core/auth/auth_state.dart';
 import 'core/config/app_config.dart';
 import 'core/data/fliq_api.dart';
+import 'core/data/uploads_api.dart';
 import 'core/networking/api_client.dart';
 import 'core/storage/token_storage.dart';
 import 'features/auth/login_screen.dart';
@@ -31,6 +32,7 @@ class FliqApp extends StatelessWidget {
       providers: [
         Provider<ApiClient>.value(value: client),
         Provider<FliqApi>(create: (_) => FliqApi(client)),
+        Provider<UploadsApi>(create: (_) => UploadsApi(client)),
         Provider<AuthRepository>(
           create: (_) =>
               AuthRepository(apiClient: client, tokenStorage: tokenStorage),

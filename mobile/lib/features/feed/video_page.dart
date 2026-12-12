@@ -10,6 +10,7 @@ import '../../core/networking/api_exception.dart';
 import '../profile/profile_screen.dart';
 import 'comments_sheet.dart';
 import 'format.dart';
+import 'video_preloader.dart';
 
 /// One full-screen post: the looping video (or photo carousel) with the
 /// like / comment / share rail and caption on top.
@@ -19,11 +20,15 @@ class VideoPage extends StatefulWidget {
     required this.video,
     required this.isActive,
     this.preload = false,
+    this.preloader,
   });
 
   final FliqVideo video;
   final bool isActive;
   final bool preload;
+
+  /// Hands over a player the feed already got ready, if it has one.
+  final VideoPreloader<VideoPlayerController>? preloader;
 
   @override
   State<VideoPage> createState() => _VideoPageState();
@@ -86,30 +91,13 @@ class _VideoPageState extends State<VideoPage> {
   }
 
   Future<void> _create() async {
-    final url = v.playbackUrl;
-    if (url == null) return setState(() => _failed = true);
-    var p = VideoPlayerController.networkUrl(Uri.parse(url));
-    try {
-      await p.initialize();
-    } catch (_) {
-      await p.dispose();
-      // Adaptive stream not ready or unsupported: fall back to the original file.
-      if (v.hlsUrl != null && v.videoUrl != null && url != v.videoUrl) {
-        p = VideoPlayerController.networkUrl(Uri.parse(v.videoUrl!));
-        try {
-          await p.initialize();
-        } catch (_) {
-          await p.dispose();
-          if (mounted) setState(() => _failed = true);
-          return;
-        }
-      } else {
-        if (mounted) setState(() => _failed = true);
-        return;
-      }
+    final warmed = widget.preloader?.take(v.id);
+    final p = warmed != null ? await warmed : await openPlayer(v);
+    if (p == null) {
+      if (mounted) setState(() => _failed = true);
+      return;
     }
-    if (!mounted) return p.dispose();
-    await p.setLooping(true);
+    if (!mounted || _player != null) return p.dispose();
     p.addListener(_onTick);
     setState(() => _player = p);
     if (widget.isActive && !_userPaused) p.play();
