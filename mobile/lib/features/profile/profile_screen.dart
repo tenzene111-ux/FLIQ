@@ -10,6 +10,7 @@ import '../feed/format.dart';
 import '../inbox/chat_screen.dart';
 import '../feed/video_page.dart';
 import '../creator/creator_screen.dart';
+import '../settings/settings_screen.dart';
 
 /// A creator's page: picture, follower stats, follow button and their videos.
 /// Shows a sign-out button when it's your own profile.
@@ -142,6 +143,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
               icon: const Icon(Icons.insights),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const CreatorScreen()),
+              ),
+            ),
+          if (p?.isOwn ?? false)
+            IconButton(
+              key: const Key('settings_button'),
+              tooltip: 'Settings',
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
               ),
             ),
           if (p?.isOwn ?? false)

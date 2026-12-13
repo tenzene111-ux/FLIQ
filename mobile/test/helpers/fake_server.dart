@@ -219,6 +219,10 @@ class FakeFliqServer {
         'transaction': {'id': 't1'},
       }, 201);
     }
+    if (path == '/users/me' && r.method == 'DELETE') {
+      validToken = null;
+      return json({'ok': true});
+    }
     if (path == '/wallet') {
       return json({
         'balance': 480,

@@ -86,6 +86,34 @@ void main() {
     },
   );
 
+  testWidgets('deleting the account from Settings signs out', (tester) async {
+    final server = FakeFliqServer();
+    final storage = InMemoryTokenStorage('tok-1');
+    await tester.pumpWidget(
+      FliqApp(
+        tokenStorage: storage,
+        apiClient: ApiClient(
+          baseUrl: 'http://test/api',
+          tokenStorage: storage,
+          client: server.client,
+        ),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('profile_tab')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('settings_button')));
+    await _settle(tester);
+    expect(find.text('Privacy Policy'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('delete_account')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('confirm_delete_account')));
+    await _settle(tester);
+    expect(server.hits('DELETE', '/users/me'), hasLength(1));
+    expect(find.byKey(const Key('login_submit_button')), findsOneWidget);
+    expect(await storage.readToken(), isNull);
+  });
+
   testWidgets("following someone from their profile", (tester) async {
     final server = FakeFliqServer();
     final storage = InMemoryTokenStorage('tok-1');

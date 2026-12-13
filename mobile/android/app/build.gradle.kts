@@ -15,7 +15,8 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // The Play Store id; it can never change once the app is published
+        // (Firebase is registered with it too).
         applicationId = "com.fliq.fliq_mobile"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -29,11 +30,28 @@ android {
         versionName = flutter.versionName
     }
 
+    // Google Play builds are signed with the upload key, given to the build
+    // as environment variables (GitHub secrets). Without them, release builds
+    // use the debug key: fine for test installs, refused by Google Play.
+    val uploadKeystore = System.getenv("FLIQ_UPLOAD_KEYSTORE")
+    signingConfigs {
+        if (!uploadKeystore.isNullOrBlank()) {
+            create("upload") {
+                storeFile = file(uploadKeystore)
+                storePassword = System.getenv("FLIQ_UPLOAD_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("FLIQ_UPLOAD_KEY_ALIAS")
+                keyPassword = System.getenv("FLIQ_UPLOAD_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (uploadKeystore.isNullOrBlank()) {
+                signingConfigs.getByName("debug")
+            } else {
+                signingConfigs.getByName("upload")
+            }
         }
     }
 }
