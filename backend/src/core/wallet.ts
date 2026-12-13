@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma/client.js";
+import { serializeGift } from "./gift-tiers.js";
 import { move } from "./ledger.js";
 
 // Coins come from the one-time starter grant or a real purchase (Stripe on
@@ -33,13 +34,18 @@ const DEFAULT_GIFTS: { name: string; emoji: string; coinCost: number }[] = [
   { name: "Star", emoji: "🌟", coinCost: 100 },
   { name: "Crown", emoji: "👑", coinCost: 500 },
   { name: "Rocket", emoji: "🚀", coinCost: 1000 },
+  { name: "Fireworks", emoji: "🎆", coinCost: 4999 },
+  { name: "Thunder Dragon", emoji: "🐉", coinCost: 10000 },
 ];
 
+/** Gifts people can send now, cheapest first, as the apps get them. */
 export async function getGiftCatalog() {
-  const existing = await prisma.gift.findMany({ orderBy: { coinCost: "asc" } });
-  if (existing.length > 0) return existing;
-  await prisma.gift.createMany({ data: DEFAULT_GIFTS, skipDuplicates: true });
-  return prisma.gift.findMany({ orderBy: { coinCost: "asc" } });
+  let gifts = await prisma.gift.findMany({ where: { active: true }, orderBy: { coinCost: "asc" } });
+  if (gifts.length === 0 && (await prisma.gift.count()) === 0) {
+    await prisma.gift.createMany({ data: DEFAULT_GIFTS, skipDuplicates: true });
+    gifts = await prisma.gift.findMany({ where: { active: true }, orderBy: { coinCost: "asc" } });
+  }
+  return gifts.map(serializeGift);
 }
 
 const DEFAULT_COIN_PACKAGES: { name: string; coinAmount: number; priceCents: number; sortOrder: number }[] = [

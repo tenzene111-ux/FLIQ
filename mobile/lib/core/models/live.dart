@@ -254,32 +254,60 @@ class LiveChatEvent {
     required this.id,
     required this.type,
     required this.username,
+    this.userId = '',
+    this.avatarUrl,
     this.text,
     this.emoji,
+    this.giftId,
     this.giftName,
     this.giftEmoji,
+    this.giftTier = 1,
+    this.giftAnimationUrl,
+    this.giftSoundUrl,
+    this.giftIconUrl,
     this.quantity = 1,
+    this.createdAt,
   });
 
   factory LiveChatEvent.fromJson(Map<String, dynamic> j) => LiveChatEvent(
     id: j['id'] as String,
     type: (j['type'] as String?) ?? 'chat',
     username: (j['username'] as String?) ?? '',
+    userId: (j['userId'] as String?) ?? '',
+    avatarUrl: j['avatarUrl'] as String?,
     text: j['text'] as String?,
     emoji: j['emoji'] as String?,
+    giftId: j['giftId'] as String?,
     giftName: j['giftName'] as String?,
     giftEmoji: j['giftEmoji'] as String?,
+    giftTier: ((j['giftTier'] as num?)?.toInt() ?? 1).clamp(1, 4),
+    giftAnimationUrl: j['giftAnimationUrl'] as String?,
+    giftSoundUrl: j['giftSoundUrl'] as String?,
+    giftIconUrl: j['giftIconUrl'] as String?,
     quantity: (j['quantity'] as num?)?.toInt() ?? 1,
+    createdAt: j['createdAt'] is num
+        ? DateTime.fromMillisecondsSinceEpoch((j['createdAt'] as num).toInt())
+        : null,
   );
 
   final String id;
   final String type; // chat | reaction | join | gift
   final String username;
+  final String userId;
+  final String? avatarUrl;
   final String? text;
   final String? emoji;
+  final String? giftId;
   final String? giftName;
   final String? giftEmoji;
+
+  /// 1 small, 2 medium, 3 large (full screen), 4 legendary.
+  final int giftTier;
+  final String? giftAnimationUrl; // Lottie .json
+  final String? giftSoundUrl;
+  final String? giftIconUrl;
   final int quantity;
+  final DateTime? createdAt;
 }
 
 class GiftItem {
@@ -288,6 +316,8 @@ class GiftItem {
     required this.name,
     required this.emoji,
     required this.coinCost,
+    this.tier = 1,
+    this.iconUrl,
   });
 
   factory GiftItem.fromJson(Map<String, dynamic> j) => GiftItem(
@@ -295,12 +325,16 @@ class GiftItem {
     name: j['name'] as String,
     emoji: j['emoji'] as String,
     coinCost: (j['coinCost'] as num).toInt(),
+    tier: ((j['tier'] as num?)?.toInt() ?? 1).clamp(1, 4),
+    iconUrl: j['iconUrl'] as String?,
   );
 
   final String id;
   final String name;
   final String emoji;
   final int coinCost;
+  final int tier;
+  final String? iconUrl;
 }
 
 class WalletBalance {

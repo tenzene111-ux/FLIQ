@@ -11,6 +11,7 @@ import '../../core/data/fliq_api.dart';
 import '../../core/models/live.dart';
 import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
+import 'gift_fx.dart';
 
 /// One LIVE room. The host sends their camera (or only their voice in an
 /// audio room); guests the host lets on stage join them; everyone else
@@ -64,6 +65,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 
   // Chat
   final List<LiveChatEvent> _chat = [];
+  final GiftFxController _gifts = GiftFxController();
   String? _lastEventId;
   Timer? _chatPoll;
   Timer? _stagePoll;
@@ -99,6 +101,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     _tick?.cancel();
     _message.dispose();
     _chatScroll.dispose();
+    _gifts.dispose();
     final engine = _engine;
     if (engine != null) {
       engine.leaveChannel().then((_) => engine.release()).ignore();
@@ -696,8 +699,17 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 
   Future<void> _fetchChat() async {
     try {
+      final firstLoad = _lastEventId == null;
       final events = await _api.liveChat(widget.room.id, since: _lastEventId);
       if (!mounted || events.isEmpty) return;
+      // Play gifts as they arrive; joining a room doesn't replay old ones.
+      if (!firstLoad) {
+        _gifts.reduceMotion = MediaQuery.of(context).disableAnimations;
+        final seenIds = _chat.map((e) => e.id).toSet();
+        for (final e in events) {
+          if (e.type == 'gift' && !seenIds.contains(e.id)) _gifts.push(e);
+        }
+      }
       setState(() {
         final seen = _chat.map((e) => e.id).toSet();
         _chat.addAll(
@@ -1029,6 +1041,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           fit: StackFit.expand,
           children: [
             _isAudio ? _audioStage() : _videoStage(),
+            GiftFxLayer(controller: _gifts),
             SafeArea(
               child: Column(
                 children: [
