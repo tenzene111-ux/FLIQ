@@ -1,0 +1,331 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../../core/auth/auth_state.dart';
+import '../../core/data/fliq_api.dart';
+import '../../core/models/inbox.dart';
+import '../../core/networking/api_exception.dart';
+import '../../core/realtime/live_updates.dart';
+import '../feed/format.dart';
+import '../profile/profile_screen.dart';
+import 'chat_screen.dart';
+
+/// The Inbox tab: Messages (chats) and Activity (notifications).
+class InboxScreen extends StatefulWidget {
+  const InboxScreen({super.key, required this.isVisible});
+  final bool isVisible;
+
+  @override
+  State<InboxScreen> createState() => _InboxScreenState();
+}
+
+class _InboxScreenState extends State<InboxScreen>
+    with SingleTickerProviderStateMixin {
+  late final _tabs = TabController(length: 2, vsync: this);
+  List<ConversationSummary>? _chats;
+  List<ConversationSummary> _requests = [];
+  List<FliqNotification>? _activity;
+  String? _error;
+  StreamSubscription<LiveSignal>? _sub;
+  bool _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs.addListener(() {
+      if (!_tabs.indexIsChanging && _tabs.index == 1) _markActivityRead();
+    });
+    _sub = context.read<LiveUpdates?>()?.signals.listen((s) {
+      if (!mounted || !widget.isVisible) return;
+      if (s.event == 'notification') {
+        _loadActivity();
+        if (_tabs.index == 1) _markActivityRead();
+      } else {
+        _loadChats();
+      }
+    });
+    if (widget.isVisible) _loadAll();
+  }
+
+  @override
+  void didUpdateWidget(InboxScreen old) {
+    super.didUpdateWidget(old);
+    if (widget.isVisible && !old.isVisible) {
+      _loadAll();
+      if (_tabs.index == 1) _markActivityRead();
+    }
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  void _loadAll() {
+    _loaded = true;
+    _loadChats();
+    _loadActivity();
+  }
+
+  Future<void> _loadChats() async {
+    final api = context.read<FliqApi>();
+    final myId = context.read<AuthState>().user?.id;
+    try {
+      final results = await Future.wait([
+        api.conversations(myId: myId),
+        api.conversations(tab: 'requests', myId: myId),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _chats = results[0];
+        _requests = results[1];
+        _error = null;
+      });
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _loadActivity() async {
+    try {
+      final items = await context.read<FliqApi>().notifications();
+      if (mounted) setState(() => _activity = items);
+    } on ApiException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _markActivityRead() async {
+    final live = context.read<LiveUpdates?>();
+    if ((live?.counts.notifications ?? 1) == 0) return;
+    try {
+      await context.read<FliqApi>().markAllNotificationsRead();
+      await live?.refreshCounts();
+    } on ApiException {
+      // Not important enough to bother the person.
+    }
+  }
+
+  Future<void> _openChat(ConversationSummary c) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ChatScreen(
+          conversationId: c.id,
+          title: c.title,
+          username: c.isGroup ? null : c.user?.username,
+          avatarUrl: c.avatarUrl,
+        ),
+      ),
+    );
+    if (mounted) _loadChats();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final counts = context.select<LiveUpdates?, UnreadCounts>(
+      (l) => l?.counts ?? const UnreadCounts(),
+    );
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        title: const Text('Inbox'),
+        centerTitle: true,
+        bottom: TabBar(
+          controller: _tabs,
+          indicatorColor: Colors.white,
+          tabs: [
+            Tab(child: _TabLabel('Messages', counts.messages)),
+            Tab(child: _TabLabel('Activity', counts.notifications)),
+          ],
+        ),
+      ),
+      body: !_loaded
+          ? const SizedBox()
+          : TabBarView(
+              controller: _tabs,
+              children: [_messagesTab(), _activityTab()],
+            ),
+    );
+  }
+
+  Widget _messagesTab() {
+    final chats = _chats;
+    if (chats == null) {
+      return _error != null
+          ? Center(child: Text(_error!))
+          : const Center(child: CircularProgressIndicator());
+    }
+    final rows = [
+      ..._requests.map((c) => (c, true)),
+      ...chats.map((c) => (c, false)),
+    ];
+    if (rows.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: _loadChats,
+        child: ListView(
+          children: const [
+            SizedBox(height: 160),
+            Center(
+              child: Text(
+                'No messages yet.\nOpen someone\'s profile and tap Message.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white54),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: _loadChats,
+      child: ListView.builder(
+        itemCount: rows.length,
+        itemBuilder: (_, i) {
+          final (c, isRequest) = rows[i];
+          final unread = c.unreadCount > 0;
+          return ListTile(
+            key: Key('chat_${c.id}'),
+            onTap: () => _openChat(c),
+            leading: Avatar(url: c.avatarUrl, name: c.title, size: 48),
+            title: Text(
+              c.title,
+              style: TextStyle(fontWeight: unread ? FontWeight.w700 : null),
+            ),
+            subtitle: Text(
+              isRequest
+                  ? 'Message request'
+                  : '${c.lastFromMe ? 'You: ' : ''}${c.lastText ?? ''}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: unread ? Colors.white : Colors.white54),
+            ),
+            trailing: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (c.lastAt != null)
+                  Text(
+                    timeAgo(c.lastAt!),
+                    style: const TextStyle(color: Colors.white54, fontSize: 12),
+                  ),
+                if (unread) ...[
+                  const SizedBox(height: 4),
+                  _Dot(count: c.unreadCount),
+                ],
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _activityTab() {
+    final items = _activity;
+    if (items == null) {
+      return _error != null
+          ? Center(child: Text(_error!))
+          : const Center(child: CircularProgressIndicator());
+    }
+    if (items.isEmpty) {
+      return RefreshIndicator(
+        onRefresh: _loadActivity,
+        child: ListView(
+          children: const [
+            SizedBox(height: 160),
+            Center(
+              child: Text(
+                'Likes, comments and new followers show up here.',
+                style: TextStyle(color: Colors.white54),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return RefreshIndicator(
+      onRefresh: _loadActivity,
+      child: ListView.builder(
+        itemCount: items.length,
+        itemBuilder: (_, i) {
+          final n = items[i];
+          final actor = n.actor;
+          return ListTile(
+            tileColor: n.isRead ? null : const Color(0x14FE2C55),
+            onTap: actor == null
+                ? null
+                : () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => ProfileScreen(username: actor.username),
+                    ),
+                  ),
+            leading: Avatar(
+              url: actor?.avatarUrl,
+              name: actor?.displayName ?? 'FLIQ',
+              size: 44,
+            ),
+            title: Text(
+              n.sentence,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Text(
+              timeAgo(n.createdAt),
+              style: const TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            trailing: n.videoThumb == null
+                ? null
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: Image.network(
+                      n.videoThumb!,
+                      width: 40,
+                      height: 54,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) =>
+                          const SizedBox(width: 40, height: 54),
+                    ),
+                  ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _TabLabel extends StatelessWidget {
+  const _TabLabel(this.text, this.count);
+  final String text;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(text),
+      if (count > 0) ...[const SizedBox(width: 6), _Dot(count: count)],
+    ],
+  );
+}
+
+class _Dot extends StatelessWidget {
+  const _Dot({required this.count});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFE2C55),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Text(
+      count > 99 ? '99+' : '$count',
+      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+    ),
+  );
+}

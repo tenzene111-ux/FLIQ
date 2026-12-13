@@ -2,21 +2,41 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/auth/auth_state.dart';
+import '../../core/data/fliq_api.dart';
+import '../../core/networking/api_client.dart';
+import '../../core/realtime/live_updates.dart';
 import '../create/create_screen.dart';
 import '../feed/feed_screen.dart';
+import '../inbox/inbox_screen.dart';
 import '../live/live_list_screen.dart';
 import '../profile/profile_screen.dart';
 
-/// Signed-in shell: Home (the feed), a "+" button to post, LIVE and Profile
-/// along the bottom.
-class HomeScreen extends StatefulWidget {
+/// Signed-in shell: Home (the feed), a "+" button to post, LIVE, Inbox and
+/// Profile along the bottom. Also keeps live updates (badges, new messages)
+/// running while signed in.
+class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  Widget build(BuildContext context) => ChangeNotifierProvider<LiveUpdates>(
+    create: (c) => LiveUpdates(
+      api: c.read<FliqApi>(),
+      client: c.read<ApiClient>(),
+      connector:
+          c.read<RealtimeConnector?>() ?? const SupabaseRealtimeConnector(),
+    )..start(),
+    child: const _HomeShell(),
+  );
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeShell extends StatefulWidget {
+  const _HomeShell();
+
+  @override
+  State<_HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<_HomeShell> {
   int _tab = 0;
 
   Future<void> _openCreate() async {
@@ -41,6 +61,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final username = context.select<AuthState, String?>(
       (a) => a.user?.username,
     );
+    final unread = context.select<LiveUpdates, int>((l) => l.counts.total);
     return Scaffold(
       backgroundColor: Colors.black,
       body: IndexedStack(
@@ -49,6 +70,7 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           FeedScreen(isVisible: _tab == 0),
           LiveListScreen(isVisible: _tab == 1),
+          InboxScreen(isVisible: _tab == 2),
           if (username != null)
             ProfileScreen(
               key: ValueKey(username),
@@ -72,24 +94,38 @@ class _HomeScreenState extends State<HomeScreen> {
             setState(() => _tab = i == 0 ? 0 : i - 1);
           }
         },
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          const NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
             label: 'Home',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             key: Key('create_button'),
             icon: Icon(Icons.add_box_outlined, size: 32),
             label: 'Post',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             key: Key('live_tab'),
             icon: Icon(Icons.live_tv_outlined),
             selectedIcon: Icon(Icons.live_tv),
             label: 'LIVE',
           ),
           NavigationDestination(
+            key: const Key('inbox_tab'),
+            icon: Badge(
+              isLabelVisible: unread > 0,
+              label: Text(unread > 99 ? '99+' : '$unread'),
+              child: const Icon(Icons.chat_bubble_outline),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: unread > 0,
+              label: Text(unread > 99 ? '99+' : '$unread'),
+              child: const Icon(Icons.chat_bubble),
+            ),
+            label: 'Inbox',
+          ),
+          const NavigationDestination(
             key: Key('profile_tab'),
             icon: Icon(Icons.person_outline),
             selectedIcon: Icon(Icons.person),
