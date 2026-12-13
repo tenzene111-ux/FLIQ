@@ -154,6 +154,13 @@ export async function ensureAuthUser(user: AuthLinkUser): Promise<EnsureResult> 
   return result;
 }
 
+/** Removes the linked Supabase Auth user when a FLIQ account is deleted. */
+export async function deleteAuthUser(authUserId: string | null) {
+  if (!supabaseAuthEnabled() || !authUserId) return;
+  const res = await adminRequest("DELETE", `/users/${authUserId}`);
+  if (!res.ok && res.status !== 404) throw new Error(`Supabase Auth: couldn't delete the user (${res.status})`);
+}
+
 /** Copies a new password hash to the linked Supabase user, if there is one. */
 export async function syncAuthPassword(authUserId: string | null, passwordHash: string) {
   if (!supabaseAuthEnabled() || !authUserId) return;

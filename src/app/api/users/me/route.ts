@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { isValidUsername } from "@/lib/utils";
 import { PUBLIC_USER_SELECT, clearSession } from "@/lib/auth";
+import { deleteAuthUser, softly } from "@/lib/supabase-auth";
 
 const schema = z.object({
   username: z.string().min(3).max(30).optional(),
@@ -61,7 +62,10 @@ export const PATCH = withAuth(async (req: NextRequest, { user }) => {
 });
 
 export const DELETE = withAuth(async (_req, { user }) => {
+  const { authUserId } = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { authUserId: true } });
   await prisma.user.delete({ where: { id: user.id } });
+  // The sign-in goes too, so the deleted account can't be used from the app.
+  await softly("delete sign-in", () => deleteAuthUser(authUserId));
   await clearSession();
   return jsonOk({ ok: true });
 });

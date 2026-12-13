@@ -328,6 +328,9 @@ class FliqApi {
         await client.get('/analytics/overview', query: {'range': range}),
       );
 
+  /// Permanently deletes the signed-in account.
+  Future<void> deleteAccount() => client.delete('/users/me');
+
   static final _random = Random.secure();
 
   /// A random id for one gift tap.

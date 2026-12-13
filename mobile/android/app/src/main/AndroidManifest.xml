@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <application
-        android:label="Fliq"
+        android:label="FLIQ"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

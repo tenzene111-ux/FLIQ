@@ -1,0 +1,59 @@
+name: Build Android test app
+
+# Builds an Android app you can install on a phone to try FLIQ, and attaches
+# it to a GitHub release named "Android test app" (newest build on top).
+# It is signed with a throwaway test key: fine for trying the app, not for
+# Google Play (store builds come in Phase 7).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["mobile/**", ".github/workflows/android-test-app.yml"]
+  # Pull requests only check that the app builds; nothing is published.
+  pull_request:
+    paths: ["mobile/**", ".github/workflows/android-test-app.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-test-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Build the app
+        run: flutter build apk --release
+      - name: Name the file
+        id: name
+        run: |
+          short=$(git rev-parse --short HEAD)
+          cp build/app/outputs/flutter-apk/app-release.apk "fliq-test-${short}.apk"
+          echo "file=mobile/fliq-test-${short}.apk" >> "$GITHUB_OUTPUT"
+          echo "tag=android-test-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+      - name: Publish as a test release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: .
+        run: |
+          gh release create "${{ steps.name.outputs.tag }}" "${{ steps.name.outputs.file }}" \
+            --prerelease \
+            --title "Android test app (build ${GITHUB_RUN_NUMBER})" \
+            --notes "Test build of the FLIQ app from $(git rev-parse --short HEAD). On your Android phone: download the .apk below, open it, and allow installing from your browser if asked."
