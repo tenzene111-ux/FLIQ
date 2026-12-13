@@ -11,9 +11,12 @@ import { WalletController } from './live/wallet.controller.js';
 import { LiveHostController } from './live/host.controller.js';
 import { PkController } from './live/pk.controller.js';
 import { AnalyticsController } from './creator/analytics.controller.js';
+import { InboxController } from './inbox/inbox.controller.js';
+import { NotificationsController } from './inbox/notifications.controller.js';
+import { RoomToolsController } from './live/room-tools.controller.js';
 
 @Module({
-  controllers: [HealthController, AuthController, FeedController, VideosController, UsersController, LiveController, LiveHostController, PkController, WalletController, AnalyticsController],
+  controllers: [HealthController, AuthController, FeedController, VideosController, UsersController, LiveController, LiveHostController, PkController, WalletController, AnalyticsController, InboxController, NotificationsController, RoomToolsController],
   providers: [{ provide: APP_FILTER, useClass: ApiErrorFilter }],
 })
 export class AppModule {}
