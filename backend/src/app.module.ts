@@ -10,9 +10,10 @@ import { LiveController } from './live/live.controller.js';
 import { WalletController } from './live/wallet.controller.js';
 import { LiveHostController } from './live/host.controller.js';
 import { PkController } from './live/pk.controller.js';
+import { AnalyticsController } from './creator/analytics.controller.js';
 
 @Module({
-  controllers: [HealthController, AuthController, FeedController, VideosController, UsersController, LiveController, LiveHostController, PkController, WalletController],
+  controllers: [HealthController, AuthController, FeedController, VideosController, UsersController, LiveController, LiveHostController, PkController, WalletController, AnalyticsController],
   providers: [{ provide: APP_FILTER, useClass: ApiErrorFilter }],
 })
 export class AppModule {}

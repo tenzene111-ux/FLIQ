@@ -42,6 +42,7 @@ const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   [['POST'], new RegExp(`^/api/live/${SEGMENT}/gifts$`), sharedStore],
   // Phase 6 part 2: starting, ending and running a LIVE, PK battles, wallet history.
   [['GET'], /^\/api\/wallet\/transactions$/],
+  [['GET'], /^\/api\/analytics\/overview$/],
   [['POST'], /^\/api\/live$/, sharedStore],
   [['POST'], new RegExp(`^/api/live/${SEGMENT}/(?:go-live|end)$`), sharedStore],
   [['POST'], new RegExp(`^/api/live/${SEGMENT}/guests/(?:invite|respond)$`), sharedStore],
