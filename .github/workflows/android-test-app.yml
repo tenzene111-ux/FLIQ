@@ -39,13 +39,18 @@ jobs:
           cache: true
       - run: flutter pub get
       - name: Build the app
-        run: flutter build apk --release
-      - name: Name the file
+        # One smaller app per phone type instead of one big app with all three.
+        run: flutter build apk --release --split-per-abi
+      - name: Name the files
         id: name
         run: |
           short=$(git rev-parse --short HEAD)
-          cp build/app/outputs/flutter-apk/app-release.apk "fliq-test-${short}.apk"
-          echo "file=mobile/fliq-test-${short}.apk" >> "$GITHUB_OUTPUT"
+          out=build/app/outputs/flutter-apk
+          # Almost every phone from the last ~8 years is arm64.
+          cp "$out/app-arm64-v8a-release.apk" "fliq-test-${short}.apk"
+          cp "$out/app-armeabi-v7a-release.apk" "fliq-test-${short}-older-phones.apk"
+          ls -la fliq-test-*.apk
+          echo "files=mobile/fliq-test-${short}.apk mobile/fliq-test-${short}-older-phones.apk" >> "$GITHUB_OUTPUT"
           echo "tag=android-test-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
       - name: Publish as a test release
         if: github.event_name != 'pull_request'
@@ -53,7 +58,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         working-directory: .
         run: |
-          gh release create "${{ steps.name.outputs.tag }}" "${{ steps.name.outputs.file }}" \
+          gh release create "${{ steps.name.outputs.tag }}" ${{ steps.name.outputs.files }} \
             --prerelease \
             --title "Android test app (build ${GITHUB_RUN_NUMBER})" \
-            --notes "Test build of the FLIQ app from $(git rev-parse --short HEAD). On your Android phone: download the .apk below, open it, and allow installing from your browser if asked."
+            --notes "Test build of the FLIQ app from $(git rev-parse --short HEAD). On your Android phone: download fliq-test-….apk below (use the -older-phones one only if the first won't install), open it, and allow installing from your browser if asked."
