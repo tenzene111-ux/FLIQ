@@ -46,6 +46,11 @@ class ApiClient {
 
   Future<Map<String, dynamic>> delete(String path) => _send('DELETE', path);
 
+  Future<Map<String, dynamic>> deleteWithBody(
+    String path,
+    Map<String, dynamic> body,
+  ) => _send('DELETE', path, body: body);
+
   /// POSTs a form (and optionally one file) to an /api route, signed in.
   Future<Map<String, dynamic>> postForm(
     String path, {
@@ -164,7 +169,7 @@ class ApiClient {
         'GET' => _client.get(uri, headers: headers),
         'POST' => _client.post(uri, headers: headers, body: encoded),
         'PATCH' => _client.patch(uri, headers: headers, body: encoded),
-        'DELETE' => _client.delete(uri, headers: headers),
+        'DELETE' => _client.delete(uri, headers: headers, body: encoded),
         _ => throw UnsupportedError('Unsupported method: $method'),
       };
     } catch (_) {

@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/auth/auth_state.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/networking/api_client.dart';
+import '../../core/push/push_messaging.dart';
 import '../../core/realtime/live_updates.dart';
 import '../create/create_screen.dart';
 import '../feed/feed_screen.dart';
+import '../inbox/chat_screen.dart';
 import '../inbox/inbox_screen.dart';
 import '../live/live_list_screen.dart';
 import '../profile/profile_screen.dart';
@@ -38,6 +42,61 @@ class _HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<_HomeShell> {
   int _tab = 0;
+  final _subs = <StreamSubscription<Object>>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _startPush();
+  }
+
+  @override
+  void dispose() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    super.dispose();
+  }
+
+  /// Registers this phone for push notifications and opens what's tapped.
+  Future<void> _startPush() async {
+    final push = context.read<PushMessaging?>();
+    if (push == null) return;
+    final api = context.read<FliqApi>();
+    final auth = context.read<AuthState>();
+    _subs.add(push.taps.listen(_openTap));
+    try {
+      var token = await push.start();
+      if (token == null || !mounted) return;
+      await api.registerPushToken(token, push.platform);
+      auth.beforeLogout = () => api.removePushToken(token!);
+      _subs.add(
+        push.tokenRefresh.listen((fresh) {
+          token = fresh;
+          api.registerPushToken(fresh, push.platform).catchError((_) {});
+        }),
+      );
+    } catch (e) {
+      debugPrint('[push] not available: $e');
+    }
+  }
+
+  void _openTap(PushTap tap) {
+    if (!mounted) return;
+    final conversationId = tap.conversationId;
+    if (conversationId != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ChatScreen(
+            conversationId: conversationId,
+            title: tap.title ?? 'Chat',
+          ),
+        ),
+      );
+    } else {
+      setState(() => _tab = 2); // Inbox
+    }
+  }
 
   Future<void> _openCreate() async {
     final status = await Navigator.of(context).push<String>(

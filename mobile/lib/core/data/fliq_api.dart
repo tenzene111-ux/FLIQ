@@ -157,6 +157,15 @@ class FliqApi {
     );
   }
 
+  /// Tells the server where to send this phone's push notifications.
+  Future<void> registerPushToken(String token, String platform) => client.post(
+    '/push/devices',
+    body: {'token': token, 'platform': platform},
+  );
+
+  Future<void> removePushToken(String token) =>
+      client.deleteWithBody('/push/devices', {'token': token});
+
   /// Where to listen for live updates: {enabled, url, key, topic}.
   Future<Map<String, dynamic>> realtimeInfo() =>
       client.get('/realtime/session', query: {'token': 'none'});
