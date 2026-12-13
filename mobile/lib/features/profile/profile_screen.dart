@@ -9,6 +9,7 @@ import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
 import '../inbox/chat_screen.dart';
 import '../feed/video_page.dart';
+import '../creator/creator_screen.dart';
 
 /// A creator's page: picture, follower stats, follow button and their videos.
 /// Shows a sign-out button when it's your own profile.
@@ -134,6 +135,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
         title: Text(p?.user.displayName ?? '@${widget.username}'),
         centerTitle: true,
         actions: [
+          if (p?.isOwn ?? false)
+            IconButton(
+              key: const Key('creator_tools_button'),
+              tooltip: 'Creator tools',
+              icon: const Icon(Icons.insights),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const CreatorScreen()),
+              ),
+            ),
           if (p?.isOwn ?? false)
             IconButton(
               key: const Key('logout_button'),

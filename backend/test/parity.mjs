@@ -120,6 +120,11 @@ async function main() {
   check("spam blocked like the website", spam.status === 422);
   await same("comments after posting", noah, `/api/videos/${video.id}/comments`);
 
+  await same("creator analytics, 7 days", demo, "/api/analytics/overview");
+  await same("creator analytics, 28 days", demo, "/api/analytics/overview?range=28");
+  await same("creator analytics, custom", noah, "/api/analytics/overview?range=custom&from=2026-11-01&to=2026-12-01");
+  const signedOut = await call(API, null, "/api/analytics/overview");
+  check("analytics needs sign-in", signedOut.status === 401 && signedOut.servedBy === "fliq-api", `status ${signedOut.status}`);
   await liveChecks(demo, noah);
 }
 

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import '../models/comment.dart';
+import '../models/creator.dart';
 import '../models/inbox.dart';
 import '../models/live.dart';
 import '../models/profile.dart';
@@ -301,6 +302,31 @@ class FliqApi {
 
   Future<WalletBalance> wallet() async =>
       WalletBalance.fromJson(await client.get('/wallet'));
+
+  /// Gifts sent and received and coin purchases, newest first.
+  Future<(List<WalletEntry>, int?)> walletHistory({int offset = 0}) async {
+    final data = await client.get(
+      '/wallet/transactions',
+      query: {'offset': '$offset'},
+    );
+    final rows = ((data['transactions'] as List?) ?? const [])
+        .map((t) => WalletEntry.fromJson((t as Map).cast<String, dynamic>()))
+        .toList();
+    return (rows, (data['nextOffset'] as num?)?.toInt());
+  }
+
+  Future<CreatorEarnings> creatorEarnings() async =>
+      CreatorEarnings.fromJson(await client.get('/creator/monetization'));
+
+  /// Join the creator program (the person confirms they are 18 or older).
+  Future<void> joinCreatorProgram() =>
+      client.post('/creator/monetization/join', body: {'confirmAdult': true});
+
+  /// [range] is '7', '28' or '90' days.
+  Future<AnalyticsOverview> analytics(String range) async =>
+      AnalyticsOverview.fromJson(
+        await client.get('/analytics/overview', query: {'range': range}),
+      );
 
   static final _random = Random.secure();
 

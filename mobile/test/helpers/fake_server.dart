@@ -40,6 +40,7 @@ class FakeFliqServer {
   final requests = <http.Request>[];
   int unreadNotifications = 2;
   bool realtimeEnabled = false;
+  bool creatorJoined = false;
   final chat = <Map<String, dynamic>>[
     {
       'id': 'm1',
@@ -57,8 +58,11 @@ class FakeFliqServer {
     requests.add(r);
     final path = r.url.path.replaceFirst('/api', '');
     final authed = r.headers['Authorization'] == 'Bearer $validToken';
-    http.Response json(Object body, [int status = 200]) =>
-        http.Response(jsonEncode(body), status);
+    http.Response json(Object body, [int status = 200]) => http.Response.bytes(
+      utf8.encode(jsonEncode(body)),
+      status,
+      headers: {'content-type': 'application/json; charset=utf-8'},
+    );
 
     if (path == '/auth/login') {
       final body = jsonDecode(r.body) as Map;
@@ -214,6 +218,96 @@ class FakeFliqServer {
       return json({
         'transaction': {'id': 't1'},
       }, 201);
+    }
+    if (path == '/wallet') {
+      return json({
+        'balance': 480,
+        'diamonds': 50,
+        'totalEarned': 50,
+        'totalSpent': 20,
+      });
+    }
+    if (path == '/wallet/transactions') {
+      return json({
+        'transactions': [
+          {
+            'id': 'tx1',
+            'kind': 'gift',
+            'direction': 'received',
+            'otherUser': userJson(id: 'id-bob', username: 'bob'),
+            'gift': {'name': 'Rose', 'emoji': '🌹'},
+            'quantity': 1,
+            'coinAmount': 100,
+            'diamondAmount': 50,
+            'liveStream': null,
+            'createdAt': '2026-12-12T10:00:00Z',
+          },
+        ],
+        'nextOffset': null,
+      });
+    }
+    if (path == '/creator/monetization') {
+      return json({
+        'joined': creatorJoined,
+        'eligibility': {
+          'eligible': true,
+          'checks': [
+            {
+              'id': 'followers',
+              'label': '100+ followers',
+              'have': 120,
+              'need': 100,
+              'met': true,
+            },
+          ],
+        },
+        'creatorSharePercent': 50,
+        'earnings': {
+          'cashableDiamonds': 50,
+          'cashableCents': 50,
+          'last30DaysDiamonds': 50,
+          'lifetimeDiamonds': 50,
+          'lifetimeCents': 50,
+        },
+        'payouts': {
+          'available': true,
+          'connected': false,
+          'enabled': false,
+          'minCents': 1000,
+          'history': [],
+        },
+      });
+    }
+    if (path == '/creator/monetization/join') {
+      creatorJoined = true;
+      return json({'ok': true});
+    }
+    if (path == '/analytics/overview') {
+      final days = int.parse(r.url.queryParameters['range'] ?? '7');
+      return json({
+        'totals': {
+          'views': 900,
+          'watchTime': 0,
+          'followers': 120,
+          'likes': 77,
+          'comments': 9,
+          'shares': 3,
+          'saves': 1,
+        },
+        'series': {
+          'views': [
+            for (var i = 0; i < days; i++)
+              {'date': '2026-12-${(i % 28) + 1}', 'value': i},
+          ],
+          'followers': [
+            {'date': '2026-12-01', 'value': 115},
+            {'date': '2026-12-07', 'value': 120},
+          ],
+          'engagement': [],
+          'retention': [],
+        },
+        'videos': [],
+      });
     }
     return json({'error': 'Not found'}, 404);
   });
