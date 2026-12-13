@@ -8,6 +8,7 @@ import { logLiveEvent } from "@/lib/live-events";
 import { moveAll, InsufficientFundsError } from "@/lib/ledger";
 import { coinsToDiamonds } from "@/lib/money-rules";
 import { addGiftToBattle } from "@/lib/pk";
+import { giftEventFields } from "@/lib/gift-tiers";
 
 // requestId: a random id the app makes once per tap. If the same request
 // arrives twice (a retry after a dropped connection, a double tap), the
@@ -38,7 +39,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   }
 
   const gift = await prisma.gift.findUnique({ where: { id: parsed.data.giftId } });
-  if (!gift) return jsonError("This gift isn't available", 404);
+  if (!gift || !gift.active) return jsonError("This gift isn't available", 404);
 
   const totalCost = gift.coinCost * parsed.data.quantity;
   const diamonds = coinsToDiamonds(totalCost);
@@ -75,8 +76,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
       userId: user.id,
       username: user.username,
       avatarUrl: user.avatarUrl,
-      giftName: gift.name,
-      giftEmoji: gift.emoji,
+      ...giftEventFields(gift),
       quantity: parsed.data.quantity,
     });
     logLiveEvent(stream.id, "LIVE_GIFT", user.id, { giftId: gift.id, quantity: parsed.data.quantity, coinAmount: totalCost });

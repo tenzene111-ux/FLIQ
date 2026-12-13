@@ -37,6 +37,7 @@ import { ReportSheet } from "@/components/moderation/ReportSheet";
 import { GuestInviteSheet } from "@/components/live/GuestInviteSheet";
 import { ModerationSheet } from "@/components/live/ModerationSheet";
 import { GiftSheet } from "@/components/live/GiftSheet";
+import { useGiftFx } from "@/components/live/GiftFx";
 import { formatCount, formatDuration } from "@/lib/utils";
 
 interface PersonBrief {
@@ -84,10 +85,16 @@ interface LiveEvent {
   avatarUrl: string | null;
   text?: string;
   emoji?: string;
+  giftId?: string;
   giftName?: string;
   giftEmoji?: string;
+  giftTier?: number;
+  giftAnimationUrl?: string;
+  giftSoundUrl?: string;
+  giftIconUrl?: string;
   quantity?: number;
   deleted?: boolean;
+  createdAt: number;
 }
 
 export default function LiveViewPage({ params }: { params: Promise<{ id: string }> }) {
@@ -109,7 +116,7 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
   const [error, setError] = useState(false);
   const [events, setEvents] = useState<LiveEvent[]>([]);
   const [floatingHearts, setFloatingHearts] = useState<number[]>([]);
-  const [giftBanner, setGiftBanner] = useState<{ id: number; username: string; giftEmoji: string; giftName: string; quantity: number } | null>(null);
+  const { push: pushGift, node: giftNode } = useGiftFx();
   const [text, setText] = useState("");
   const [ended, setEnded] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -186,11 +193,8 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
             setEvents((prev) => [...prev, ...d.events].slice(-60));
             d.events.forEach((e) => {
               if (e.type === "reaction") triggerHeart();
-              if (e.type === "gift" && e.giftEmoji && e.giftName) {
-                const bannerId = Date.now() + Math.random();
-                setGiftBanner({ id: bannerId, username: e.username, giftEmoji: e.giftEmoji, giftName: e.giftName, quantity: e.quantity ?? 1 });
-                setTimeout(() => setGiftBanner((prev) => (prev?.id === bannerId ? null : prev)), 3500);
-              }
+              // Only fresh gifts play: joining a room doesn't replay old ones.
+              if (e.type === "gift" && Date.now() - e.createdAt < 15_000) pushGift(e);
             });
           }
         })
@@ -200,7 +204,7 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
       clearInterval(interval);
       clearInterval(viewerCountPoll);
     };
-  }, [stream, id]);
+  }, [stream, id, pushGift]);
 
   // Host-side reconnection: if the camera stream drops (device sleep, track
   // ended, browser revokes permission), try to reacquire it in place without
@@ -513,17 +517,7 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
         <Heart key={fid} size={28} fill="#f43f5e" className="absolute right-6 bottom-32 text-danger animate-heart-burst pointer-events-none" style={{ animationDuration: "1.8s" }} />
       ))}
 
-      {giftBanner && (
-        <div className="absolute top-16 inset-x-0 flex justify-center z-10 pointer-events-none">
-          <div className="bg-black/60 rounded-full px-4 py-2 flex items-center gap-2 animate-fade-in">
-            <span className="text-xl">{giftBanner.giftEmoji}</span>
-            <span className="text-white text-xs font-medium">
-              <span className="font-semibold">{giftBanner.username}</span> sent {giftBanner.giftName}
-              {giftBanner.quantity > 1 ? ` × ${giftBanner.quantity}` : ""}
-            </span>
-          </div>
-        </div>
-      )}
+      {giftNode}
 
       <div className="absolute bottom-0 inset-x-0 z-10 flex flex-col">
         {stream?.pinnedMessage && !stream.pinnedMessage.deleted && (

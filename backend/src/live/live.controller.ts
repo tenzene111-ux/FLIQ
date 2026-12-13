@@ -23,6 +23,7 @@ import { addGiftToBattle, battleView, currentBattle } from '../core/pk.js';
 import { getOrCreateWallet } from '../core/wallet.js';
 import { moveAll, InsufficientFundsError } from '../core/ledger.js';
 import { coinsToDiamonds } from '../core/money-rules.js';
+import { giftEventFields } from '../core/gift-tiers.js';
 
 // Phase 6: ports of the website's LIVE routes that apps call most often (the
 // room list, joining, chat and stage polling, room passes, gifts), with the
@@ -289,7 +290,7 @@ export class LiveController {
     }
 
     const gift = await prisma.gift.findUnique({ where: { id: parsed.data.giftId } });
-    if (!gift) apiError("This gift isn't available", 404);
+    if (!gift || !gift.active) apiError("This gift isn't available", 404);
 
     const totalCost = gift.coinCost * parsed.data.quantity;
     const diamonds = coinsToDiamonds(totalCost);
@@ -327,8 +328,7 @@ export class LiveController {
         userId: user.id,
         username: user.username,
         avatarUrl: user.avatarUrl,
-        giftName: gift.name,
-        giftEmoji: gift.emoji,
+        ...giftEventFields(gift),
         quantity: parsed.data.quantity,
       });
       logLiveEvent(stream.id, 'LIVE_GIFT', user.id, { giftId: gift.id, quantity: parsed.data.quantity, coinAmount: totalCost });

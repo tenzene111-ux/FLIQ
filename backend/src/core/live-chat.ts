@@ -13,8 +13,13 @@ export interface LiveEvent {
   avatarUrl: string | null;
   text?: string;
   emoji?: string;
+  giftId?: string;
   giftName?: string;
   giftEmoji?: string;
+  giftTier?: number;
+  giftAnimationUrl?: string;
+  giftSoundUrl?: string;
+  giftIconUrl?: string;
   quantity?: number;
   deleted?: boolean;
   createdAt: number;

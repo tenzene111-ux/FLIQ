@@ -694,11 +694,18 @@ model LiveReminder {
 // ---------------------------------------------------------------------------
 
 model Gift {
-  id        String   @id @default(cuid())
-  name      String
-  emoji     String
-  coinCost  Int
-  createdAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  name         String
+  emoji        String
+  coinCost     Int
+  // Animation shown when the gift is sent (see src/lib/gift-tiers.ts). All
+  // optional: without files the apps play a built-in effect for the tier.
+  tier         Int? // 1 small .. 4 legendary; null = picked from coinCost
+  animationUrl String? // Lottie .json
+  soundUrl     String? // .m4a/.mp3 played with large and legendary gifts
+  iconUrl      String? // picture in the gift menu; emoji is the fallback
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
 
   transactions GiftTransaction[]
 }
