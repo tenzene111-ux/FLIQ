@@ -16,6 +16,8 @@ describe('isOwnedRoute', () => {
     expect(isOwnedRoute('POST', '/api/live/live1/chat')).toBe(false);
     expect(isOwnedRoute('POST', '/api/live/live1/gifts')).toBe(false);
     expect(isOwnedRoute('GET', '/api/live/live1/rtc')).toBe(false);
+    expect(isOwnedRoute('POST', '/api/live')).toBe(false);
+    expect(isOwnedRoute('POST', '/api/pk/pk1/respond')).toBe(false);
     expect(isOwnedRoute('GET', '/api/live')).toBe(true);
     expect(isOwnedRoute('GET', '/api/wallet')).toBe(true);
   });
@@ -46,6 +48,21 @@ describe('isOwnedRoute', () => {
     ['GET', '/api/live/live1/rtc'],
     ['GET', '/api/live/live1/stage'],
     ['POST', '/api/live/live1/gifts'],
+    ['GET', '/api/wallet/transactions'],
+    ['POST', '/api/live'],
+    ['POST', '/api/live/live1/go-live'],
+    ['POST', '/api/live/live1/end'],
+    ['POST', '/api/live/live1/guests/invite'],
+    ['POST', '/api/live/live1/guests/respond'],
+    ['POST', '/api/live/live1/guests/request'],
+    ['DELETE', '/api/live/live1/guests/request'],
+    ['DELETE', '/api/live/live1/guests/maya'],
+    ['POST', '/api/live/live1/guests/maya/mute'],
+    ['DELETE', '/api/live/live1/guests/maya/mute'],
+    ['POST', '/api/pk'],
+    ['GET', '/api/pk/candidates'],
+    ['POST', '/api/pk/pk1/respond'],
+    ['POST', '/api/pk/pk1/end'],
   ])('answers %s %s itself', (method, path) => {
     expect(isOwnedRoute(method, path)).toBe(true);
   });
@@ -61,11 +78,12 @@ describe('isOwnedRoute', () => {
     ['GET', '/api/videos/abc123'],
     ['POST', '/api/videos/abc123/save'],
     ['PUT', '/api/videos/abc123/like'],
-    ['POST', '/api/live'],
-    ['POST', '/api/live/live1/end'],
-    ['POST', '/api/live/live1/guests/request'],
-    ['GET', '/api/wallet/transactions'],
     ['POST', '/api/wallet/purchase'],
+    ['GET', '/api/wallet/packages'],
+    ['POST', '/api/live/live1/broadcast'],
+    ['POST', '/api/live/live1/pin'],
+    ['DELETE', '/api/live/live1/guests/invite'],
+    ['POST', '/api/pk/pk1/relay'],
     ['GET', '/health'],
   ])('passes %s %s to the website', (method, path) => {
     expect(isOwnedRoute(method, path)).toBe(false);
