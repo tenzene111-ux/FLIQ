@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "com.fliq.fliq_mobile"
-    compileSdk = flutter.compileSdkVersion
+    // Some plugins (flutter_secure_storage, permission_handler) need SDK 37.
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
