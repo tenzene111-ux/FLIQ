@@ -88,6 +88,7 @@ model User {
   creatorAccount     CreatorAccount?
   payouts            Payout[]
   ledgerEntries      LedgerEntry[]
+  pushDevices        PushDevice[]
   promotions         Promotion[]
 
   @@index([username])
@@ -527,6 +528,29 @@ model Notification {
   liveStream LiveStream? @relation(fields: [liveStreamId], references: [id], onDelete: Cascade)
 
   @@index([recipientId])
+}
+
+// Phones that get push notifications (Phase 5, Firebase Cloud Messaging).
+model PushDevice {
+  id         String   @id @default(cuid())
+  userId     String
+  token      String   @unique
+  platform   String // android | ios
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Where the database sends "push this" calls (one row, id "default"). Written
+// by Admin → Services → Push notifications → "Check it works".
+model PushHook {
+  id        String   @id
+  url       String
+  secret    String
+  updatedAt DateTime @updatedAt
 }
 
 // ---------------------------------------------------------------------------

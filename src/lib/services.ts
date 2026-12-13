@@ -7,7 +7,7 @@ import { sendEmail } from "@/lib/mailer";
  * actually work. Powers Admin → Services. Only reports whether a setting is
  * present — values are never sent to the browser.
  */
-export type ServiceId = "redis" | "agora" | "cloudflare" | "stripe" | "email" | "google" | "apple" | "captions" | "storage" | "r2";
+export type ServiceId = "redis" | "agora" | "cloudflare" | "stripe" | "email" | "google" | "apple" | "captions" | "storage" | "r2" | "push";
 
 export type ServiceDef = {
   id: ServiceId;
@@ -75,6 +75,19 @@ export const SERVICES: ServiceDef[] = [
       "NEXT_PUBLIC_APP_URL = your site address, e.g. https://fliq-beta.vercel.app",
     ],
     cost: "From $5/month (1,000 stored minutes) + $1 per 1,000 minutes watched.",
+  },
+  {
+    id: "push",
+    name: "Push notifications (Firebase)",
+    unlocks: "Phones get a notification for new messages, likes, comments, followers and LIVEs, even when the app is closed.",
+    required: ["FIREBASE_SERVICE_ACCOUNT", "NEXT_PUBLIC_APP_URL"],
+    setupUrl: "https://console.firebase.google.com",
+    steps: [
+      "Firebase console → Create a project (Analytics off) → add the Android app com.fliq.fliq_mobile (and iOS com.fliq.fliqMobile).",
+      "Project settings → Service accounts → Generate new private key → paste the whole file into FIREBASE_SERVICE_ACCOUNT.",
+      "Press \"Check it works\": it connects the database to this site so pushes go out (see docs/push-notifications.md).",
+    ],
+    cost: "Free.",
   },
   {
     id: "r2",
@@ -204,6 +217,14 @@ export async function testService(id: ServiceId, adminEmail: string): Promise<{ 
       case "captions": {
         const res = await fetch("https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` } });
         return res.ok ? { ok: true, message: "OpenAI accepted the key." } : { ok: false, message: `OpenAI rejected the key (${res.status}).` };
+      }
+      case "push": {
+        const { fcmAccessToken, connectPushHook } = await import("@/lib/push");
+        await fcmAccessToken();
+        const hook = await connectPushHook();
+        return hook.databaseCanCall
+          ? { ok: true, message: "Firebase accepted the key, and the database will send pushes through this site." }
+          : { ok: false, message: "Firebase accepted the key, but the database can't make web calls (pg_net is missing), so no pushes go out yet." };
       }
       case "r2": {
         const { putToR2 } = await import("@/lib/r2");

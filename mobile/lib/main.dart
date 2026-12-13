@@ -7,13 +7,19 @@ import 'core/config/app_config.dart';
 import 'core/data/fliq_api.dart';
 import 'core/data/uploads_api.dart';
 import 'core/networking/api_client.dart';
+import 'core/push/push_messaging.dart';
 import 'core/realtime/live_updates.dart';
 import 'core/storage/token_storage.dart';
 import 'features/auth/login_screen.dart';
 import 'features/home/home_screen.dart';
 
 void main() {
-  runApp(FliqApp(tokenStorage: SecureTokenStorage()));
+  runApp(
+    FliqApp(
+      tokenStorage: SecureTokenStorage(),
+      push: FirebasePushMessaging.ifConfigured(),
+    ),
+  );
 }
 
 class FliqApp extends StatelessWidget {
@@ -22,6 +28,7 @@ class FliqApp extends StatelessWidget {
     required this.tokenStorage,
     this.apiClient,
     this.realtimeConnector,
+    this.push,
   });
 
   final TokenStorage tokenStorage;
@@ -32,6 +39,10 @@ class FliqApp extends StatelessWidget {
   /// Tests pass a fake live-updates connection.
   final RealtimeConnector? realtimeConnector;
 
+  /// Push notifications; null turns them off (tests). The real app uses
+  /// Firebase when the build has its settings.
+  final PushMessaging? push;
+
   @override
   Widget build(BuildContext context) {
     final client =
@@ -41,6 +52,7 @@ class FliqApp extends StatelessWidget {
       providers: [
         Provider<ApiClient>.value(value: client),
         Provider<RealtimeConnector?>.value(value: realtimeConnector),
+        Provider<PushMessaging?>.value(value: push),
         Provider<FliqApi>(create: (_) => FliqApi(client)),
         Provider<UploadsApi>(create: (_) => UploadsApi(client)),
         Provider<AuthRepository>(

@@ -23,6 +23,10 @@ class AuthState extends ChangeNotifier {
   String? error;
   bool isLoading = false;
 
+  /// Runs once just before signing out while still signed in (the home
+  /// screen uses it to stop pushes to this phone).
+  Future<void> Function()? beforeLogout;
+
   Future<void> bootstrap() async {
     user = await repository.fetchCurrentUser();
     status = user != null
@@ -54,6 +58,15 @@ class AuthState extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    final hook = beforeLogout;
+    beforeLogout = null;
+    if (hook != null) {
+      try {
+        await hook().timeout(const Duration(seconds: 5));
+      } catch (_) {
+        // Signing out must work offline too.
+      }
+    }
     await repository.logout();
     user = null;
     status = AuthStatus.unauthenticated;

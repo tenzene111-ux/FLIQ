@@ -111,6 +111,7 @@ class FakeFliqServer {
       });
     if (RegExp(r'^/users/\w+/follow$').hasMatch(path))
       return json({'status': r.method == 'POST' ? 'accepted' : 'none'});
+    if (path == '/push/devices') return json({'ok': true});
     if (path == '/unread-counts')
       return json({'notifications': unreadNotifications, 'messages': 1});
     if (path == '/realtime/session')
