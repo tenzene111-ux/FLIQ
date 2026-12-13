@@ -1,4 +1,8 @@
-import { RtcTokenBuilder, RtcRole } from "agora-token";
+import agoraTokenPackage from "agora-token";
+
+// agora-token is a CommonJS package: take its parts from the default export so
+// this file also loads in the API's plain-Node ES modules (backend/src/core).
+const { RtcTokenBuilder, RtcRole } = agoraTokenPackage;
 
 /**
  * Agora carries live video for rooms started from the phone apps: the host,

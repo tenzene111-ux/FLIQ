@@ -7,11 +7,14 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SHARED = ["serialize", "social", "ranking", "recommend", "moderation", "kv", "rate-limit", "presence", "live-events", "supabase-auth"];
+const SHARED = ["serialize", "social", "ranking", "recommend", "moderation", "kv", "rate-limit", "presence", "live-events", "supabase-auth", "live-chat", "agora", "pk", "wallet", "ledger", "live-access", "money-rules"];
 const IMPORTS = [
   [`from "@/lib/db";`, `from "../prisma/client.js";`],
   [`from "@/lib/kv";`, `from "./kv.js";`],
   [`from "@/lib/captions";`, `from "./captions.js";`],
+  [`from "@/lib/agora";`, `from "./agora.js";`],
+  [`from "@/lib/live-chat";`, `from "./live-chat.js";`],
+  [`from "@/lib/ledger";`, `from "./ledger.js";`],
 ];
 
 const write = process.argv.includes("--write");

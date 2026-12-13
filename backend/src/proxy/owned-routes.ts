@@ -5,13 +5,21 @@
  *
  * To move a route over: add it here and add its controller.
  */
+import { isSharedKvConfigured } from '../core/kv.js';
+
 type Method = 'GET' | 'POST' | 'DELETE' | 'PATCH' | 'PUT';
 
 const SEGMENT = '[^/]+';
 // Fixed website routes that sit where /api/users/:username would match.
 const USERNAME = '(?!(?:me|blocked|suggested)(?:/|$))[^/]+';
 
-const OWNED: [Method[], RegExp][] = [
+// LIVE chat, viewers joining, pinned messages and gifts are shared through
+// Redis (Upstash). Until the API has the same Redis as the website, those
+// routes stay on the website, or the two would each see half of a room.
+const sharedStore = isSharedKvConfigured;
+const agoraKeys = () => Boolean(process.env.AGORA_APP_ID && process.env.AGORA_APP_CERTIFICATE);
+
+const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   [['GET'], /^\/api\/health$/],
   [['GET'], /^\/api\/auth\/me$/],
   [['GET'], /^\/api\/videos\/feed$/],
@@ -22,10 +30,22 @@ const OWNED: [Method[], RegExp][] = [
   [['GET'], new RegExp(`^/api/users/${USERNAME}$`)],
   [['GET'], new RegExp(`^/api/users/${USERNAME}/videos$`)],
   [['POST', 'DELETE'], new RegExp(`^/api/users/${USERNAME}/follow$`)],
+  // Phase 6: LIVE rooms, gifts and wallet balance.
+  [['GET'], /^\/api\/gifts$/],
+  [['GET'], /^\/api\/wallet$/],
+  [['GET'], /^\/api\/live$/],
+  [['GET'], new RegExp(`^/api/live/${SEGMENT}$`), sharedStore],
+  [['GET', 'POST'], new RegExp(`^/api/live/${SEGMENT}/chat$`), sharedStore],
+  [['POST', 'DELETE'], new RegExp(`^/api/live/${SEGMENT}/join$`), sharedStore],
+  [['GET'], new RegExp(`^/api/live/${SEGMENT}/rtc$`), agoraKeys],
+  [['GET'], new RegExp(`^/api/live/${SEGMENT}/stage$`), sharedStore],
+  [['POST'], new RegExp(`^/api/live/${SEGMENT}/gifts$`), sharedStore],
 ];
 
 /** True if this API handles the request itself. `path` excludes the query string. */
 export function isOwnedRoute(method: string, path: string) {
   const p = path.length > 1 ? path.replace(/\/+$/, '') : path;
-  return OWNED.some(([methods, re]) => (methods as string[]).includes(method.toUpperCase()) && re.test(p));
+  return OWNED.some(
+    ([methods, re, when]) => (methods as string[]).includes(method.toUpperCase()) && re.test(p) && (!when || when()),
+  );
 }
