@@ -7,6 +7,7 @@ import 'core/config/app_config.dart';
 import 'core/data/fliq_api.dart';
 import 'core/data/uploads_api.dart';
 import 'core/networking/api_client.dart';
+import 'core/realtime/live_updates.dart';
 import 'core/storage/token_storage.dart';
 import 'features/auth/login_screen.dart';
 import 'features/home/home_screen.dart';
@@ -16,12 +17,20 @@ void main() {
 }
 
 class FliqApp extends StatelessWidget {
-  const FliqApp({super.key, required this.tokenStorage, this.apiClient});
+  const FliqApp({
+    super.key,
+    required this.tokenStorage,
+    this.apiClient,
+    this.realtimeConnector,
+  });
 
   final TokenStorage tokenStorage;
 
   /// Tests pass a client backed by a fake server.
   final ApiClient? apiClient;
+
+  /// Tests pass a fake live-updates connection.
+  final RealtimeConnector? realtimeConnector;
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +40,7 @@ class FliqApp extends StatelessWidget {
     return MultiProvider(
       providers: [
         Provider<ApiClient>.value(value: client),
+        Provider<RealtimeConnector?>.value(value: realtimeConnector),
         Provider<FliqApi>(create: (_) => FliqApi(client)),
         Provider<UploadsApi>(create: (_) => UploadsApi(client)),
         Provider<AuthRepository>(

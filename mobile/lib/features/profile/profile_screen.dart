@@ -7,6 +7,7 @@ import '../../core/models/profile.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
+import '../inbox/chat_screen.dart';
 import '../feed/video_page.dart';
 
 /// A creator's page: picture, follower stats, follow button and their videos.
@@ -51,6 +52,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
       });
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
+    }
+  }
+
+  Future<void> _openChat() async {
+    final p = _profile;
+    if (p == null) return;
+    setState(() => _busy = true);
+    try {
+      final id = await context.read<FliqApi>().conversationWith(
+        p.user.username,
+      );
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => ChatScreen(
+            conversationId: id,
+            title: p.user.displayName,
+            username: p.user.username,
+            avatarUrl: p.user.avatarUrl,
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -167,26 +197,40 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 const SizedBox(height: 16),
                 if (!p.isOwn)
-                  SizedBox(
-                    width: 180,
-                    child: p.followStatus == 'none'
-                        ? FilledButton(
-                            key: const Key('follow_button'),
-                            style: FilledButton.styleFrom(
-                              backgroundColor: const Color(0xFFFE2C55),
-                            ),
-                            onPressed: _busy ? null : _toggleFollow,
-                            child: const Text('Follow'),
-                          )
-                        : OutlinedButton(
-                            key: const Key('follow_button'),
-                            onPressed: _busy ? null : _toggleFollow,
-                            child: Text(
-                              p.followStatus == 'pending'
-                                  ? 'Requested'
-                                  : 'Following',
-                            ),
-                          ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 150,
+                        child: p.followStatus == 'none'
+                            ? FilledButton(
+                                key: const Key('follow_button'),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: const Color(0xFFFE2C55),
+                                ),
+                                onPressed: _busy ? null : _toggleFollow,
+                                child: const Text('Follow'),
+                              )
+                            : OutlinedButton(
+                                key: const Key('follow_button'),
+                                onPressed: _busy ? null : _toggleFollow,
+                                child: Text(
+                                  p.followStatus == 'pending'
+                                      ? 'Requested'
+                                      : 'Following',
+                                ),
+                              ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: 120,
+                        child: OutlinedButton(
+                          key: const Key('message_button'),
+                          onPressed: _busy ? null : _openChat,
+                          child: const Text('Message'),
+                        ),
+                      ),
+                    ],
                   ),
                 if (p.user.bio?.isNotEmpty ?? false)
                   Padding(

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import '../models/comment.dart';
+import '../models/inbox.dart';
 import '../models/live.dart';
 import '../models/profile.dart';
 import '../models/video.dart';
@@ -92,6 +93,73 @@ class FliqApi {
         : await client.delete('/users/$username/follow');
     return (data['status'] as String?) ?? (follow ? 'accepted' : 'none');
   }
+
+  // ---- Inbox: messages and notifications ----
+
+  /// [tab] is 'messages' or 'requests' (people you don't follow back yet).
+  Future<List<ConversationSummary>> conversations({
+    String tab = 'messages',
+    String? myId,
+  }) async {
+    final data = await client.get('/conversations', query: {'tab': tab});
+    return ((data['conversations'] as List?) ?? const [])
+        .map(
+          (c) => ConversationSummary.fromJson(
+            (c as Map).cast<String, dynamic>(),
+            myId: myId,
+          ),
+        )
+        .toList();
+  }
+
+  Future<List<ChatMessage>> messages(String conversationId) async {
+    final data = await client.get('/conversations/$conversationId/messages');
+    return ((data['messages'] as List?) ?? const [])
+        .map((m) => ChatMessage.fromJson((m as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<ChatMessage> sendMessage(String conversationId, String text) async {
+    final data = await client.post(
+      '/conversations/$conversationId/messages',
+      body: {'type': 'text', 'text': text},
+    );
+    return ChatMessage.fromJson(
+      (data['message'] as Map).cast<String, dynamic>(),
+    );
+  }
+
+  Future<void> markConversationRead(String conversationId) =>
+      client.post('/conversations/$conversationId/read');
+
+  /// Opens (or creates) the one-to-one chat with [username]; returns its id.
+  Future<String> conversationWith(String username) async =>
+      (await client.post('/conversations/with/$username'))['conversationId']
+          as String;
+
+  Future<List<FliqNotification>> notifications() async {
+    final data = await client.get('/notifications');
+    return ((data['notifications'] as List?) ?? const [])
+        .map(
+          (n) => FliqNotification.fromJson((n as Map).cast<String, dynamic>()),
+        )
+        .toList();
+  }
+
+  Future<void> markAllNotificationsRead() =>
+      client.post('/notifications/read-all');
+
+  Future<UnreadCounts> unreadCounts() async {
+    final data = await client.get('/unread-counts');
+    return UnreadCounts(
+      notifications: (data['notifications'] as num?)?.toInt() ?? 0,
+      messages: (data['messages'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// Where to listen for live updates: {enabled, url, key, topic}.
+  Future<Map<String, dynamic>> realtimeInfo() =>
+      client.get('/realtime/session', query: {'token': 'none'});
 
   // ---- LIVE ----
 

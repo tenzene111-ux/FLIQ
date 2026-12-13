@@ -190,6 +190,17 @@ class ApiClient {
     return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
   }
 
+  /// A fresh Supabase access token (renewed if needed), or null when this
+  /// sign-in has no Supabase session. Live updates need one.
+  Future<String?> supabaseAccessToken() async {
+    final session = await tokenStorage.readSupabaseSession();
+    if (session == null) return null;
+    if (!session.expiresSoon(_clock())) return session.accessToken;
+    final fresh = await (_refreshing ??= _refresh(session)
+        .whenComplete(() => _refreshing = null));
+    return fresh?.accessToken;
+  }
+
   /// The token to send: a fresh Supabase access token if there's a Supabase
   /// session (renewed when it has under a minute left), else the FLIQ token.
   Future<String?> _bearerToken() async {

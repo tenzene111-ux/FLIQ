@@ -38,6 +38,19 @@ Map<String, dynamic> videoJson(
 /// A tiny stand-in for the FLIQ server's /api routes, recording every request.
 class FakeFliqServer {
   final requests = <http.Request>[];
+  int unreadNotifications = 2;
+  bool realtimeEnabled = false;
+  final chat = <Map<String, dynamic>>[
+    {
+      'id': 'm1',
+      'conversationId': 'conv1',
+      'type': 'text',
+      'text': 'Hey Alice!',
+      'isDeleted': false,
+      'createdAt': '2026-12-12T10:00:00Z',
+      'sender': userJson(id: 'id-bob', username: 'bob'),
+    },
+  ];
   String? validToken = 'tok-1';
 
   late final client = MockClient((r) async {
@@ -98,6 +111,81 @@ class FakeFliqServer {
       });
     if (RegExp(r'^/users/\w+/follow$').hasMatch(path))
       return json({'status': r.method == 'POST' ? 'accepted' : 'none'});
+    if (path == '/unread-counts')
+      return json({'notifications': unreadNotifications, 'messages': 1});
+    if (path == '/realtime/session')
+      return json(
+        realtimeEnabled
+            ? {
+                'enabled': true,
+                'url': 'https://x.supabase.co',
+                'key': 'pk',
+                'topic': 'user:abc',
+              }
+            : {'enabled': false},
+      );
+    if (path == '/conversations') {
+      if (r.url.queryParameters['tab'] == 'requests')
+        return json({'conversations': []});
+      return json({
+        'conversations': [
+          {
+            'id': 'conv1',
+            'isGroup': false,
+            'user': userJson(id: 'id-bob', username: 'bob'),
+            'online': false,
+            'lastMessage': {
+              'text': chat.last['text'],
+              'type': 'text',
+              'createdAt': chat.last['createdAt'],
+              'senderId': (chat.last['sender'] as Map)['id'],
+            },
+            'unreadCount': 1,
+          },
+        ],
+      });
+    }
+    if (path == '/conversations/with/bob')
+      return json({'conversationId': 'conv1'});
+    if (path == '/conversations/conv1/messages') {
+      if (r.method == 'POST') {
+        final m = {
+          'id': 'm${chat.length + 1}',
+          'conversationId': 'conv1',
+          'type': 'text',
+          'text': (jsonDecode(r.body) as Map)['text'],
+          'isDeleted': false,
+          'createdAt': DateTime.now().toUtc().toIso8601String(),
+          'sender': userJson(),
+        };
+        chat.add(m);
+        return json({'message': m}, 201);
+      }
+      return json({'messages': chat});
+    }
+    if (path == '/conversations/conv1/read') return json({'ok': true});
+    if (path == '/notifications') {
+      return json({
+        'notifications': [
+          {
+            'id': 'n1',
+            'type': 'follow',
+            'isRead': unreadNotifications == 0,
+            'createdAt': '2026-12-12T09:00:00Z',
+            'commentText': null,
+            'actor': userJson(id: 'id-bob', username: 'bob'),
+            'secondActor': null,
+            'othersCount': 0,
+            'video': null,
+            'liveStream': null,
+          },
+        ],
+      });
+    }
+    if (path == '/notifications/read-all') {
+      unreadNotifications = 0;
+      return json({'ok': true});
+    }
     if (path == '/live' && r.method == 'GET') {
       return json({
         'streams': [
