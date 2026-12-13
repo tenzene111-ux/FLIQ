@@ -29,16 +29,29 @@ abstract class PushMessaging {
   String get platform;
 }
 
-/// Firebase settings, set at build time (from the Firebase console):
+/// Firebase settings (project "fliq-b355e"; values from google-services.json,
+/// which aren't secret: they ship inside every app). Override at build time:
 ///   --dart-define=FIREBASE_PROJECT_ID=... --dart-define=FIREBASE_SENDER_ID=...
 ///   --dart-define=FIREBASE_API_KEY=... --dart-define=FIREBASE_ANDROID_APP_ID=...
 ///   --dart-define=FIREBASE_IOS_APP_ID=...
-/// Push is off when they're missing.
+/// Push is off where an app id is missing (iPhone until FIREBASE_IOS_APP_ID is set).
 class FirebaseConfig {
-  static const projectId = String.fromEnvironment('FIREBASE_PROJECT_ID');
-  static const senderId = String.fromEnvironment('FIREBASE_SENDER_ID');
-  static const apiKey = String.fromEnvironment('FIREBASE_API_KEY');
-  static const androidAppId = String.fromEnvironment('FIREBASE_ANDROID_APP_ID');
+  static const projectId = String.fromEnvironment(
+    'FIREBASE_PROJECT_ID',
+    defaultValue: 'fliq-b355e',
+  );
+  static const senderId = String.fromEnvironment(
+    'FIREBASE_SENDER_ID',
+    defaultValue: '819655946736',
+  );
+  static const apiKey = String.fromEnvironment(
+    'FIREBASE_API_KEY',
+    defaultValue: 'AIzaSyC86vvqtIZQR_9awPk1YiEFmlDKn18nJXw',
+  );
+  static const androidAppId = String.fromEnvironment(
+    'FIREBASE_ANDROID_APP_ID',
+    defaultValue: '1:819655946736:android:d98c87854547c1649b2d35',
+  );
   static const iosAppId = String.fromEnvironment('FIREBASE_IOS_APP_ID');
   static const iosApiKey = String.fromEnvironment('FIREBASE_IOS_API_KEY');
 

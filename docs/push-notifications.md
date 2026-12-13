@@ -37,8 +37,10 @@ Inbox.
 
 ## App build settings
 
-The app turns push on when these are set at build time (values from
-`google-services.json`):
+The Android values of the FLIQ Firebase project (`fliq-b355e`) are built into
+the app (`mobile/lib/core/push/push_messaging.dart`). Override them, or add the
+iPhone app id, at build time (values from `google-services.json` /
+`GoogleService-Info.plist`):
 
 ```
 --dart-define=FIREBASE_PROJECT_ID=<project_info.project_id>
