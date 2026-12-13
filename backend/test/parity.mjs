@@ -130,7 +130,13 @@ async function liveChecks(host, viewer) {
     body: { title: "Parity live", category: "Chat", giftsEnabled: true, guestsEnabled: true, videoProvider: "agora" },
   });
   const liveId = started.data?.stream?.id;
-  check("a phone LIVE starts (through the website)", started.status === 201 && Boolean(liveId), `status ${started.status}`);
+  check("a phone LIVE starts on the API", started.status === 201 && started.servedBy === "fliq-api" && Boolean(liveId), `status ${started.status}, served by ${started.servedBy}`);
+  const again = await call(API, host, "/api/live", { method: "POST", body: { title: "Second", category: "Chat", videoProvider: "agora" } });
+  const [wBad, aBad] = await Promise.all(
+    [WEBSITE, API].map((base) => call(base, host, "/api/live", { method: "POST", body: { category: "Chat" } })),
+  );
+  check("LIVE without a title refused like the website", aBad.servedBy === "fliq-api" && aBad.status === 422 && JSON.stringify(wBad.data) === JSON.stringify(aBad.data));
+  check("starting twice returns the same LIVE", again.status === 200 && again.data?.stream?.id === liveId);
   if (!liveId) return;
   try {
     await same("LIVE list", viewer, "/api/live");
@@ -191,12 +197,135 @@ async function liveChecks(host, viewer) {
       await db.$disconnect();
     }
 
+    await same("wallet history", viewer, "/api/wallet/transactions");
+    await same("host's wallet history", host, "/api/wallet/transactions");
+    await same("wallet history, page 2", viewer, "/api/wallet/transactions?offset=30");
+
+    await guestChecks(host, viewer, liveId);
+    await pkChecks(host, liveId);
+
     const left = await call(API, viewer, `/api/live/${liveId}/join`, { method: "DELETE" });
     check("leave", left.status === 200 && left.servedBy === "fliq-api");
   } finally {
     const ended = await call(API, host, `/api/live/${liveId}/end`, { method: "POST" });
-    check("the LIVE ends (through the website)", ended.status === 200, `status ${ended.status}`);
+    const keys = Object.keys(ended.data?.summary ?? {}).sort().join(",");
+    check(
+      "the LIVE ends on the API with a summary",
+      ended.status === 200 && ended.servedBy === "fliq-api" && keys === "chatCount,coinsEarned,durationSec,newFollowers,peakViewerCount,reactionCount,totalViewers,uniqueViewers",
+      `status ${ended.status}, keys ${keys}`,
+    );
+    await same("ended LIVE", viewer, `/api/live/${liveId}`);
   }
+  await scheduledChecks(host);
+}
+
+async function guestChecks(host, viewer, liveId) {
+  const viewerName = (await call(API, viewer, "/api/auth/me")).data.user.username;
+  const ava = await token("ava@fliq.app");
+
+  const notHost = await call(API, viewer, `/api/live/${liveId}/guests/invite`, { method: "POST", body: { username: "ava_miller" } });
+  check("only the host can invite", notHost.status === 403 && notHost.servedBy === "fliq-api");
+  const hostAsks = await call(API, host, `/api/live/${liveId}/guests/request`, { method: "POST" });
+  check("host can't ask to join their own stage", hostAsks.status === 400 && hostAsks.data?.error === "You're already hosting");
+
+  const asked = await call(API, viewer, `/api/live/${liveId}/guests/request`, { method: "POST" });
+  check("viewer asks to join the stage", asked.status === 201 && asked.data?.participant?.status === "requested", `status ${asked.status}`);
+  const askedAgain = await call(API, viewer, `/api/live/${liveId}/guests/request`, { method: "POST" });
+  check("asking twice keeps one request", askedAgain.status === 200 && askedAgain.data?.participant?.id === asked.data?.participant?.id);
+  await same("stage with a request, as host", host, `/api/live/${liveId}/stage`);
+
+  const accepted = await call(API, host, `/api/live/${liveId}/guests/invite`, { method: "POST", body: { username: viewerName } });
+  check("host accepts the request: viewer is on stage", accepted.status === 201 && accepted.data?.participant?.status === "accepted");
+  const dup = await call(API, host, `/api/live/${liveId}/guests/invite`, { method: "POST", body: { username: viewerName } });
+  check("inviting someone on stage again is refused", dup.status === 409);
+
+  const muted = await call(API, host, `/api/live/${liveId}/guests/${viewerName}/mute`, { method: "POST" });
+  check("host mutes a guest", muted.status === 200 && muted.data?.mutedByHost === true);
+  await same("stage with a muted guest", viewer, `/api/live/${liveId}/stage`);
+  const unmuted = await call(API, host, `/api/live/${liveId}/guests/${viewerName}/mute`, { method: "DELETE" });
+  check("host unmutes a guest", unmuted.status === 200 && unmuted.data?.mutedByHost === false);
+  const guestMutes = await call(API, viewer, `/api/live/${liveId}/guests/${viewerName}/mute`, { method: "POST" });
+  check("a guest can't mute", guestMutes.status === 403);
+
+  const invited = await call(API, host, `/api/live/${liveId}/guests/invite`, { method: "POST", body: { username: "ava_miller" } });
+  check("host invites a viewer", invited.status === 201 && invited.data?.participant?.status === "invited", `status ${invited.status}`);
+  const declined = await call(API, ava, `/api/live/${liveId}/guests/respond`, { method: "POST", body: { accept: false } });
+  check("invite declined", declined.status === 200 && declined.data?.participant?.status === "declined");
+  const none = await call(API, ava, `/api/live/${liveId}/guests/respond`, { method: "POST", body: { accept: true } });
+  check("no invite left to answer", none.status === 404 && none.data?.error === "No pending invite for this live");
+  await call(API, host, `/api/live/${liveId}/guests/invite`, { method: "POST", body: { username: "ava_miller" } });
+  const joinedStage = await call(API, ava, `/api/live/${liveId}/guests/respond`, { method: "POST", body: { accept: true } });
+  check("invite accepted: on stage", joinedStage.status === 200 && joinedStage.data?.participant?.status === "accepted");
+  const onWebsite = await call(WEBSITE, host, `/api/live/${liveId}/chat`);
+  check("website sees the 'joined as a guest' message", onWebsite.data?.events?.some((e) => e.text === "joined as a guest"));
+  await same("stage with two guests", host, `/api/live/${liveId}/stage`);
+
+  const removed = await call(API, host, `/api/live/${liveId}/guests/ava_miller`, { method: "DELETE" });
+  check("host removes a guest", removed.status === 200 && removed.data?.ok === true);
+  const gone = await call(API, host, `/api/live/${liveId}/guests/ava_miller`, { method: "DELETE" });
+  check("removing them again: not a guest", gone.status === 404 && gone.data?.error === "This user isn't an active guest");
+  const leftStage = await call(API, viewer, `/api/live/${liveId}/guests/${viewerName}`, { method: "DELETE" });
+  check("a guest leaves the stage", leftStage.status === 200);
+  const reask = await call(API, viewer, `/api/live/${liveId}/guests/request`, { method: "POST" });
+  const cancel = await call(API, viewer, `/api/live/${liveId}/guests/request`, { method: "DELETE" });
+  check("a request can be taken back", reask.status === 201 && cancel.status === 200 && cancel.data?.ok === true);
+  await same("stage after everyone left", host, `/api/live/${liveId}/stage`);
+}
+
+async function pkChecks(host, liveId) {
+  const ava = await token("ava@fliq.app");
+  await same("PK candidates without a LIVE", ava, "/api/pk/candidates");
+  const room = await call(API, ava, "/api/live", { method: "POST", body: { title: "Ava PK", category: "Chat", giftsEnabled: true, videoProvider: "agora" } });
+  const roomId = room.data?.stream?.id;
+  check("a second host goes LIVE", room.status === 201 && Boolean(roomId));
+  if (!roomId) return;
+  try {
+    await same("PK candidates", host, "/api/pk/candidates");
+    const self = await call(API, host, "/api/pk", { method: "POST", body: { opponentRoomId: liveId } });
+    check("can't battle yourself", self.status === 400 && self.data?.error === "You can't battle yourself");
+    const badLength = await call(API, host, "/api/pk", { method: "POST", body: { opponentRoomId: roomId, durationSec: 7 } });
+    check("odd PK length refused", badLength.status === 422);
+
+    const challenged = await call(API, host, "/api/pk", { method: "POST", body: { opponentRoomId: roomId, durationSec: 180 } });
+    const pkId = challenged.data?.battle?.id;
+    check("host challenges to a PK", challenged.status === 201 && challenged.servedBy === "fliq-api" && Boolean(pkId), `status ${challenged.status}`);
+    const twice = await call(API, host, "/api/pk", { method: "POST", body: { opponentRoomId: roomId } });
+    check("no second PK while one is pending", twice.status === 409);
+    const wrong = await call(API, host, `/api/pk/${pkId}/respond`, { method: "POST", body: { accept: true } });
+    check("only the challenged host can answer", wrong.status === 404);
+    const started = await call(API, ava, `/api/pk/${pkId}/respond`, { method: "POST", body: { accept: true } });
+    check("PK accepted: clock starts", started.status === 200 && started.data?.battle?.status === "active");
+    await same("stage during a PK", host, `/api/live/${liveId}/stage`);
+    await same("other room's stage during a PK", ava, `/api/live/${roomId}/stage`);
+    const ended = await call(API, ava, `/api/pk/${pkId}/end`, { method: "POST" });
+    check("PK ended early", ended.status === 200 && ended.data?.battle?.status === "ended", `status ${ended.status} ${ended.data?.battle?.status}`);
+
+    const second = await call(API, ava, "/api/pk", { method: "POST", body: { opponentRoomId: liveId } });
+    const cancelled = await call(API, ava, `/api/pk/${second.data?.battle?.id}/end`, { method: "POST" });
+    check("an unanswered PK invite can be cancelled", second.status === 201 && cancelled.status === 200 && cancelled.data?.ok === true);
+  } finally {
+    await call(API, ava, `/api/live/${roomId}/end`, { method: "POST" });
+  }
+}
+
+async function scheduledChecks(host) {
+  const when = new Date(Date.now() + 3600_000).toISOString();
+  const past = await call(API, host, "/api/live", { method: "POST", body: { title: "Later", category: "Chat", scheduledFor: new Date(Date.now() - 60_000).toISOString() } });
+  check("scheduling in the past is refused", past.status === 422 && past.data?.error === "Pick a time in the future");
+  const scheduled = await call(API, host, "/api/live", { method: "POST", body: { title: "Later", category: "Chat", scheduledFor: when } });
+  const id = scheduled.data?.stream?.id;
+  check("a LIVE is scheduled", scheduled.status === 201 && scheduled.data?.stream?.status === "scheduled");
+  if (!id) return;
+  await same("scheduled LIVEs include it", host, "/api/live?status=scheduled");
+  const viewer = await token("noah@fliq.app");
+  const notHost = await call(API, viewer, `/api/live/${id}/go-live`, { method: "POST" });
+  check("only the host can start it", notHost.status === 403);
+  const live = await call(API, host, `/api/live/${id}/go-live`, { method: "POST" });
+  check("the scheduled LIVE starts", live.status === 200 && live.data?.stream?.status === "live");
+  const twice = await call(API, host, `/api/live/${id}/go-live`, { method: "POST" });
+  check("it can't start twice", twice.status === 400);
+  const ended = await call(API, host, `/api/live/${id}/end`, { method: "POST" });
+  check("and ends", ended.status === 200);
 }
 
 main()

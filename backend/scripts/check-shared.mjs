@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SHARED = ["serialize", "social", "ranking", "recommend", "moderation", "kv", "rate-limit", "presence", "live-events", "supabase-auth", "live-chat", "agora", "pk", "wallet", "ledger", "live-access", "money-rules"];
+const SHARED = ["serialize", "social", "ranking", "recommend", "moderation", "kv", "rate-limit", "presence", "live-events", "supabase-auth", "live-chat", "agora", "pk", "wallet", "ledger", "live-access", "money-rules", "notify-live", "live-video"];
 const IMPORTS = [
   [`from "@/lib/db";`, `from "../prisma/client.js";`],
   [`from "@/lib/kv";`, `from "./kv.js";`],

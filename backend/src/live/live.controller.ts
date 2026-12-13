@@ -26,8 +26,8 @@ import { coinsToDiamonds } from '../core/money-rules.js';
 
 // Phase 6: ports of the website's LIVE routes that apps call most often (the
 // room list, joining, chat and stage polling, room passes, gifts), with the
-// same rules and responses. Starting, ending and managing a LIVE still go to
-// the website through the proxy.
+// same rules and responses. Starting, ending and guests are in
+// host.controller.ts, PK battles in pk.controller.ts.
 
 const BRIEF_USER = { id: true, username: true, displayName: true, avatarUrl: true, isVerified: true } as const;
 const chatSchema = z.object({ type: z.enum(['chat', 'reaction']), text: z.string().max(300).optional(), emoji: z.string().max(8).optional() });

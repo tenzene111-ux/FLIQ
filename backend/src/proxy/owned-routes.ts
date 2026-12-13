@@ -40,6 +40,17 @@ const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   [['GET'], new RegExp(`^/api/live/${SEGMENT}/rtc$`), agoraKeys],
   [['GET'], new RegExp(`^/api/live/${SEGMENT}/stage$`), sharedStore],
   [['POST'], new RegExp(`^/api/live/${SEGMENT}/gifts$`), sharedStore],
+  // Phase 6 part 2: starting, ending and running a LIVE, PK battles, wallet history.
+  [['GET'], /^\/api\/wallet\/transactions$/],
+  [['POST'], /^\/api\/live$/, sharedStore],
+  [['POST'], new RegExp(`^/api/live/${SEGMENT}/(?:go-live|end)$`), sharedStore],
+  [['POST'], new RegExp(`^/api/live/${SEGMENT}/guests/(?:invite|respond)$`), sharedStore],
+  [['POST', 'DELETE'], new RegExp(`^/api/live/${SEGMENT}/guests/request$`), sharedStore],
+  [['DELETE'], new RegExp(`^/api/live/${SEGMENT}/guests/(?!request$|invite$|respond$)${SEGMENT}$`), sharedStore],
+  [['POST', 'DELETE'], new RegExp(`^/api/live/${SEGMENT}/guests/${SEGMENT}/mute$`), sharedStore],
+  [['POST'], /^\/api\/pk$/, sharedStore],
+  [['GET'], /^\/api\/pk\/candidates$/, sharedStore],
+  [['POST'], new RegExp(`^/api/pk/${SEGMENT}/(?:respond|end)$`), sharedStore],
 ];
 
 /** True if this API handles the request itself. `path` excludes the query string. */
