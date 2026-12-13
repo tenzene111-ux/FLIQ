@@ -6,7 +6,7 @@ import { getOrCreateWallet } from "@/lib/wallet";
 import { pushLiveEvent } from "@/lib/live-chat";
 import { logLiveEvent } from "@/lib/live-events";
 import { moveAll, InsufficientFundsError } from "@/lib/ledger";
-import { coinsToDiamonds } from "@/lib/creator-money";
+import { coinsToDiamonds } from "@/lib/money-rules";
 import { addGiftToBattle } from "@/lib/pk";
 
 // requestId: a random id the app makes once per tap. If the same request

@@ -2,6 +2,8 @@
 // answer as the website. Needs both running on the same database with the
 // website's demo data (`npm run db:seed` at the repository root):
 //   WEBSITE=http://localhost:3000 API=http://localhost:4000 node test/parity.mjs
+import { PrismaClient } from "@prisma/client";
+
 const WEBSITE = process.env.WEBSITE || "http://localhost:3000";
 const API = process.env.API || "http://localhost:4000";
 const PASSWORD = "Password123!";
@@ -117,6 +119,84 @@ async function main() {
   const spam = await call(API, noah, `/api/videos/${video.id}/comments`, { method: "POST", body: { text: "@a @b @c @d @e @f @g buy now" } });
   check("spam blocked like the website", spam.status === 422);
   await same("comments after posting", noah, `/api/videos/${video.id}/comments`);
+
+  await liveChecks(demo, noah);
+}
+
+// Phase 6: LIVE rooms, chat, stage, room passes, gifts and wallet.
+async function liveChecks(host, viewer) {
+  const started = await call(API, host, "/api/live", {
+    method: "POST",
+    body: { title: "Parity live", category: "Chat", giftsEnabled: true, guestsEnabled: true, videoProvider: "agora" },
+  });
+  const liveId = started.data?.stream?.id;
+  check("a phone LIVE starts (through the website)", started.status === 201 && Boolean(liveId), `status ${started.status}`);
+  if (!liveId) return;
+  try {
+    await same("LIVE list", viewer, "/api/live");
+    await same("LIVE list, signed out", null, "/api/live");
+    await same("scheduled LIVEs", viewer, "/api/live?status=scheduled");
+    await same("one LIVE", viewer, `/api/live/${liveId}`);
+    await same("one LIVE, as host", host, `/api/live/${liveId}`);
+    await same("missing LIVE", viewer, "/api/live/nope");
+    await same("stage, as viewer", viewer, `/api/live/${liveId}/stage`);
+    await same("stage, as host", host, `/api/live/${liveId}/stage`);
+    await same("gift catalog", null, "/api/gifts");
+
+    const joined = await call(API, viewer, `/api/live/${liveId}/join`, { method: "POST" });
+    check("join", joined.status === 200 && joined.servedBy === "fliq-api" && joined.data?.viewerCount >= 1);
+    const text = `live parity ${Date.now()}`;
+    const chat = await call(API, viewer, `/api/live/${liveId}/chat`, { method: "POST", body: { type: "chat", text } });
+    check("chat message", chat.status === 201 && chat.data?.event?.text === text);
+    const react = await call(API, viewer, `/api/live/${liveId}/chat`, { method: "POST", body: { type: "reaction", emoji: "❤️" } });
+    check("reaction", react.status === 201 && react.data?.event?.type === "reaction");
+    const onWebsite = await call(WEBSITE, host, `/api/live/${liveId}/chat`);
+    check("website sees the chat message", onWebsite.data?.events?.some((e) => e.text === text));
+    await same("chat events", host, `/api/live/${liveId}/chat`);
+    const bad = await call(API, viewer, `/api/live/${liveId}/chat`, { method: "POST", body: { type: "shout" } });
+    check("bad chat rejected like the website", bad.status === 422 && bad.data?.error === "Invalid message");
+
+    const [wPass, aPass] = await Promise.all([call(WEBSITE, viewer, `/api/live/${liveId}/rtc`), call(API, viewer, `/api/live/${liveId}/rtc`)]);
+    const strip = (p) => ({ ...p, token: typeof p?.token === "string" && p.token.length > 20 });
+    check(
+      "room pass matches the website (viewer can only watch)",
+      aPass.servedBy === "fliq-api" && aPass.status === 200 && JSON.stringify(strip(wPass.data)) === JSON.stringify(strip(aPass.data)) && aPass.data.role === "subscriber",
+      `website ${wPass.status}, API ${aPass.status}`,
+    );
+    const hostPass = await call(API, host, `/api/live/${liveId}/rtc`);
+    check("host's room pass can send video", hostPass.data?.role === "publisher");
+
+    // Gifts: the ledger refuses without coins, then a credited gift goes through once.
+    const gifts = (await call(API, null, "/api/gifts")).data?.gifts ?? [];
+    const cheapest = [...gifts].sort((a, b) => a.coinCost - b.coinCost)[0];
+    check("there is a gift to send", Boolean(cheapest));
+    if (cheapest) {
+      const db = new PrismaClient();
+      const me = (await call(API, viewer, "/api/auth/me")).data.user;
+      await call(API, viewer, "/api/wallet");
+      await db.userWallet.update({ where: { userId: me.id }, data: { balance: 0 } });
+      const broke = await call(API, viewer, `/api/live/${liveId}/gifts`, { method: "POST", body: { giftId: cheapest.id } });
+      check("no coins: gift refused (402 like the website)", broke.status === 402 && broke.data?.error === "Not enough coins for this gift");
+      await db.userWallet.update({ where: { userId: me.id }, data: { balance: cheapest.coinCost * 2 } });
+      const requestId = `parity-${Date.now()}`;
+      const sent = await call(API, viewer, `/api/live/${liveId}/gifts`, { method: "POST", body: { giftId: cheapest.id, requestId } });
+      check("gift sent", sent.status === 201 && sent.data?.transaction?.coinAmount === cheapest.coinCost, `status ${sent.status}`);
+      const again = await call(API, viewer, `/api/live/${liveId}/gifts`, { method: "POST", body: { giftId: cheapest.id, requestId } });
+      check("the same tap twice is charged once", again.status === 200 && again.data?.duplicate === true && again.data?.transaction?.id === sent.data?.transaction?.id);
+      const wallet = await same("wallet after the gift", viewer, "/api/wallet");
+      check("one gift's coins were taken", wallet?.balance === cheapest.coinCost);
+      await same("host's wallet", host, "/api/wallet");
+      const own = await call(API, host, `/api/live/${liveId}/gifts`, { method: "POST", body: { giftId: cheapest.id } });
+      check("can't gift your own LIVE", own.status === 400 && own.data?.error === "You can't gift your own live");
+      await db.$disconnect();
+    }
+
+    const left = await call(API, viewer, `/api/live/${liveId}/join`, { method: "DELETE" });
+    check("leave", left.status === 200 && left.servedBy === "fliq-api");
+  } finally {
+    const ended = await call(API, host, `/api/live/${liveId}/end`, { method: "POST" });
+    check("the LIVE ends (through the website)", ended.status === 200, `status ${ended.status}`);
+  }
 }
 
 main()

@@ -1,6 +1,25 @@
 import { isOwnedRoute } from './owned-routes.js';
 
 describe('isOwnedRoute', () => {
+  beforeEach(() => {
+    process.env.UPSTASH_REDIS_REST_URL = 'http://redis';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 't';
+    process.env.AGORA_APP_ID = 'a';
+    process.env.AGORA_APP_CERTIFICATE = 'c';
+  });
+  afterEach(() => {
+    for (const k of ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'AGORA_APP_ID', 'AGORA_APP_CERTIFICATE']) delete process.env[k];
+  });
+
+  it('keeps shared LIVE routes on the website until the API has Redis and Agora keys', () => {
+    for (const k of ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'AGORA_APP_ID', 'AGORA_APP_CERTIFICATE']) delete process.env[k];
+    expect(isOwnedRoute('POST', '/api/live/live1/chat')).toBe(false);
+    expect(isOwnedRoute('POST', '/api/live/live1/gifts')).toBe(false);
+    expect(isOwnedRoute('GET', '/api/live/live1/rtc')).toBe(false);
+    expect(isOwnedRoute('GET', '/api/live')).toBe(true);
+    expect(isOwnedRoute('GET', '/api/wallet')).toBe(true);
+  });
+
   it.each([
     ['GET', '/api/health'],
     ['GET', '/api/auth/me'],
@@ -16,6 +35,17 @@ describe('isOwnedRoute', () => {
     ['GET', '/api/users/maya/videos'],
     ['POST', '/api/users/maya/follow'],
     ['DELETE', '/api/users/maya/follow'],
+    ['GET', '/api/gifts'],
+    ['GET', '/api/wallet'],
+    ['GET', '/api/live'],
+    ['GET', '/api/live/live1'],
+    ['GET', '/api/live/live1/chat'],
+    ['POST', '/api/live/live1/chat'],
+    ['POST', '/api/live/live1/join'],
+    ['DELETE', '/api/live/live1/join'],
+    ['GET', '/api/live/live1/rtc'],
+    ['GET', '/api/live/live1/stage'],
+    ['POST', '/api/live/live1/gifts'],
   ])('answers %s %s itself', (method, path) => {
     expect(isOwnedRoute(method, path)).toBe(true);
   });
@@ -31,8 +61,11 @@ describe('isOwnedRoute', () => {
     ['GET', '/api/videos/abc123'],
     ['POST', '/api/videos/abc123/save'],
     ['PUT', '/api/videos/abc123/like'],
-    ['GET', '/api/live'],
-    ['GET', '/api/wallet'],
+    ['POST', '/api/live'],
+    ['POST', '/api/live/live1/end'],
+    ['POST', '/api/live/live1/guests/request'],
+    ['GET', '/api/wallet/transactions'],
+    ['POST', '/api/wallet/purchase'],
     ['GET', '/health'],
   ])('passes %s %s to the website', (method, path) => {
     expect(isOwnedRoute(method, path)).toBe(false);

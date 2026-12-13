@@ -1,0 +1,58 @@
+import { Prisma } from "@prisma/client";
+import { prisma } from "../prisma/client.js";
+import { move } from "./ledger.js";
+
+// Coins come from the one-time starter grant or a real purchase (Stripe on
+// the web; app stores on phones) and are spent on gifts. Gifts turn into
+// diamonds for the host, which creators in the program cash out — see
+// creator-money.ts. All changes go through the ledger (ledger.ts).
+export const STARTER_BALANCE = 500;
+
+export async function getOrCreateWallet(userId: string) {
+  const existing = await prisma.userWallet.findUnique({ where: { userId } });
+  if (existing) return existing;
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.userWallet.create({ data: { userId, balance: 0 } });
+      if (STARTER_BALANCE > 0) await move(tx, { userId, currency: "coins", amount: STARTER_BALANCE, kind: "starter", refId: userId });
+      return tx.userWallet.findUniqueOrThrow({ where: { userId } });
+    });
+  } catch (err) {
+    // Another request created it at the same moment.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      return prisma.userWallet.findUniqueOrThrow({ where: { userId } });
+    }
+    throw err;
+  }
+}
+
+const DEFAULT_GIFTS: { name: string; emoji: string; coinCost: number }[] = [
+  { name: "Rose", emoji: "🌹", coinCost: 10 },
+  { name: "Heart", emoji: "❤️", coinCost: 20 },
+  { name: "Fire", emoji: "🔥", coinCost: 50 },
+  { name: "Star", emoji: "🌟", coinCost: 100 },
+  { name: "Crown", emoji: "👑", coinCost: 500 },
+  { name: "Rocket", emoji: "🚀", coinCost: 1000 },
+];
+
+export async function getGiftCatalog() {
+  const existing = await prisma.gift.findMany({ orderBy: { coinCost: "asc" } });
+  if (existing.length > 0) return existing;
+  await prisma.gift.createMany({ data: DEFAULT_GIFTS, skipDuplicates: true });
+  return prisma.gift.findMany({ orderBy: { coinCost: "asc" } });
+}
+
+const DEFAULT_COIN_PACKAGES: { name: string; coinAmount: number; priceCents: number; sortOrder: number }[] = [
+  { name: "Starter", coinAmount: 100, priceCents: 99, sortOrder: 0 },
+  { name: "Popular", coinAmount: 550, priceCents: 499, sortOrder: 1 },
+  { name: "Value", coinAmount: 1200, priceCents: 999, sortOrder: 2 },
+  { name: "Plus", coinAmount: 2600, priceCents: 1999, sortOrder: 3 },
+  { name: "Mega", coinAmount: 7000, priceCents: 4999, sortOrder: 4 },
+];
+
+export async function getCoinPackages() {
+  const existing = await prisma.coinPackage.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } });
+  if (existing.length > 0) return existing;
+  await prisma.coinPackage.createMany({ data: DEFAULT_COIN_PACKAGES });
+  return prisma.coinPackage.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } });
+}
