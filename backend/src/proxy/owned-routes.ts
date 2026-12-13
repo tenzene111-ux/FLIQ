@@ -52,6 +52,23 @@ const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   [['POST'], /^\/api\/pk$/, sharedStore],
   [['GET'], /^\/api\/pk\/candidates$/, sharedStore],
   [['POST'], new RegExp(`^/api/pk/${SEGMENT}/(?:respond|end)$`), sharedStore],
+  // Phase 7: direct messages, notifications, push phones, last LIVE room tools.
+  [['GET'], /^\/api\/conversations$/],
+  [['GET', 'POST'], new RegExp(`^/api/conversations/(?!group$|with$)${SEGMENT}/messages$`)],
+  [['POST'], new RegExp(`^/api/conversations/(?!group$|with$)${SEGMENT}/read$`)],
+  [['POST'], new RegExp(`^/api/conversations/with/${SEGMENT}$`)],
+  [['GET'], /^\/api\/notifications$/],
+  [['POST'], /^\/api\/notifications\/read-all$/],
+  [['POST'], new RegExp(`^/api/notifications/(?!read-all$)${SEGMENT}/read$`)],
+  [['GET'], /^\/api\/unread-counts$/],
+  [['POST', 'DELETE'], /^\/api\/push\/devices$/],
+  [['POST', 'DELETE'], new RegExp(`^/api/live/${SEGMENT}/pin$`), sharedStore],
+  [['DELETE'], new RegExp(`^/api/live/${SEGMENT}/chat/${SEGMENT}$`), sharedStore],
+  [['GET', 'POST'], new RegExp(`^/api/live/${SEGMENT}/moderators$`)],
+  [['DELETE'], new RegExp(`^/api/live/${SEGMENT}/moderators/${SEGMENT}$`)],
+  [['POST', 'DELETE'], new RegExp(`^/api/live/${SEGMENT}/remind$`)],
+  [['POST'], new RegExp(`^/api/live/${SEGMENT}/reconnect$`)],
+  [['GET'], new RegExp(`^/api/pk/(?!candidates$)${SEGMENT}/relay$`), agoraKeys],
 ];
 
 /** True if this API handles the request itself. `path` excludes the query string. */

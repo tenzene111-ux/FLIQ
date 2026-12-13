@@ -125,7 +125,68 @@ async function main() {
   await same("creator analytics, custom", noah, "/api/analytics/overview?range=custom&from=2026-11-01&to=2026-12-01");
   const signedOut = await call(API, null, "/api/analytics/overview");
   check("analytics needs sign-in", signedOut.status === 401 && signedOut.servedBy === "fliq-api", `status ${signedOut.status}`);
+  await inboxChecks(demo, noah);
   await liveChecks(demo, noah);
+}
+
+// Phase 7: direct messages, notifications, unread badges and push phones.
+async function inboxChecks(a, b) {
+  const aName = (await call(API, a, "/api/auth/me")).data.user.username;
+  const bName = (await call(API, b, "/api/auth/me")).data.user.username;
+  const opened = await call(API, b, `/api/conversations/with/${aName}`, { method: "POST" });
+  const convo = opened.data?.conversationId;
+  check("open a chat on the API", opened.status === 200 && opened.servedBy === "fliq-api" && Boolean(convo), `status ${opened.status}`);
+  const web = await call(WEBSITE, b, `/api/conversations/with/${aName}`, { method: "POST" });
+  check("website opens the same chat", web.data?.conversationId === convo);
+  const toSelf = await call(API, b, `/api/conversations/with/${bName}`, { method: "POST" });
+  check("can't message yourself", toSelf.status === 403 && toSelf.data?.error === "You can't message yourself");
+  const nobody = await call(API, b, "/api/conversations/with/nobody_by_this_name", { method: "POST" });
+  check("unknown user gives 404", nobody.status === 404);
+  if (!convo) return;
+
+  const text = `dm parity ${Date.now()}`;
+  const sent = await call(API, b, `/api/conversations/${convo}/messages`, { method: "POST", body: { text } });
+  check("message sent", sent.status === 201 && sent.data?.message?.text === text, `status ${sent.status}`);
+  const empty = await call(API, b, `/api/conversations/${convo}/messages`, { method: "POST", body: { text: " " } });
+  check("empty message refused like the website", empty.status === 422 && empty.data?.error === "Message can't be empty");
+  const stranger = await call(API, b, "/api/conversations/not-mine/messages");
+  check("someone else's chat is hidden", stranger.status === 404 && stranger.data?.error === "Conversation not found");
+  const seen = await call(WEBSITE, a, `/api/conversations/${convo}/messages`);
+  check("website shows the message", seen.data?.messages?.some((m) => m.text === text));
+  await same("messages", a, `/api/conversations/${convo}/messages`);
+  await same("chat list", a, "/api/conversations");
+  await same("chat list (sender)", b, "/api/conversations");
+  await same("message requests", a, "/api/conversations?tab=requests");
+  await same("unread badges", a, "/api/unread-counts");
+  const read = await call(API, a, `/api/conversations/${convo}/read`, { method: "POST" });
+  check("mark chat read", read.status === 200 && read.data?.ok === true);
+  await same("unread badges after reading", a, "/api/unread-counts");
+
+  for (const tab of ["all", "likes", "comments", "followers", "mentions"]) await same(`notifications, ${tab}`, a, `/api/notifications?tab=${tab}`);
+  const list = (await call(API, a, "/api/notifications")).data?.notifications ?? [];
+  const plain = list.find((n) => !n.id.startsWith("grouped-"));
+  if (plain) {
+    const one = await call(API, a, `/api/notifications/${plain.id}/read`, { method: "POST" });
+    check("mark one notification read", one.status === 200);
+  }
+  const notMine = await call(API, b, `/api/notifications/${plain?.id ?? "nope"}/read`, { method: "POST" });
+  check("can't read someone else's notification", notMine.status === 404 && notMine.data?.error === "Not found");
+  const all = await call(API, a, "/api/notifications/read-all", { method: "POST" });
+  check("mark all read", all.status === 200 && all.servedBy === "fliq-api");
+  await same("unread badges after read-all", a, "/api/unread-counts");
+  const relay = await call(API, a, "/api/pk/nope/relay");
+  check("PK relay for an unknown battle gives 404", relay.status === 404 && relay.servedBy === "fliq-api", `status ${relay.status}`);
+
+  const tok = `parity-push-token-${Date.now()}`;
+  const added = await call(API, b, "/api/push/devices", { method: "POST", body: { token: tok, platform: "android" } });
+  check("phone registered for push", added.status === 200 && added.servedBy === "fliq-api");
+  const badPush = await call(API, b, "/api/push/devices", { method: "POST", body: { token: "short", platform: "android" } });
+  check("bad push token refused", badPush.status === 422 && badPush.data?.error === "Invalid push token");
+  const db = new PrismaClient();
+  check("push phone saved", (await db.pushDevice.count({ where: { token: tok } })) === 1);
+  const removed = await call(API, b, "/api/push/devices", { method: "DELETE", body: { token: tok } });
+  check("phone unregistered", removed.status === 200 && (await db.pushDevice.count({ where: { token: tok } })) === 0);
+  await db.$disconnect();
 }
 
 // Phase 6: LIVE rooms, chat, stage, room passes, gifts and wallet.
@@ -206,6 +267,7 @@ async function liveChecks(host, viewer) {
     await same("host's wallet history", host, "/api/wallet/transactions");
     await same("wallet history, page 2", viewer, "/api/wallet/transactions?offset=30");
 
+    await roomToolChecks(host, viewer, liveId, text);
     await guestChecks(host, viewer, liveId);
     await pkChecks(host, liveId);
 
@@ -313,6 +375,40 @@ async function pkChecks(host, liveId) {
   }
 }
 
+async function roomToolChecks(host, viewer, liveId, chatText) {
+  const events = (await call(API, host, `/api/live/${liveId}/chat`)).data?.events ?? [];
+  const msg = events.find((e) => e.text === chatText);
+  const noPin = await call(API, viewer, `/api/live/${liveId}/pin`, { method: "POST", body: { eventId: msg?.id } });
+  check("viewers can't pin", noPin.status === 403 && noPin.servedBy === "fliq-api");
+  const pinned = await call(API, host, `/api/live/${liveId}/pin`, { method: "POST", body: { eventId: msg?.id } });
+  check("host pins a message", pinned.status === 200 && pinned.data?.pinnedMessage?.text === chatText, `status ${pinned.status}`);
+  const seen = await call(WEBSITE, viewer, `/api/live/${liveId}`);
+  check("website sees the pin", JSON.stringify(seen.data ?? {}).includes(chatText));
+  const unpinned = await call(API, host, `/api/live/${liveId}/pin`, { method: "DELETE" });
+  check("host unpins", unpinned.status === 200);
+
+  const viewerName = (await call(API, viewer, "/api/auth/me")).data.user.username;
+  const notHost = await call(API, viewer, `/api/live/${liveId}/moderators`, { method: "POST", body: { username: viewerName } });
+  check("only the host adds moderators", notHost.status === 403 && notHost.data?.error === "Only the host can assign moderators");
+  const added = await call(API, host, `/api/live/${liveId}/moderators`, { method: "POST", body: { username: viewerName } });
+  check("host adds a moderator", added.status === 201 && added.data?.moderator?.user?.username === viewerName, `status ${added.status}`);
+  await same("moderators", host, `/api/live/${liveId}/moderators`);
+  if (msg) {
+    const deleted = await call(API, viewer, `/api/live/${liveId}/chat/${msg.id}`, { method: "DELETE" });
+    check("a moderator deletes a chat message", deleted.status === 200 && deleted.servedBy === "fliq-api", `status ${deleted.status}`);
+    const gone = await call(WEBSITE, host, `/api/live/${liveId}/chat`);
+    check("website shows it as deleted", gone.data?.events?.some((e) => e.id === msg.id && e.deleted === true && !e.text));
+  }
+  const removed = await call(API, host, `/api/live/${liveId}/moderators/${viewerName}`, { method: "DELETE" });
+  check("host removes the moderator", removed.status === 200);
+  const reconnect = await call(API, viewer, `/api/live/${liveId}/reconnect`, { method: "POST" });
+  check("only the host reports reconnects", reconnect.status === 403);
+  const hostReconnect = await call(API, host, `/api/live/${liveId}/reconnect`, { method: "POST" });
+  check("host reconnect logged", hostReconnect.status === 200 && hostReconnect.servedBy === "fliq-api");
+  const notScheduled = await call(API, viewer, `/api/live/${liveId}/remind`, { method: "POST" });
+  check("can't set a reminder for a LIVE that's on air", notScheduled.status === 400);
+}
+
 async function scheduledChecks(host) {
   const when = new Date(Date.now() + 3600_000).toISOString();
   const past = await call(API, host, "/api/live", { method: "POST", body: { title: "Later", category: "Chat", scheduledFor: new Date(Date.now() - 60_000).toISOString() } });
@@ -323,6 +419,10 @@ async function scheduledChecks(host) {
   if (!id) return;
   await same("scheduled LIVEs include it", host, "/api/live?status=scheduled");
   const viewer = await token("noah@fliq.app");
+  const reminded = await call(API, viewer, `/api/live/${id}/remind`, { method: "POST" });
+  check("viewer sets a reminder", reminded.status === 200 && reminded.data?.reminding === true && reminded.servedBy === "fliq-api");
+  const unreminded = await call(API, viewer, `/api/live/${id}/remind`, { method: "DELETE" });
+  check("and removes it", unreminded.status === 200 && unreminded.data?.reminding === false);
   const notHost = await call(API, viewer, `/api/live/${id}/go-live`, { method: "POST" });
   check("only the host can start it", notHost.status === 403);
   const live = await call(API, host, `/api/live/${id}/go-live`, { method: "POST" });
