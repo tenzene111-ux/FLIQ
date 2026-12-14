@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/fliq_widgets.dart';
 import 'camera_screen.dart' show FilterStrip;
+import 'clips_screen.dart';
 import 'create_tools.dart';
 import 'edit_commands.dart';
 import 'edit_draft.dart';
@@ -341,6 +342,35 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
+  // ---- Clips ----
+
+  Future<void> _clipsTool() async {
+    await _video?.pause();
+    await _sound?.pause();
+    await _voice?.pause();
+    if (!mounted) return;
+    final joined = await Navigator.of(context).push<JoinedVideo>(
+      MaterialPageRoute(builder: (_) => ClipsScreen(draft: d)),
+    );
+    if (!mounted) return;
+    if (joined != null) {
+      setState(() {
+        d.basePath = joined.path;
+        d.baseSeconds = joined.seconds;
+        d.baseHasAudio = joined.hasAudio;
+        d.trimStart = 0;
+        d.trimEnd = joined.seconds;
+      });
+      final old = _video;
+      old?.removeListener(_loop);
+      setState(() => _video = null);
+      await old?.dispose();
+      await _openVideo();
+    } else {
+      await _restart();
+    }
+  }
+
   // ---- Voice-over and voice effects ----
 
   bool get _recording => _recorder != null;
@@ -665,6 +695,14 @@ class _EditorScreenState extends State<EditorScreen> {
                   child: SingleChildScrollView(
                     child: Column(
                       children: [
+                        if (d.clips.isNotEmpty)
+                          ToolButton(
+                            key: const Key('tool_clips'),
+                            icon: Icons.view_timeline_outlined,
+                            label: 'Clips',
+                            active: d.clips.length > 1,
+                            onTap: _clipsTool,
+                          ),
                         ToolButton(
                           key: const Key('tool_text'),
                           icon: Icons.text_fields,

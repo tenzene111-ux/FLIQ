@@ -62,14 +62,18 @@ List<String> joinArgs(
   RemixSource? duet,
   RemixSource? stitch,
   double stitchSeconds = 5,
+  String transition = 'none',
 }) {
   final inputs = <String>[];
   final graph = <String>[];
   var index = 0;
   final w = duet == null ? outW : outW ~/ 2;
 
-  // Each clip: video + audio (silent audio when the clip has none).
-  final parts = <String>[];
+  // Each part (a stitch's start, then the clips): video + audio, with
+  // silent audio when a part has none.
+  final vl = <String>[];
+  final al = <String>[];
+  final lens = <double>[];
   if (stitch != null) {
     final s = stitchSeconds.clamp(0.5, stitch.seconds);
     inputs.addAll(['-i', stitch.path]);
@@ -83,28 +87,62 @@ List<String> joinArgs(
       inputs.addAll(_silence(s));
       graph.add('[${index++}:a]$_audioFmt[sa]');
     }
-    parts.add('[sv][sa]');
+    vl.add('[sv]');
+    al.add('[sa]');
+    lens.add(s.toDouble());
   }
   for (var i = 0; i < clips.length; i++) {
     final c = clips[i];
     inputs.addAll(['-i', c.path]);
     final v = index++;
     final flip = c.mirrored ? 'hflip,' : '';
+    final cut = c.isCut ? 'trim=${_n(c.cutStart)}:${_n(c.cutEnd)},' : '';
+    final acut = c.isCut ? 'atrim=${_n(c.cutStart)}:${_n(c.cutEnd)},' : '';
     graph.add(
-      '[$v:v]setpts=(PTS-STARTPTS)/${_n(c.speed)},$flip${_fit(w, outH)},fps=30,format=yuv420p[v$i]',
+      '[$v:v]${cut}setpts=(PTS-STARTPTS)/${_n(c.speed)},$flip${_fit(w, outH)},fps=30,format=yuv420p[v$i]',
     );
     if (c.hasAudio) {
       graph.add(
-        '[$v:a]asetpts=PTS-STARTPTS,${atempoChain(c.speed)},$_audioFmt[a$i]',
+        '[$v:a]${acut}asetpts=PTS-STARTPTS,${atempoChain(c.speed)},$_audioFmt[a$i]',
       );
     } else {
       inputs.addAll(_silence(c.finalSeconds));
       graph.add('[${index++}:a]$_audioFmt[a$i]');
     }
-    parts.add('[v$i][a$i]');
+    vl.add('[v$i]');
+    al.add('[a$i]');
+    lens.add(c.finalSeconds);
   }
-  final total = clips.fold<double>(0, (t, c) => t + c.finalSeconds);
-  graph.add('${parts.join()}concat=n=${parts.length}:v=1:a=1[cv][ca]');
+
+  final xfade = clipTransitionById(transition).xfade;
+  double total;
+  if (xfade == null || vl.length < 2) {
+    graph.add(
+      '${[for (var i = 0; i < vl.length; i++) '${vl[i]}${al[i]}'].join()}'
+      'concat=n=${vl.length}:v=1:a=1[cv][ca]',
+    );
+    total = lens.fold<double>(0, (t, l) => t + l);
+  } else {
+    // Each change overlaps the two parts by [d] seconds.
+    final shortest = lens.reduce((a, b) => a < b ? a : b);
+    final d = (shortest / 2).clamp(0.1, 0.4);
+    var v = vl[0];
+    var a = al[0];
+    var length = lens[0];
+    for (var k = 1; k < vl.length; k++) {
+      final last = k == vl.length - 1;
+      final nv = last ? '[cv]' : '[xv$k]';
+      final na = last ? '[ca]' : '[xa$k]';
+      graph.add(
+        '$v${vl[k]}xfade=transition=$xfade:duration=${_n(d)}:offset=${_n(length - d)}$nv',
+      );
+      graph.add('$a${al[k]}acrossfade=d=${_n(d)}$na');
+      length += lens[k] - d;
+      v = nv;
+      a = na;
+    }
+    total = length;
+  }
 
   if (duet == null) {
     return [

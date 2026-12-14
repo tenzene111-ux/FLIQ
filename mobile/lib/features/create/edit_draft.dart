@@ -8,7 +8,9 @@ class RecordedClip {
     this.speed = 1,
     this.hasAudio = true,
     this.mirrored = false,
-  });
+    this.cutStart = 0,
+    double? cutEnd,
+  }) : cutEnd = cutEnd ?? seconds;
 
   final String path;
 
@@ -22,9 +24,51 @@ class RecordedClip {
   /// Recorded with the front camera (flipped back like a mirror when joined).
   final bool mirrored;
 
+  /// The part of the file that's kept (the clip's own trim), in seconds.
+  final double cutStart;
+  final double cutEnd;
+
+  bool get isCut => cutStart > 0.01 || cutEnd < seconds - 0.01;
+
   /// Length in the finished video.
-  double get finalSeconds => seconds / speed;
+  double get finalSeconds => (cutEnd - cutStart).clamp(0.1, seconds) / speed;
+
+  RecordedClip copyWith({double? speed, double? cutStart, double? cutEnd}) =>
+      RecordedClip(
+        path: path,
+        seconds: seconds,
+        speed: speed ?? this.speed,
+        hasAudio: hasAudio,
+        mirrored: mirrored,
+        cutStart: cutStart ?? this.cutStart,
+        cutEnd: cutEnd ?? this.cutEnd,
+      );
 }
+
+/// How one clip changes into the next (FFmpeg xfade), as in TikTok.
+class ClipTransition {
+  const ClipTransition(this.id, this.label, this.xfade);
+  final String id;
+  final String label;
+
+  /// The xfade transition name, or null for a straight cut.
+  final String? xfade;
+}
+
+const clipTransitions = [
+  ClipTransition('none', 'None', null),
+  ClipTransition('fade', 'Fade', 'fade'),
+  ClipTransition('slide', 'Slide', 'slideleft'),
+  ClipTransition('zoom', 'Zoom', 'zoomin'),
+  ClipTransition('circle', 'Circle', 'circleopen'),
+  ClipTransition('wipe', 'Wipe', 'wipeleft'),
+  ClipTransition('blur', 'Blur', 'hblur'),
+];
+
+ClipTransition clipTransitionById(String id) => clipTransitions.firstWhere(
+  (t) => t.id == id,
+  orElse: () => clipTransitions[0],
+);
 
 /// Text placed on the video. [x] and [y] are the centre, from 0 to 1.
 class TextLayer {
@@ -127,9 +171,16 @@ class EditDraft {
   }) : trimEnd = baseSeconds;
 
   /// The joined clips: 720x1280, 30 fps, always with a sound track.
-  final String basePath;
-  final double baseSeconds;
-  final bool baseHasAudio;
+  /// Replaced when the clips are edited again.
+  String basePath;
+  double baseSeconds;
+  bool baseHasAudio;
+
+  /// The clips [basePath] was made from (empty if unknown), how they change
+  /// from one to the next, and a stitch's length.
+  List<RecordedClip> clips = [];
+  String transition = 'none';
+  double stitchSeconds = 5;
 
   String filterId = 'none';
   double trimStart = 0;
