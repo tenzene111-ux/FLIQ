@@ -57,6 +57,12 @@ class AuthState extends ChangeNotifier {
     );
   }
 
+  /// After the profile is edited, so every screen shows the new details.
+  void setUser(FliqUser updated) {
+    user = updated;
+    notifyListeners();
+  }
+
   Future<void> logout() async {
     final hook = beforeLogout;
     beforeLogout = null;

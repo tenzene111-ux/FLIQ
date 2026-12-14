@@ -12,6 +12,7 @@ import '../inbox/chat_screen.dart';
 import '../feed/video_grid.dart';
 import '../feed/video_pager_screen.dart';
 import '../creator/creator_screen.dart';
+import '../settings/edit_profile_screen.dart';
 import '../settings/settings_screen.dart';
 import '../../core/ui/fliq_widgets.dart';
 import '../../core/ui/fliq_theme.dart';
@@ -23,9 +24,13 @@ class ProfileScreen extends StatefulWidget {
     super.key,
     required this.username,
     this.showBack = true,
+    this.initialTab = 'videos',
   });
   final String username;
   final bool showBack;
+
+  /// videos | reposts | liked | saved | drafts
+  final String initialTab;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -38,7 +43,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _busy = false;
 
   /// videos | reposts | liked | saved | drafts, as on the website.
-  String _tab = 'videos';
+  late String _tab = widget.initialTab;
   bool _tabLoading = false;
 
   @override
@@ -85,6 +90,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } finally {
       if (mounted && _tab == tab) setState(() => _tabLoading = false);
     }
+  }
+
+  Future<void> _editProfile() async {
+    final saved = await Navigator.of(
+      context,
+    ).push<bool>(MaterialPageRoute(builder: (_) => const EditProfileScreen()));
+    if (saved == true && mounted) await _load();
   }
 
   Future<void> _shareProfile() async {
@@ -282,8 +294,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         child: OutlinedButton(
                           key: const Key('edit_profile_button'),
                           style: button,
-                          onPressed: () =>
-                              openOnWebsite(context, '/profile/edit'),
+                          onPressed: _editProfile,
                           child: const Text('Edit Profile'),
                         ),
                       ),

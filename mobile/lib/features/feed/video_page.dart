@@ -12,6 +12,7 @@ import '../../core/ui/fliq_theme.dart';
 import '../create/create_screen.dart' show startRemix;
 import '../create/edit_draft.dart' show RemixKind;
 import '../profile/profile_screen.dart';
+import '../sounds/sound_screen.dart';
 import 'comments_sheet.dart';
 import 'format.dart';
 import 'video_preloader.dart';
@@ -599,27 +600,38 @@ class _VideoPageState extends State<VideoPage> {
         ],
         if (v.soundTitle != null) ...[
           const SizedBox(height: 8),
-          Row(
-            children: [
-              _SoundDisc(
-                avatarUrl: v.user.avatarUrl,
-                name: v.user.displayName,
-                spinning: _wasPlaying,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  v.soundTitle!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    shadows: shadow,
+          GestureDetector(
+            key: const Key('caption_sound'),
+            behavior: HitTestBehavior.opaque,
+            onTap: v.soundId == null
+                ? null
+                : () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SoundScreen(soundId: v.soundId!),
+                    ),
+                  ),
+            child: Row(
+              children: [
+                _SoundDisc(
+                  avatarUrl: v.user.avatarUrl,
+                  name: v.user.displayName,
+                  spinning: _wasPlaying,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    v.soundTitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      shadows: shadow,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ],
