@@ -11,6 +11,8 @@ import '../../core/realtime/live_updates.dart';
 import '../feed/format.dart';
 import '../profile/profile_screen.dart';
 import 'chat_screen.dart';
+import '../../core/ui/fliq_widgets.dart';
+import '../../core/ui/fliq_theme.dart';
 
 /// The Inbox tab: Messages (chats) and Activity (notifications).
 class InboxScreen extends StatefulWidget {
@@ -156,8 +158,14 @@ class _InboxScreenState extends State<InboxScreen>
     final chats = _chats;
     if (chats == null) {
       return _error != null
-          ? Center(child: Text(_error!))
-          : const Center(child: CircularProgressIndicator());
+          ? EmptyState(
+              icon: Icons.wifi_off_rounded,
+              title: "Couldn't load messages",
+              message: _error,
+              actionLabel: 'Try again',
+              onAction: _loadChats,
+            )
+          : const SkeletonList();
     }
     final rows = [
       ..._requests.map((c) => (c, true)),
@@ -168,13 +176,12 @@ class _InboxScreenState extends State<InboxScreen>
         onRefresh: _loadChats,
         child: ListView(
           children: const [
-            SizedBox(height: 160),
-            Center(
-              child: Text(
-                'No messages yet.\nOpen someone\'s profile and tap Message.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.white54),
-              ),
+            SizedBox(height: 80),
+            EmptyState(
+              icon: Icons.chat_bubble_outline_rounded,
+              title: 'No messages yet',
+              message:
+                  "Open someone's profile and tap Message to start a chat.",
             ),
           ],
         ),
@@ -228,8 +235,14 @@ class _InboxScreenState extends State<InboxScreen>
     final items = _activity;
     if (items == null) {
       return _error != null
-          ? Center(child: Text(_error!))
-          : const Center(child: CircularProgressIndicator());
+          ? EmptyState(
+              icon: Icons.wifi_off_rounded,
+              title: "Couldn't load activity",
+              message: _error,
+              actionLabel: 'Try again',
+              onAction: _loadActivity,
+            )
+          : const SkeletonList();
     }
     if (items.isEmpty) {
       return RefreshIndicator(
@@ -237,11 +250,10 @@ class _InboxScreenState extends State<InboxScreen>
         child: ListView(
           children: const [
             SizedBox(height: 160),
-            Center(
-              child: Text(
-                'Likes, comments and new followers show up here.',
-                style: TextStyle(color: Colors.white54),
-              ),
+            EmptyState(
+              icon: Icons.notifications_none_rounded,
+              title: 'No activity yet',
+              message: 'Likes, comments and new followers show up here.',
             ),
           ],
         ),
@@ -320,7 +332,7 @@ class _Dot extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
     decoration: BoxDecoration(
-      color: const Color(0xFFFE2C55),
+      color: FliqColors.magenta,
       borderRadius: BorderRadius.circular(10),
     ),
     child: Text(

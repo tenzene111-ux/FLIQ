@@ -14,6 +14,8 @@ import '../inbox/chat_screen.dart';
 import '../inbox/inbox_screen.dart';
 import '../live/live_list_screen.dart';
 import '../profile/profile_screen.dart';
+import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/fliq_widgets.dart';
 
 /// Signed-in shell: Home (the feed), a "+" button to post, LIVE, Inbox and
 /// Profile along the bottom. Also keeps live updates (badges, new messages)
@@ -140,57 +142,183 @@ class _HomeShellState extends State<_HomeShell> {
             const SizedBox(),
         ],
       ),
-      bottomNavigationBar: NavigationBar(
-        height: 60,
-        backgroundColor: Colors.black,
-        indicatorColor: Colors.transparent,
-        // Destination 1 is the "+" button, not a tab.
-        selectedIndex: _tab == 0 ? 0 : _tab + 1,
-        onDestinationSelected: (i) {
-          if (i == 1) {
-            _openCreate();
-          } else {
-            setState(() => _tab = i == 0 ? 0 : i - 1);
-          }
-        },
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
+      bottomNavigationBar: _BottomBar(
+        // On the feed the bar sits on black like TikTok; elsewhere on the surface colour.
+        overVideo: _tab == 0,
+        selected: _tab,
+        unread: unread,
+        onTab: (t) => setState(() => _tab = t),
+        onCreate: _openCreate,
+      ),
+    );
+  }
+}
+
+/// TikTok-style bottom bar: four tabs and a gradient "+" in the middle.
+class _BottomBar extends StatelessWidget {
+  const _BottomBar({
+    required this.overVideo,
+    required this.selected,
+    required this.unread,
+    required this.onTab,
+    required this.onCreate,
+  });
+
+  final bool overVideo;
+  final int selected;
+  final int unread;
+  final ValueChanged<int> onTab;
+  final VoidCallback onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: overVideo ? Colors.black : FliqColors.surface,
+        border: const Border(
+          top: BorderSide(color: FliqColors.border, width: 0.5),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 58,
+          child: Row(
+            children: [
+              _NavItem(
+                label: 'Home',
+                icon: Icons.home_outlined,
+                activeIcon: Icons.home_rounded,
+                active: selected == 0,
+                onTap: () => onTab(0),
+              ),
+              _NavItem(
+                key: const Key('live_tab'),
+                label: 'LIVE',
+                icon: Icons.live_tv_outlined,
+                activeIcon: Icons.live_tv_rounded,
+                active: selected == 1,
+                onTap: () => onTab(1),
+              ),
+              Expanded(
+                child: Center(
+                  child: PressScale(
+                    key: const Key('create_button'),
+                    onTap: onCreate,
+                    child: Semantics(
+                      button: true,
+                      label: 'Post',
+                      child: Container(
+                        width: 50,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          gradient: FliqColors.brandGradient,
+                          borderRadius: BorderRadius.circular(11),
+                          boxShadow: [
+                            BoxShadow(
+                              color: FliqColors.magenta.withValues(alpha: 0.45),
+                              blurRadius: 12,
+                            ),
+                          ],
+                        ),
+                        child: const Icon(
+                          Icons.add_rounded,
+                          color: Colors.white,
+                          size: 28,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              _NavItem(
+                key: const Key('inbox_tab'),
+                label: 'Inbox',
+                icon: Icons.chat_bubble_outline_rounded,
+                activeIcon: Icons.chat_bubble_rounded,
+                active: selected == 2,
+                badge: unread,
+                onTap: () => onTab(2),
+              ),
+              _NavItem(
+                key: const Key('profile_tab'),
+                label: 'Profile',
+                icon: Icons.person_outline_rounded,
+                activeIcon: Icons.person_rounded,
+                active: selected == 3,
+                onTap: () => onTab(3),
+              ),
+            ],
           ),
-          const NavigationDestination(
-            key: Key('create_button'),
-            icon: Icon(Icons.add_box_outlined, size: 32),
-            label: 'Post',
+        ),
+      ),
+    );
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  const _NavItem({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.activeIcon,
+    required this.active,
+    required this.onTap,
+    this.badge = 0,
+  });
+
+  final String label;
+  final IconData icon;
+  final IconData activeIcon;
+  final bool active;
+  final VoidCallback onTap;
+  final int badge;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? Colors.white : FliqColors.muted;
+    Widget glyph = AnimatedSwitcher(
+      duration: const Duration(milliseconds: 180),
+      transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
+      child: Icon(
+        active ? activeIcon : icon,
+        key: ValueKey(active),
+        color: color,
+        size: 26,
+      ),
+    );
+    if (badge > 0) {
+      glyph = Badge(
+        backgroundColor: FliqColors.like,
+        label: Text(badge > 99 ? '99+' : '$badge'),
+        child: glyph,
+      );
+    }
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: active,
+        label: label,
+        excludeSemantics: true,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 32,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              glyph,
+              const SizedBox(height: 2),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  color: color,
+                ),
+              ),
+            ],
           ),
-          const NavigationDestination(
-            key: Key('live_tab'),
-            icon: Icon(Icons.live_tv_outlined),
-            selectedIcon: Icon(Icons.live_tv),
-            label: 'LIVE',
-          ),
-          NavigationDestination(
-            key: const Key('inbox_tab'),
-            icon: Badge(
-              isLabelVisible: unread > 0,
-              label: Text(unread > 99 ? '99+' : '$unread'),
-              child: const Icon(Icons.chat_bubble_outline),
-            ),
-            selectedIcon: Badge(
-              isLabelVisible: unread > 0,
-              label: Text(unread > 99 ? '99+' : '$unread'),
-              child: const Icon(Icons.chat_bubble),
-            ),
-            label: 'Inbox',
-          ),
-          const NavigationDestination(
-            key: Key('profile_tab'),
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Profile',
-          ),
-        ],
+        ),
       ),
     );
   }

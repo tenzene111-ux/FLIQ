@@ -11,6 +11,8 @@ import '../inbox/chat_screen.dart';
 import '../feed/video_page.dart';
 import '../creator/creator_screen.dart';
 import '../settings/settings_screen.dart';
+import '../../core/ui/fliq_widgets.dart';
+import '../../core/ui/fliq_theme.dart';
 
 /// A creator's page: picture, follower stats, follow button and their videos.
 /// Shows a sign-out button when it's your own profile.
@@ -166,7 +168,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       body: _error != null
           ? Center(child: Text(_error!))
           : p == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const _ProfileSkeleton()
           : RefreshIndicator(onRefresh: _load, child: _body(p)),
     );
   }
@@ -226,7 +228,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             ? FilledButton(
                                 key: const Key('follow_button'),
                                 style: FilledButton.styleFrom(
-                                  backgroundColor: const Color(0xFFFE2C55),
+                                  backgroundColor: FliqColors.magenta,
                                 ),
                                 onPressed: _busy ? null : _toggleFollow,
                                 child: const Text('Follow'),
@@ -264,7 +266,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (_videos.isEmpty)
           const SliverFillRemaining(
             hasScrollBody: false,
-            child: Center(child: Text('No videos yet')),
+            child: EmptyState(
+              icon: Icons.video_library_outlined,
+              title: 'No videos yet',
+            ),
           )
         else
           SliverGrid.builder(
@@ -380,4 +385,33 @@ class _ProfileVideoPagerState extends State<_ProfileVideoPager> {
       preload: i == _index + 1,
     ),
   );
+}
+
+class _ProfileSkeleton extends StatelessWidget {
+  const _ProfileSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(top: 24),
+      children: [
+        const Center(child: Skeleton(height: 96, circle: true)),
+        const SizedBox(height: 14),
+        const Center(child: Skeleton(width: 140, height: 18)),
+        const SizedBox(height: 18),
+        const Center(child: Skeleton(width: 220, height: 36)),
+        const SizedBox(height: 24),
+        GridView.count(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          crossAxisCount: 3,
+          mainAxisSpacing: 2,
+          crossAxisSpacing: 2,
+          childAspectRatio: 0.75,
+          children: List.generate(9, (_) => const Skeleton(radius: 0)),
+        ),
+      ],
+    );
+  }
 }

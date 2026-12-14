@@ -10,6 +10,8 @@ import 'core/networking/api_client.dart';
 import 'core/push/push_messaging.dart';
 import 'core/realtime/live_updates.dart';
 import 'core/storage/token_storage.dart';
+import 'core/ui/fliq_theme.dart';
+import 'core/ui/fliq_widgets.dart';
 import 'features/auth/login_screen.dart';
 import 'features/home/home_screen.dart';
 
@@ -65,17 +67,9 @@ class FliqApp extends StatelessWidget {
         ),
       ],
       child: MaterialApp(
-        title: 'Fliq',
+        title: 'FLIQ',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          useMaterial3: true,
-          brightness: Brightness.dark,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: const Color(0xFFFE2C55),
-            brightness: Brightness.dark,
-          ),
-          scaffoldBackgroundColor: Colors.black,
-        ),
+        theme: FliqTheme.dark(),
         home: const AuthGate(),
       ),
     );
@@ -89,9 +83,7 @@ class AuthGate extends StatelessWidget {
   Widget build(BuildContext context) {
     final status = context.watch<AuthState>().status;
     return switch (status) {
-      AuthStatus.unknown => const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      ),
+      AuthStatus.unknown => const Scaffold(body: Center(child: FliqLogo())),
       AuthStatus.authenticated => const HomeScreen(),
       AuthStatus.unauthenticated => const LoginScreen(),
     };

@@ -6,6 +6,7 @@ import '../../core/models/comment.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
 import 'format.dart';
+import '../../core/ui/fliq_theme.dart';
 
 /// Bottom sheet listing a post's comments, with a box to add one.
 class CommentsSheet extends StatefulWidget {
@@ -162,7 +163,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
                   IconButton(
                     key: const Key('comment_send'),
                     onPressed: _sending ? null : _send,
-                    icon: const Icon(Icons.send, color: Color(0xFFFE2C55)),
+                    icon: const Icon(Icons.send, color: FliqColors.magenta),
                   ),
                 ],
               ),
