@@ -1,5 +1,7 @@
 import 'dart:ui' show Color;
 
+import '../../core/models/caption.dart';
+
 /// One piece of video recorded with the camera (or picked from the gallery).
 class RecordedClip {
   RecordedClip({
@@ -200,6 +202,22 @@ class EditDraft {
 
   /// A voice effect id (see voice.dart) for the video's sound and voice-over.
   String voiceEffect = 'none';
+
+  /// Auto captions, timed from [captionsFrom] in the joined video (the trim
+  /// start when they were made), so trimming later keeps them in place.
+  List<CaptionSegment> captions = [];
+  double captionsFrom = 0;
+
+  /// The captions timed for the finished (trimmed) video.
+  List<CaptionSegment> get finalCaptions => [
+    for (final c in captions)
+      if (c.end + captionsFrom > trimStart && c.start + captionsFrom < trimEnd)
+        CaptionSegment(
+          start: (c.start + captionsFrom - trimStart).clamp(0, seconds),
+          end: (c.end + captionsFrom - trimStart).clamp(0, seconds),
+          text: c.text,
+        ),
+  ];
 
   RemixSource? duetOf;
   RemixSource? stitchOf;

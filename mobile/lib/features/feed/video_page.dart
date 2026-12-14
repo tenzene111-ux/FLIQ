@@ -6,6 +6,7 @@ import 'package:video_player/video_player.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/config/app_config.dart';
 import '../../core/data/fliq_api.dart';
+import '../../core/models/caption.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_theme.dart';
@@ -375,6 +376,46 @@ class _VideoPageState extends State<VideoPage> {
             ),
           const _BottomShade(),
           Positioned(right: 10, bottom: 20, child: _rail()),
+          if (v.captions.isNotEmpty && _player != null)
+            Positioned(
+              left: 24,
+              right: 80,
+              bottom: 170,
+              child: IgnorePointer(
+                child: ValueListenableBuilder<VideoPlayerValue>(
+                  valueListenable: _player!,
+                  builder: (context, value, _) {
+                    final line = captionAt(
+                      v.captions,
+                      value.position.inMilliseconds / 1000,
+                    );
+                    if (line == null) return const SizedBox.shrink();
+                    return Center(
+                      child: Container(
+                        key: const Key('live_caption'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          line,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
           Positioned(left: 12, right: 72, bottom: 20, child: _caption()),
         ],
       ),

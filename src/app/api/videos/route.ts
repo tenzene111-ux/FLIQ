@@ -7,7 +7,7 @@ import { checkPost, autoReport, moderateNewPost, blockedMessage } from "@/lib/mo
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { getStorage, MAX_VIDEO_BYTES, MAX_IMAGE_BYTES, ALLOWED_IMAGE_TYPES } from "@/lib/storage";
 import { extractHashtags } from "@/lib/utils";
-import { generateCaptions } from "@/lib/captions";
+import { cleanCaptions, generateCaptions } from "@/lib/captions";
 import { videoInclude, serializeVideo } from "@/lib/serialize";
 import { getFollowingIdSet } from "@/lib/social";
 
@@ -61,7 +61,9 @@ export const POST = withAuth(async (req, { user }) => {
   let thumbnailUrl = cover || "";
   let duration: number;
   let photoUrls: string[] = [];
-  let captions: string | null = null;
+  // Captions the phone app already made (and the creator edited).
+  const sentCaptions = cleanCaptions(form.get("captions"));
+  let captions: string | null = sentCaptions ? JSON.stringify(sentCaptions) : null;
   // Phase 4 direct uploads: the file already went straight to Cloudflare.
   const streamUid = form.get("streamUid") ? String(form.get("streamUid")) : null;
   let streamVideo: Awaited<ReturnType<typeof ownStreamVideo>> = null;
@@ -115,7 +117,7 @@ export const POST = withAuth(async (req, { user }) => {
     const rawDuration = Number(form.get("duration"));
     duration = Number.isFinite(rawDuration) && rawDuration > 0 ? Math.max(1, Math.round(rawDuration)) : 15;
 
-    if (captionsRequested) {
+    if (captionsRequested && !captions) {
       const segments = await generateCaptions(buffer, `video.${ext}`, file.type || "video/webm");
       captions = segments ? JSON.stringify(segments) : null;
     }

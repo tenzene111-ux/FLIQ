@@ -1,5 +1,6 @@
 import '../auth/fliq_user.dart';
 import '../config/app_config.dart';
+import 'caption.dart';
 
 /// A post in the feed, as the server's serializeVideo() sends it.
 class FliqVideo {
@@ -29,6 +30,7 @@ class FliqVideo {
     this.allowDuet = true,
     this.soundId,
     this.allowStitch = true,
+    this.captions = const [],
   });
 
   factory FliqVideo.fromJson(Map<String, dynamic> j) {
@@ -62,6 +64,7 @@ class FliqVideo {
       reposts: (counts['reposts'] as num?)?.toInt() ?? 0,
       isSaved: (viewer['isSaved'] as bool?) ?? false,
       allowDuet: (j['allowDuet'] as bool?) ?? true,
+      captions: CaptionSegment.listFrom(j['captions']),
       soundId: sound?['id'] as String?,
       allowStitch: (j['allowStitch'] as bool?) ?? true,
       isReposted: (viewer['isReposted'] as bool?) ?? false,
@@ -76,6 +79,9 @@ class FliqVideo {
   final bool allowDuet;
   final String? soundId;
   final bool allowStitch;
+
+  /// Auto captions (timed lines), shown over the video while it plays.
+  final List<CaptionSegment> captions;
   final String? thumbnailUrl;
   final List<String> photos;
   final int duration;

@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import '../models/caption.dart';
 import '../networking/api_client.dart';
 import '../networking/api_exception.dart';
 
@@ -17,6 +19,7 @@ class PostOptions {
     this.duetOfId,
     this.stitchOfId,
     this.coverDataUrl,
+    this.captions = const [],
   });
 
   final String caption;
@@ -34,6 +37,9 @@ class PostOptions {
   /// file itself; Cloudflare makes its own cover).
   final String? coverDataUrl;
 
+  /// Auto captions for the finished video (shown to viewers).
+  final List<CaptionSegment> captions;
+
   Map<String, String> get fields => {
     'caption': caption,
     'privacy': privacy,
@@ -45,6 +51,8 @@ class PostOptions {
     if (soundId != null) 'soundId': soundId!,
     if (duetOfId != null) 'duetOfId': duetOfId!,
     if (stitchOfId != null) 'stitchOfId': stitchOfId!,
+    if (captions.isNotEmpty)
+      'captions': jsonEncode([for (final c in captions) c.toJson()]),
   };
 }
 

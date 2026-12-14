@@ -3,8 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/data/fliq_api.dart';
+import '../../core/models/caption.dart';
+import '../../core/networking/api_client.dart';
+import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/fliq_widgets.dart';
 import 'camera_screen.dart' show FilterStrip;
@@ -369,6 +374,183 @@ class _EditorScreenState extends State<EditorScreen> {
     } else {
       await _restart();
     }
+  }
+
+  // ---- Auto captions ----
+
+  /// Makes captions from the current sound (and voice-over) on the server.
+  Future<void> _makeCaptions() async {
+    final tools = mediaToolsOf(context);
+    final api = context.read<FliqApi>();
+    final messenger = ScaffoldMessenger.of(context);
+    await _video?.pause();
+    await _sound?.pause();
+    await _voice?.pause();
+    setState(() {
+      _playing = false;
+      _busy = 'Listening for words';
+      _busyProgress = null;
+    });
+    try {
+      final out = await tools.tempPath('m4a');
+      if (!await tools.run((_) => captionAudioArgs(d, out))) {
+        throw StateError('audio failed');
+      }
+      final file = File(out);
+      final lines = await api.transcribe(
+        UploadFile(
+          name: 'sound.m4a',
+          contentType: 'audio/mp4',
+          length: await file.length(),
+          open: file.openRead,
+        ),
+      );
+      if (!mounted) return;
+      setState(() {
+        d.captions = lines;
+        d.captionsFrom = d.trimStart;
+      });
+      if (lines.isEmpty) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text("We didn't hear any words to caption.")),
+        );
+      }
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text("Couldn't make captions. Try again.")),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = null;
+          _playing = true;
+        });
+        await _restart();
+      }
+    }
+  }
+
+  Future<void> _captionsTool() async {
+    if (d.captions.isEmpty) {
+      await _makeCaptions();
+      if (!mounted || d.captions.isEmpty) return;
+    }
+    await showFliqSheet<void>(
+      context,
+      title: 'Captions',
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheet) => SizedBox(
+          height: MediaQuery.of(context).size.height * 0.55,
+          child: Column(
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  'Tap a line to fix a word. Viewers see these while the '
+                  'video plays.',
+                  style: TextStyle(color: FliqColors.muted, fontSize: 13),
+                ),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  key: const Key('captions_list'),
+                  itemCount: d.captions.length,
+                  itemBuilder: (context, i) {
+                    final c = d.captions[i];
+                    return ListTile(
+                      key: Key('caption_line_$i'),
+                      dense: true,
+                      leading: Text(
+                        _fmt(
+                          (c.start + d.captionsFrom - d.trimStart)
+                              .clamp(0, 9999)
+                              .toDouble(),
+                        ),
+                        style: const TextStyle(color: FliqColors.muted),
+                      ),
+                      title: Text(c.text),
+                      trailing: IconButton(
+                        key: Key('caption_delete_$i'),
+                        icon: const Icon(Icons.close, size: 18),
+                        onPressed: () {
+                          setState(() => d.captions.removeAt(i));
+                          setSheet(() {});
+                        },
+                      ),
+                      onTap: () async {
+                        final text = await _editLine(c.text);
+                        if (text == null) return;
+                        setState(() => c.text = text);
+                        setSheet(() {});
+                      },
+                    );
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: Row(
+                  children: [
+                    TextButton.icon(
+                      key: const Key('captions_remove'),
+                      onPressed: () {
+                        setState(() => d.captions = []);
+                        Navigator.of(context).pop();
+                      },
+                      icon: const Icon(Icons.closed_caption_disabled_outlined),
+                      label: const Text('Remove'),
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      key: const Key('captions_redo'),
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        setState(() => d.captions = []);
+                        _captionsTool();
+                      },
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Make again'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _editLine(String text) {
+    final controller = TextEditingController(text: text);
+    return showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Edit caption'),
+        content: TextField(
+          key: const Key('caption_edit'),
+          controller: controller,
+          autofocus: true,
+          maxLength: 200,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: const Key('caption_save'),
+            onPressed: () {
+              final t = controller.text.trim();
+              Navigator.of(dialog).pop(t.isEmpty ? null : t);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
   }
 
   // ---- Voice-over and voice effects ----
@@ -745,6 +927,13 @@ class _EditorScreenState extends State<EditorScreen> {
                           onTap: _voiceTools,
                         ),
                         ToolButton(
+                          key: const Key('tool_captions'),
+                          icon: Icons.closed_caption_outlined,
+                          label: 'Captions',
+                          active: d.captions.isNotEmpty,
+                          onTap: _captionsTool,
+                        ),
+                        ToolButton(
                           key: const Key('tool_volume'),
                           icon: Icons.volume_up_outlined,
                           label: 'Volume',
@@ -828,6 +1017,41 @@ class _EditorScreenState extends State<EditorScreen> {
             _layer(size, s, s.x, s.y, _stickerView(s, size)),
           for (final t in d.texts)
             _layer(size, t, t.x, t.y, _textView(t, size)),
+          if (d.captions.isNotEmpty && _video != null)
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: size.height * 0.18,
+              child: IgnorePointer(
+                child: ValueListenableBuilder<VideoPlayerValue>(
+                  valueListenable: _video!,
+                  builder: (context, value, _) {
+                    final line = captionAt(
+                      d.captions,
+                      value.position.inMilliseconds / 1000 - d.captionsFrom,
+                    );
+                    if (line == null) return const SizedBox.shrink();
+                    return Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        color: Colors.black54,
+                        child: Text(
+                          line,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
           if (!_playing)
             const Center(
               child: Icon(
