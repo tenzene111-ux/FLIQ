@@ -7,6 +7,7 @@ import '../../core/config/app_config.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
+import '../../core/ui/fliq_theme.dart';
 import '../profile/profile_screen.dart';
 import 'comments_sheet.dart';
 import 'format.dart';
@@ -38,7 +39,10 @@ class _VideoPageState extends State<VideoPage> {
   VideoPlayerController? _player;
   bool _failed = false;
   bool _userPaused = false;
-  bool _showHeart = false;
+  final List<_Heart> _hearts = [];
+  Offset? _lastDoubleTap;
+  bool _wasPlaying = false;
+  int _heartSeq = 0;
 
   // Watch tracking for the For You feed: total seconds watched (loops count).
   DateTime? _activeSince;
@@ -104,6 +108,10 @@ class _VideoPageState extends State<VideoPage> {
   }
 
   void _onTick() {
+    final playing = _player?.value.isPlaying ?? false;
+    if (playing != _wasPlaying && mounted) {
+      setState(() => _wasPlaying = playing); // starts/stops the sound disc
+    }
     final pos = _player?.value.position ?? Duration.zero;
     final delta = (pos - _lastPosition).inMilliseconds / 1000;
     if (delta > 0 && delta < 1.5)
@@ -157,10 +165,11 @@ class _VideoPageState extends State<VideoPage> {
 
   void _doubleTapLike() {
     _toggleLike(forceLike: true);
-    setState(() => _showHeart = true);
-    Future.delayed(const Duration(milliseconds: 700), () {
-      if (mounted) setState(() => _showHeart = false);
-    });
+    final at =
+        _lastDoubleTap ?? (context.size?.center(Offset.zero) ?? Offset.zero);
+    // A heart pops where the finger tapped, tilted a little, like TikTok.
+    final tilt = ((_heartSeq * 37) % 50 - 25) / 100;
+    setState(() => _hearts.add(_Heart(++_heartSeq, at, tilt)));
   }
 
   Future<void> _follow() async {
@@ -214,23 +223,33 @@ class _VideoPageState extends State<VideoPage> {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: _togglePause,
+      onDoubleTapDown: (d) => _lastDoubleTap = d.localPosition,
       onDoubleTap: _doubleTapLike,
       child: Stack(
         fit: StackFit.expand,
         children: [
           const ColoredBox(color: Colors.black),
           _media(),
-          if (_userPaused)
-            const Center(
-              child: Icon(
-                Icons.play_arrow_rounded,
-                size: 84,
-                color: Colors.white70,
+          Center(
+            child: AnimatedScale(
+              scale: _userPaused ? 1 : 1.4,
+              duration: const Duration(milliseconds: 160),
+              child: AnimatedOpacity(
+                opacity: _userPaused ? 1 : 0,
+                duration: const Duration(milliseconds: 160),
+                child: const Icon(
+                  Icons.play_arrow_rounded,
+                  size: 84,
+                  color: Colors.white70,
+                ),
               ),
             ),
-          if (_showHeart)
-            const Center(
-              child: Icon(Icons.favorite, size: 110, color: Colors.redAccent),
+          ),
+          for (final h in _hearts)
+            _HeartBurst(
+              key: ValueKey(h.id),
+              heart: h,
+              onDone: () => setState(() => _hearts.remove(h)),
             ),
           const _BottomShade(),
           Positioned(right: 10, bottom: 24, child: _rail()),
@@ -303,10 +322,18 @@ class _VideoPageState extends State<VideoPage> {
                   bottom: -10,
                   child: GestureDetector(
                     onTap: _follow,
-                    child: const CircleAvatar(
-                      radius: 10,
-                      backgroundColor: Color(0xFFFE2C55),
-                      child: Icon(Icons.add, size: 14, color: Colors.white),
+                    child: Container(
+                      width: 20,
+                      height: 20,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: FliqColors.brandGradient,
+                      ),
+                      child: const Icon(
+                        Icons.add,
+                        size: 14,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 ),
@@ -316,9 +343,10 @@ class _VideoPageState extends State<VideoPage> {
         const SizedBox(height: 22),
         _RailButton(
           icon: Icons.favorite,
-          color: v.isLiked ? const Color(0xFFFE2C55) : Colors.white,
+          color: v.isLiked ? FliqColors.like : Colors.white,
           label: formatCount(v.likes),
           onTap: _toggleLike,
+          popKey: v.isLiked,
         ),
         if (v.allowComments)
           _RailButton(
@@ -331,6 +359,12 @@ class _VideoPageState extends State<VideoPage> {
           flip: true,
           label: formatCount(v.shares),
           onTap: _share,
+        ),
+        const SizedBox(height: 4),
+        _SoundDisc(
+          avatarUrl: v.user.avatarUrl,
+          name: v.user.displayName,
+          spinning: _wasPlaying,
         ),
       ],
     );
@@ -418,6 +452,7 @@ class _RailButton extends StatelessWidget {
     required this.onTap,
     this.color = Colors.white,
     this.flip = false,
+    this.popKey,
   });
   final IconData icon;
   final String label;
@@ -425,14 +460,27 @@ class _RailButton extends StatelessWidget {
   final Color color;
   final bool flip;
 
+  /// When this changes to true the icon pops (used for likes).
+  final bool? popKey;
+
   @override
   Widget build(BuildContext context) {
-    final i = Icon(
+    Widget i = Icon(
       icon,
       size: 36,
       color: color,
       shadows: const [Shadow(blurRadius: 6, color: Colors.black45)],
     );
+    if (popKey == true) {
+      i = TweenAnimationBuilder<double>(
+        key: const ValueKey('liked'),
+        tween: Tween(begin: 0.6, end: 1),
+        duration: const Duration(milliseconds: 380),
+        curve: Curves.elasticOut,
+        builder: (context, s, child) => Transform.scale(scale: s, child: child),
+        child: i,
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: GestureDetector(
@@ -472,6 +520,136 @@ class _BottomShade extends StatelessWidget {
             colors: [Colors.transparent, Colors.black54],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _Heart {
+  _Heart(this.id, this.at, this.tilt);
+  final int id;
+  final Offset at;
+  final double tilt;
+}
+
+/// The heart that pops where you double-tap, then floats up and fades.
+class _HeartBurst extends StatelessWidget {
+  const _HeartBurst({super.key, required this.heart, required this.onDone});
+
+  final _Heart heart;
+  final VoidCallback onDone;
+
+  static const size = 110.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: heart.at.dx - size / 2,
+      top: heart.at.dy - size / 2,
+      child: IgnorePointer(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 850),
+          onEnd: onDone,
+          builder: (context, t, child) {
+            final scale = t < 0.3
+                ? Curves.easeOutBack.transform(t / 0.3) * 1.15
+                : 1.15 - 0.15 * ((t - 0.3) / 0.7);
+            final rise = t < 0.55 ? 0.0 : -60 * ((t - 0.55) / 0.45);
+            final opacity = t < 0.6 ? 1.0 : 1 - (t - 0.6) / 0.4;
+            return Transform.translate(
+              offset: Offset(0, rise),
+              child: Transform.rotate(
+                angle: heart.tilt,
+                child: Opacity(
+                  opacity: opacity.clamp(0.0, 1.0),
+                  child: Transform.scale(scale: scale, child: child),
+                ),
+              ),
+            );
+          },
+          child: ShaderMask(
+            blendMode: BlendMode.srcIn,
+            shaderCallback: (r) => const LinearGradient(
+              colors: [FliqColors.like, FliqColors.pink],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ).createShader(r),
+            child: const Icon(
+              Icons.favorite,
+              size: size,
+              shadows: [Shadow(blurRadius: 12, color: Colors.black38)],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The record that spins while the video plays, with the creator's photo.
+class _SoundDisc extends StatefulWidget {
+  const _SoundDisc({
+    required this.avatarUrl,
+    required this.name,
+    required this.spinning,
+  });
+
+  final String? avatarUrl;
+  final String name;
+  final bool spinning;
+
+  @override
+  State<_SoundDisc> createState() => _SoundDiscState();
+}
+
+class _SoundDiscState extends State<_SoundDisc>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 5),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.spinning) _c.repeat();
+  }
+
+  @override
+  void didUpdateWidget(_SoundDisc old) {
+    super.didUpdateWidget(old);
+    if (widget.spinning && !_c.isAnimating) _c.repeat();
+    if (!widget.spinning && _c.isAnimating) _c.stop();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RotationTransition(
+      turns: _c,
+      child: Container(
+        width: 46,
+        height: 46,
+        padding: const EdgeInsets.all(9),
+        decoration: const BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: SweepGradient(
+            colors: [
+              Color(0xFF1A1A22),
+              Color(0xFF3A3A44),
+              Color(0xFF1A1A22),
+              Color(0xFF3A3A44),
+              Color(0xFF1A1A22),
+            ],
+          ),
+        ),
+        child: Avatar(url: widget.avatarUrl, name: widget.name, size: 28),
       ),
     );
   }

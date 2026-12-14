@@ -6,6 +6,8 @@ import '../../core/models/live.dart';
 import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
 import 'live_room_screen.dart';
+import '../../core/ui/fliq_widgets.dart';
+import '../../core/ui/fliq_theme.dart';
 
 /// Who's LIVE right now, and the button to go LIVE yourself.
 class LiveListScreen extends StatefulWidget {
@@ -108,12 +110,27 @@ class _LiveListScreenState extends State<LiveListScreen> {
                 ],
               )
             : rooms == null
-            ? const Center(child: CircularProgressIndicator())
+            ? GridView.builder(
+                physics: const NeverScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(8),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 0.75,
+                ),
+                itemCount: 6,
+                itemBuilder: (_, _) => const Skeleton(radius: FliqSizes.radius),
+              )
             : rooms.isEmpty
             ? ListView(
                 children: const [
-                  SizedBox(height: 120),
-                  Center(child: Text('Nobody is LIVE right now.')),
+                  SizedBox(height: 80),
+                  EmptyState(
+                    icon: Icons.sensors_rounded,
+                    title: 'Nobody is LIVE right now',
+                    message: 'Tap Go LIVE to be the first.',
+                  ),
                 ],
               )
             : GridView.builder(
@@ -147,7 +164,7 @@ class _RoomCard extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
           gradient: const LinearGradient(
-            colors: [Color(0xFFFE2C55), Color(0xFF7C3AED)],
+            colors: [FliqColors.magenta, Color(0xFF7C3AED)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),

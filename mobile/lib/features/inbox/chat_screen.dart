@@ -10,6 +10,7 @@ import '../../core/networking/api_exception.dart';
 import '../../core/realtime/live_updates.dart';
 import '../feed/format.dart';
 import '../profile/profile_screen.dart';
+import '../../core/ui/fliq_theme.dart';
 
 /// One conversation. New messages appear the moment they're sent when live
 /// updates work; otherwise the screen checks every few seconds.
@@ -205,7 +206,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   IconButton(
                     key: const Key('chat_send'),
                     onPressed: _sending ? null : _send,
-                    icon: const Icon(Icons.send, color: Color(0xFFFE2C55)),
+                    icon: const Icon(Icons.send, color: FliqColors.magenta),
                   ),
                 ],
               ),
@@ -237,7 +238,7 @@ class _Bubble extends StatelessWidget {
         ),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: mine ? const Color(0xFFFE2C55) : const Color(0xFF2A2A2A),
+          color: mine ? FliqColors.magenta : const Color(0xFF2A2A2A),
           borderRadius: BorderRadius.circular(16),
         ),
         child: Column(

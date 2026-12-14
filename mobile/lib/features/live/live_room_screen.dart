@@ -12,6 +12,7 @@ import '../../core/models/live.dart';
 import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
 import 'gift_fx.dart';
+import '../../core/ui/fliq_theme.dart';
 
 /// One LIVE room. The host sends their camera (or only their voice in an
 /// audio room); guests the host lets on stage join them; everyone else
@@ -31,7 +32,7 @@ class LiveRoomScreen extends StatefulWidget {
 enum _VideoState { connecting, waitingForHost, playing, unavailable }
 
 const _brandGradient = LinearGradient(
-  colors: [Color(0xFFFE2C55), Color(0xFF7C3AED)],
+  colors: [FliqColors.magenta, Color(0xFF7C3AED)],
   begin: Alignment.topLeft,
   end: Alignment.bottomRight,
 );
@@ -632,7 +633,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                     Expanded(
                       flex: (share * 1000).round().clamp(1, 999),
                       child: Container(
-                        color: const Color(0xFFFE2C55),
+                        color: FliqColors.magenta,
                         alignment: Alignment.centerLeft,
                         padding: const EdgeInsets.only(left: 6),
                         child: Text(
@@ -1174,7 +1175,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                                 _api.sendLiveReaction(room.id, '❤️').ignore(),
                             icon: const Icon(
                               Icons.favorite,
-                              color: Color(0xFFFE2C55),
+                              color: FliqColors.magenta,
                             ),
                           ),
                       ],

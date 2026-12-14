@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/auth/auth_state.dart';
+import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/fliq_widgets.dart';
+import 'auth_backdrop.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -41,76 +44,107 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Widget build(BuildContext context) {
     final auth = context.watch<AuthState>();
     return Scaffold(
-      appBar: AppBar(title: const Text('Create account')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (auth.error != null) ...[
-                  Text(
-                    auth.error!,
-                    key: const Key('register_error'),
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        title: const Text('Create account'),
+      ),
+      body: AuthBackdrop(
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 8),
+                  const GradientText(
+                    'Join FLIQ',
+                    style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Make videos, go LIVE and meet people.',
+                    style: TextStyle(color: FliqColors.muted),
+                  ),
+                  const SizedBox(height: 24),
+                  if (auth.error != null) ...[
+                    Text(
+                      auth.error!,
+                      key: const Key('register_error'),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      textAlign: TextAlign.center,
                     ),
-                    textAlign: TextAlign.center,
+                    const SizedBox(height: 16),
+                  ],
+                  TextFormField(
+                    key: const Key('register_email_field'),
+                    controller: _emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      prefixIcon: Icon(Icons.mail_outline_rounded),
+                    ),
+                    validator: (value) =>
+                        (value == null || !value.contains('@'))
+                        ? 'Enter a valid email'
+                        : null,
                   ),
                   const SizedBox(height: 16),
+                  TextFormField(
+                    key: const Key('register_username_field'),
+                    controller: _usernameController,
+                    decoration: const InputDecoration(
+                      labelText: 'Username',
+                      prefixIcon: Icon(Icons.alternate_email_rounded),
+                    ),
+                    validator: (value) => (value == null || value.length < 3)
+                        ? 'Username must be at least 3 characters'
+                        : null,
+                  ),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    key: const Key('register_display_name_field'),
+                    controller: _displayNameController,
+                    decoration: const InputDecoration(
+                      labelText: 'Display name',
+                      prefixIcon: Icon(Icons.badge_outlined),
+                    ),
+                    validator: (value) => (value == null || value.isEmpty)
+                        ? 'Enter a display name'
+                        : null,
+                  ),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    key: const Key('register_password_field'),
+                    controller: _passwordController,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Password',
+                      prefixIcon: Icon(Icons.lock_outline_rounded),
+                    ),
+                    validator: (value) => (value == null || value.length < 8)
+                        ? 'Password must be at least 8 characters'
+                        : null,
+                  ),
+                  const SizedBox(height: 24),
+                  GradientButton(
+                    key: const Key('register_submit_button'),
+                    label: 'Sign up',
+                    loading: auth.isLoading,
+                    onPressed: () => _submit(auth),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'By signing up you agree to the FLIQ Terms and Privacy Policy.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: FliqColors.muted, fontSize: 12),
+                  ),
                 ],
-                TextFormField(
-                  key: const Key('register_email_field'),
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(labelText: 'Email'),
-                  validator: (value) => (value == null || !value.contains('@'))
-                      ? 'Enter a valid email'
-                      : null,
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  key: const Key('register_username_field'),
-                  controller: _usernameController,
-                  decoration: const InputDecoration(labelText: 'Username'),
-                  validator: (value) => (value == null || value.length < 3)
-                      ? 'Username must be at least 3 characters'
-                      : null,
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  key: const Key('register_display_name_field'),
-                  controller: _displayNameController,
-                  decoration: const InputDecoration(labelText: 'Display name'),
-                  validator: (value) => (value == null || value.isEmpty)
-                      ? 'Enter a display name'
-                      : null,
-                ),
-                const SizedBox(height: 16),
-                TextFormField(
-                  key: const Key('register_password_field'),
-                  controller: _passwordController,
-                  obscureText: true,
-                  decoration: const InputDecoration(labelText: 'Password'),
-                  validator: (value) => (value == null || value.length < 8)
-                      ? 'Password must be at least 8 characters'
-                      : null,
-                ),
-                const SizedBox(height: 24),
-                FilledButton(
-                  key: const Key('register_submit_button'),
-                  onPressed: auth.isLoading ? null : () => _submit(auth),
-                  child: auth.isLoading
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Sign up'),
-                ),
-              ],
+              ),
             ),
           ),
         ),
