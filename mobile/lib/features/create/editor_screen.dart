@@ -17,6 +17,7 @@ import 'clips_screen.dart';
 import 'create_tools.dart';
 import 'edit_commands.dart';
 import 'edit_draft.dart';
+import 'effects.dart';
 import 'filters.dart';
 import 'overlay_painter.dart';
 import 'post_screen.dart';
@@ -374,6 +375,147 @@ class _EditorScreenState extends State<EditorScreen> {
     } else {
       await _restart();
     }
+  }
+
+  // ---- Effects and beauty ----
+
+  Future<void> _effectsTool() async {
+    final preview = await showFliqSheet<bool>(
+      context,
+      title: 'Effects',
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheet) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                height: 86,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final e in videoEffects)
+                      GestureDetector(
+                        key: Key('effect_${e.id}'),
+                        onTap: () {
+                          setState(() => d.effectId = e.id);
+                          setSheet(() {});
+                        },
+                        child: Container(
+                          width: 72,
+                          margin: const EdgeInsets.only(right: 8),
+                          decoration: BoxDecoration(
+                            color: FliqColors.surface,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: d.effectId == e.id
+                                  ? FliqColors.magenta
+                                  : FliqColors.border,
+                              width: 2,
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                e.emoji,
+                                style: const TextStyle(fontSize: 26),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                e.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                d.beauty == 0 ? 'Beauty: off' : 'Beauty: level ${d.beauty}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              Slider(
+                key: const Key('beauty_level'),
+                value: d.beauty.toDouble(),
+                max: 3,
+                divisions: 3,
+                activeColor: FliqColors.magenta,
+                onChanged: (v) {
+                  setState(() => d.beauty = v.round());
+                  setSheet(() {});
+                },
+              ),
+              const Text(
+                'Smoother skin and a brighter look. Effects and beauty are '
+                'added when your video is made.',
+                style: TextStyle(color: FliqColors.muted, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const Key('effects_preview'),
+                  onPressed: d.effectId == 'none' && d.beauty == 0
+                      ? null
+                      : () => Navigator.of(context).pop(true),
+                  icon: const Icon(Icons.play_circle_outline),
+                  label: const Text('Preview the first 3 seconds'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (preview == true && mounted) await _previewLooks();
+  }
+
+  /// Renders a short, small preview of the effect and beauty, then plays it.
+  Future<void> _previewLooks() async {
+    final tools = mediaToolsOf(context);
+    await _video?.pause();
+    await _sound?.pause();
+    await _voice?.pause();
+    setState(() {
+      _playing = false;
+      _busy = 'Making a preview';
+      _busyProgress = 0;
+    });
+    String? out;
+    try {
+      final path = await tools.tempPath('mp4');
+      final ok = await tools.run(
+        (codec) => looksPreviewArgs(d, path, videoCodec: codec),
+        onSeconds: (s) {
+          if (mounted) {
+            setState(() => _busyProgress = (s / 3).clamp(0, 1).toDouble());
+          }
+        },
+      );
+      if (ok) out = path;
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _busy = null);
+    if (out == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Couldn't make a preview. Try again.")),
+      );
+    } else {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => _LooksPreview(path: out!),
+      );
+    }
+    if (!mounted) return;
+    setState(() => _playing = true);
+    await _restart();
   }
 
   // ---- Auto captions ----
@@ -905,6 +1047,13 @@ class _EditorScreenState extends State<EditorScreen> {
                           onTap: _filters,
                         ),
                         ToolButton(
+                          key: const Key('tool_effects'),
+                          icon: Icons.auto_fix_high_outlined,
+                          label: 'Effects',
+                          active: d.effectId != 'none' || d.beauty > 0,
+                          onTap: _effectsTool,
+                        ),
+                        ToolButton(
                           key: const Key('tool_trim'),
                           icon: Icons.content_cut,
                           label: 'Trim',
@@ -1282,3 +1431,68 @@ class _TextEditorState extends State<_TextEditor> {
 /// A file as a data: URL (for the cover picture).
 Future<String> dataUrlOf(String path, String type) async =>
     'data:$type;base64,${base64Encode(await File(path).readAsBytes())}';
+
+/// Plays an effects preview in a loop.
+class _LooksPreview extends StatefulWidget {
+  const _LooksPreview({required this.path});
+  final String path;
+
+  @override
+  State<_LooksPreview> createState() => _LooksPreviewState();
+}
+
+class _LooksPreviewState extends State<_LooksPreview> {
+  VideoPlayerController? _player;
+
+  @override
+  void initState() {
+    super.initState();
+    _open();
+  }
+
+  Future<void> _open() async {
+    try {
+      final p = VideoPlayerController.file(File(widget.path));
+      await p.initialize();
+      if (!mounted) return p.dispose();
+      await p.setLooping(true);
+      await p.play();
+      setState(() => _player = p);
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _player?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _player;
+    return Dialog(
+      key: const Key('effects_preview_dialog'),
+      backgroundColor: Colors.black,
+      clipBehavior: Clip.antiAlias,
+      child: AspectRatio(
+        aspectRatio: 9 / 16,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (p != null)
+              VideoPlayer(p)
+            else
+              const Center(child: CircularProgressIndicator()),
+            Align(
+              alignment: Alignment.topRight,
+              child: IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close, color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
