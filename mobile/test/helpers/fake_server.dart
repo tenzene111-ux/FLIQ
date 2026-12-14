@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -72,6 +74,16 @@ class FakeFliqServer {
         'user': userJson(),
         if (r.headers['x-fliq-client'] == 'mobile') 'token': validToken,
       });
+    }
+    if (path == '/auth/mobile-exchange') {
+      // The fake sign-in page answers fliq://auth?code=code-<challenge>.
+      final body = jsonDecode(r.body) as Map;
+      final challenge = base64Url
+          .encode(sha256.convert(utf8.encode(body['verifier'] as String)).bytes)
+          .replaceAll('=', '');
+      if (body['code'] != 'code-$challenge')
+        return json({'error': 'That sign-in expired. Please try again.'}, 400);
+      return json({'user': userJson(), 'token': validToken, 'isNew': false});
     }
     if (path == '/auth/me')
       return authed ? json({'user': userJson()}) : json({'user': null});

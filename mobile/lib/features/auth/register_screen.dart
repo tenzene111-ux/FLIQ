@@ -5,6 +5,7 @@ import '../../core/auth/auth_state.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/fliq_widgets.dart';
 import 'auth_backdrop.dart';
+import 'social_buttons.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -146,6 +147,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         loading: auth.isLoading,
                         onPressed: () => _submit(auth),
                       ),
+                      const SizedBox(height: 24),
+                      const SocialSignIn(),
                       const SizedBox(height: 24),
                       Wrap(
                         alignment: WrapAlignment.center,
