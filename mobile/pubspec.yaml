@@ -51,6 +51,8 @@ dependencies:
   camera: ^0.12.2
   ffmpeg_kit_flutter_new_min: ^4.0.0
   path_provider: ^2.1.6
+  flutter_web_auth_2: ^6.1.0
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:

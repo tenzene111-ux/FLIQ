@@ -57,6 +57,29 @@ class AuthState extends ChangeNotifier {
     );
   }
 
+  /// Google or Apple sign-in (also signs up a new person).
+  Future<bool> signInWith(SocialProvider provider) async {
+    isLoading = true;
+    error = null;
+    notifyListeners();
+    try {
+      final signedIn = await repository.signInWithProvider(provider);
+      if (signedIn == null) return false; // closed the sign-in page
+      user = signedIn;
+      status = AuthStatus.authenticated;
+      return true;
+    } on ApiException catch (e) {
+      error = e.message;
+      return false;
+    } catch (_) {
+      error = '${provider.label} sign-in didn\'t finish. Please try again.';
+      return false;
+    } finally {
+      isLoading = false;
+      notifyListeners();
+    }
+  }
+
   /// After the profile is edited, so every screen shows the new details.
   void setUser(FliqUser updated) {
     user = updated;

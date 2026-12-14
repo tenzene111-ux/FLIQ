@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createSession } from "@/lib/auth";
 import { findOrCreateOAuthUser } from "@/lib/oauth";
+import { redirectToApp, redirectToAppError, takeMobileChallenge } from "@/lib/mobile-oauth";
 
 export async function GET(req: NextRequest) {
   const code = req.nextUrl.searchParams.get("code");
@@ -9,8 +10,10 @@ export async function GET(req: NextRequest) {
   const store = await cookies();
   const expectedState = store.get("oauth_state")?.value;
   store.delete("oauth_state");
+  const mobile = await takeMobileChallenge();
 
   if (!code || !state || state !== expectedState) {
+    if (mobile) return redirectToAppError("google_failed");
     return NextResponse.redirect(new URL("/login?error=google_failed", req.url));
   }
 
@@ -44,10 +47,12 @@ export async function GET(req: NextRequest) {
       name: profile.name,
     });
 
+    if (mobile) return redirectToApp(user.id, mobile, isNew);
     await createSession(user.id);
     return NextResponse.redirect(new URL(isNew ? "/onboarding/interests" : "/home", req.url));
   } catch (err) {
     console.error("Google OAuth callback failed:", err);
+    if (mobile) return redirectToAppError("google_failed");
     return NextResponse.redirect(new URL("/login?error=google_failed", req.url));
   }
 }
