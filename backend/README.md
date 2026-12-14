@@ -42,7 +42,7 @@ fails if any answer differs. CI runs all of these on every pull request.
 | --- | --- |
 | `SUPABASE_DB_URL` or `DATABASE_URL` | the database (Supabase Transaction pooler in production) |
 | `JWT_SECRET` | the website's sign-in secret |
-| `WEBSITE_URL` | where to pass other routes, e.g. `https://fliq-beta.vercel.app` |
+| `WEBSITE_URL` | where to pass other routes, e.g. `https://fliqapp.app` |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | shared rate limits and online status (optional) |
 | `OPENAI_API_KEY` | comment safety checks (optional) |
 | `CORS_ORIGINS` | comma-separated web origins allowed to call it (optional) |

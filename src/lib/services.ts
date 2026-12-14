@@ -72,7 +72,7 @@ export const SERVICES: ServiceDef[] = [
       "Cloudflare dashboard → Stream → subscribe.",
       "Copy your Account ID into CLOUDFLARE_ACCOUNT_ID.",
       "My Profile → API Tokens → Create token with the \"Stream: Edit\" permission → CLOUDFLARE_STREAM_TOKEN.",
-      "NEXT_PUBLIC_APP_URL = your site address, e.g. https://fliq-beta.vercel.app",
+      "NEXT_PUBLIC_APP_URL = your site address, e.g. https://fliqapp.app",
     ],
     cost: "From $5/month (1,000 stored minutes) + $1 per 1,000 minutes watched.",
   },
