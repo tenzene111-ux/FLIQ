@@ -10,6 +10,7 @@ import '../models/video.dart';
 import '../config/app_config.dart';
 import '../../features/create/edit_draft.dart';
 import '../networking/api_client.dart';
+import '../auth/fliq_user.dart';
 
 typedef FeedTab = String; // 'foryou' | 'following'
 
@@ -93,6 +94,93 @@ class FliqApi {
     return ((data['videos'] as List?) ?? const [])
         .map((v) => FliqVideo.fromJson((v as Map).cast<String, dynamic>()))
         .toList();
+  }
+
+  // ---- Account and settings (as on the website's Settings pages) ----
+
+  /// The signed-in account with its private fields (email, interests…).
+  Future<Map<String, dynamic>> me() async =>
+      ((await client.get('/auth/me'))['user'] as Map?)
+          ?.cast<String, dynamic>() ??
+      {};
+
+  /// Saves profile fields; returns the updated account.
+  Future<Map<String, dynamic>> updateMe(Map<String, dynamic> fields) async =>
+      ((await client.patch('/users/me', body: fields))['user'] as Map)
+          .cast<String, dynamic>();
+
+  /// Uploads a new profile photo; returns its address.
+  Future<String> uploadAvatar(UploadFile file) async {
+    final data = await client.postForm(
+      '/upload/avatar',
+      fields: const {},
+      file: file,
+    );
+    return AppConfig.mediaUrl(data['url'] as String?) ?? '';
+  }
+
+  /// Whether a username is free: (available, reason).
+  Future<(bool, String?)> checkUsername(String username) async {
+    final data = await client.get(
+      '/auth/check-username',
+      query: {'username': username},
+    );
+    return (data['available'] == true, data['reason'] as String?);
+  }
+
+  Future<Map<String, dynamic>> settings() async =>
+      ((await client.get('/settings'))['settings'] as Map?)
+          ?.cast<String, dynamic>() ??
+      {};
+
+  Future<Map<String, dynamic>> updateSettings(
+    Map<String, dynamic> patch,
+  ) async =>
+      ((await client.patch('/settings', body: patch))['settings'] as Map?)
+          ?.cast<String, dynamic>() ??
+      {};
+
+  Future<void> changePassword(String current, String next) => client.post(
+    '/auth/change-password',
+    body: {'currentPassword': current, 'newPassword': next},
+  );
+
+  Future<void> sendVerificationEmail() =>
+      client.post('/auth/send-verification');
+
+  Future<List<FliqUser>> blockedUsers() async {
+    final data = await client.get('/users/blocked');
+    return ((data['users'] as List?) ?? const [])
+        .map((u) => FliqUser.fromJson((u as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<void> unblock(String username) =>
+      client.delete('/users/$username/block');
+
+  Future<List<FliqVideo>> watchHistory() async =>
+      _videos(await client.get('/users/me/watch-history'));
+
+  Future<void> reportProblem(String details) =>
+      client.post('/support/report-problem', body: {'details': details});
+
+  Future<void> deactivate() => client.post('/users/me/deactivate');
+
+  Future<void> refreshFeed() => client.post('/feed/refresh');
+
+  /// A sound's page: the sound, how many videos use it, and those videos.
+  Future<(PickedSound, int, List<FliqVideo>)> sound(String id) async {
+    final data = await client.get('/sounds/$id');
+    final m = (data['sound'] as Map).cast<String, dynamic>();
+    final sound = PickedSound.fromJson({
+      ...m,
+      'audioUrl': AppConfig.mediaUrl(m['audioUrl'] as String?) ?? '',
+      'coverUrl': AppConfig.mediaUrl(m['coverUrl'] as String?),
+    });
+    final videos = ((data['videos'] as List?) ?? const [])
+        .map((v) => FliqVideo.fromJson((v as Map).cast<String, dynamic>()))
+        .toList();
+    return (sound, (m['videoCount'] as num?)?.toInt() ?? videos.length, videos);
   }
 
   /// The sound library (most used first), for the camera and editor.

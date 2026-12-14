@@ -72,6 +72,16 @@ void main() {
       await _settle(tester);
       await tester.tap(find.byKey(const Key('settings_button')));
       await _settle(tester);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('settings_sign_out')),
+        300,
+        scrollable: find.descendant(
+          of: find.byKey(const Key('settings_list')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.ensureVisible(find.byKey(const Key('settings_sign_out')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('settings_sign_out')));
       await _settle(tester);
       final removed = server.hits('DELETE', '/push/devices');

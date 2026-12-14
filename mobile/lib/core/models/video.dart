@@ -27,6 +27,7 @@ class FliqVideo {
     this.isSaved = false,
     this.isReposted = false,
     this.allowDuet = true,
+    this.soundId,
     this.allowStitch = true,
   });
 
@@ -61,6 +62,7 @@ class FliqVideo {
       reposts: (counts['reposts'] as num?)?.toInt() ?? 0,
       isSaved: (viewer['isSaved'] as bool?) ?? false,
       allowDuet: (j['allowDuet'] as bool?) ?? true,
+      soundId: sound?['id'] as String?,
       allowStitch: (j['allowStitch'] as bool?) ?? true,
       isReposted: (viewer['isReposted'] as bool?) ?? false,
     );
@@ -72,6 +74,7 @@ class FliqVideo {
   final String? videoUrl;
   final String? hlsUrl;
   final bool allowDuet;
+  final String? soundId;
   final bool allowStitch;
   final String? thumbnailUrl;
   final List<String> photos;

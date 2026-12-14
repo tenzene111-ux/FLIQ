@@ -4,7 +4,11 @@ import 'package:provider/provider.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/networking/api_exception.dart';
-import '../creator/creator_screen.dart' show openOnWebsite;
+import '../../core/ui/fliq_theme.dart';
+import '../creator/creator_screen.dart' show CreatorScreen, openOnWebsite;
+import '../profile/profile_screen.dart';
+import 'edit_profile_screen.dart';
+import 'settings_pages.dart';
 
 /// Settings: legal pages, sign out and account deletion (app stores require
 /// that people can delete their account from inside the app).
@@ -59,28 +63,132 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  void _push(Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
   @override
   Widget build(BuildContext context) {
+    final username = context.watch<AuthState>().user?.username;
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: const Text('Settings and privacy')),
       body: ListView(
+        key: const Key('settings_list'),
         children: [
-          ListTile(
-            leading: const Icon(Icons.privacy_tip_outlined),
-            title: const Text('Privacy Policy'),
-            onTap: () => openOnWebsite(context, '/privacy'),
+          const _Group('Account'),
+          _Row(
+            key: const Key('settings_edit_profile'),
+            icon: Icons.person_outline,
+            label: 'Edit Profile',
+            onTap: () => _push(const EditProfileScreen()),
           ),
-          ListTile(
-            leading: const Icon(Icons.description_outlined),
-            title: const Text('Terms of Service'),
+          _Row(
+            icon: Icons.shield_outlined,
+            label: 'Account',
+            onTap: () => _push(const AccountScreen()),
+          ),
+          _Row(
+            key: const Key('settings_privacy'),
+            icon: Icons.lock_outline,
+            label: 'Privacy',
+            onTap: () => _push(const PrivacySettingsScreen()),
+          ),
+          _Row(
+            icon: Icons.verified_user_outlined,
+            label: 'Security',
+            onTap: () => _push(const SecurityScreen()),
+          ),
+          _Row(
+            key: const Key('settings_notifications'),
+            icon: Icons.notifications_none,
+            label: 'Notifications',
+            onTap: () => _push(const NotificationSettingsScreen()),
+          ),
+          _Row(
+            icon: Icons.monetization_on_outlined,
+            label: 'Coin Wallet',
+            onTap: () => _push(const CreatorScreen()),
+          ),
+          const _Group('Content & Activity'),
+          _Row(
+            icon: Icons.tune,
+            label: 'Content Preferences',
+            onTap: () => _push(const ContentPreferencesScreen()),
+          ),
+          _Row(
+            icon: Icons.person_off_outlined,
+            label: 'Blocked Users',
+            onTap: () => _push(const BlockedUsersScreen()),
+          ),
+          _Row(
+            icon: Icons.language,
+            label: 'Language',
+            onTap: () => _push(const LanguageScreen()),
+          ),
+          if (username != null)
+            _Row(
+              icon: Icons.bookmark_border,
+              label: 'Saved Videos',
+              onTap: () =>
+                  _push(ProfileScreen(username: username, initialTab: 'saved')),
+            ),
+          _Row(
+            icon: Icons.download_outlined,
+            label: 'Downloads',
+            onTap: () => _push(const DownloadsScreen()),
+          ),
+          _Row(
+            icon: Icons.history,
+            label: 'Watch History',
+            onTap: () => _push(const WatchHistoryScreen()),
+          ),
+          const _Group('Creator'),
+          _Row(
+            icon: Icons.build_outlined,
+            label: 'Creator Tools',
+            onTap: () => _push(const CreatorScreen()),
+          ),
+          _Row(
+            icon: Icons.bar_chart,
+            label: 'Analytics',
+            onTap: () => _push(const CreatorScreen()),
+          ),
+          _Row(
+            icon: Icons.account_balance_wallet_outlined,
+            label: 'Monetization',
+            onTap: () => openOnWebsite(context, '/settings/monetization'),
+          ),
+          _Row(
+            icon: Icons.payments_outlined,
+            label: 'Payouts',
+            onTap: () => openOnWebsite(context, '/settings/payouts'),
+          ),
+          _Row(
+            icon: Icons.campaign_outlined,
+            label: 'Promote Video',
+            onTap: () => openOnWebsite(context, '/settings/promote'),
+          ),
+          const _Group('Support'),
+          _Row(
+            icon: Icons.help_outline,
+            label: 'Help Center',
+            onTap: () => _push(const HelpScreen()),
+          ),
+          _Row(
+            icon: Icons.flag_outlined,
+            label: 'Report a Problem',
+            onTap: () => _push(const ReportProblemScreen()),
+          ),
+          _Row(
+            icon: Icons.description_outlined,
+            label: 'Terms of Service',
             onTap: () => openOnWebsite(context, '/terms'),
           ),
-          ListTile(
-            leading: const Icon(Icons.flag_outlined),
-            title: const Text('Report a problem'),
-            onTap: () => openOnWebsite(context, '/settings/report-problem'),
+          _Row(
+            icon: Icons.privacy_tip_outlined,
+            label: 'Privacy Policy',
+            onTap: () => openOnWebsite(context, '/privacy'),
           ),
-          const Divider(),
+          const Divider(height: 32),
           ListTile(
             key: const Key('settings_sign_out'),
             leading: const Icon(Icons.logout),
@@ -91,17 +199,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
             },
           ),
           ListTile(
+            key: const Key('deactivate_account'),
+            leading: const Icon(
+              Icons.pause_circle_outline,
+              color: FliqColors.danger,
+            ),
+            title: const Text(
+              'Deactivate account',
+              style: TextStyle(color: FliqColors.danger),
+            ),
+            onTap: () => _push(const DeactivateScreen()),
+          ),
+          ListTile(
             key: const Key('delete_account'),
-            leading: const Icon(Icons.delete_forever, color: Colors.red),
+            leading: const Icon(Icons.delete_forever, color: FliqColors.danger),
             title: const Text(
               'Delete account',
-              style: TextStyle(color: Colors.red),
+              style: TextStyle(color: FliqColors.danger),
             ),
             enabled: !_busy,
             onTap: _deleteAccount,
           ),
+          const SizedBox(height: 24),
         ],
       ),
     );
   }
+}
+
+class _Group extends StatelessWidget {
+  const _Group(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+    child: Text(
+      title.toUpperCase(),
+      style: const TextStyle(
+        color: FliqColors.muted2,
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.6,
+      ),
+    ),
+  );
+}
+
+class _Row extends StatelessWidget {
+  const _Row({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    leading: Icon(icon, color: Colors.white),
+    title: Text(label, style: const TextStyle(fontSize: 15)),
+    trailing: const Icon(Icons.chevron_right, color: FliqColors.muted2),
+    onTap: onTap,
+  );
 }

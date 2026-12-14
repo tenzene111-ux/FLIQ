@@ -81,6 +81,16 @@ void main() {
       ); // view counts on the two grid videos
       await tester.tap(find.byKey(const Key('settings_button')));
       await _settle(tester);
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('settings_sign_out')),
+        300,
+        scrollable: find.descendant(
+          of: find.byKey(const Key('settings_list')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.ensureVisible(find.byKey(const Key('settings_sign_out')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('settings_sign_out')));
       await _settle(tester);
       expect(find.byKey(const Key('login_submit_button')), findsOneWidget);
@@ -106,7 +116,17 @@ void main() {
     await _settle(tester);
     await tester.tap(find.byKey(const Key('settings_button')));
     await _settle(tester);
-    expect(find.text('Privacy Policy'), findsOneWidget);
+    expect(find.text('Edit Profile'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('delete_account')),
+      300,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('settings_list')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.ensureVisible(find.byKey(const Key('delete_account')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('delete_account')));
     await _settle(tester);
     await tester.tap(find.byKey(const Key('confirm_delete_account')));
