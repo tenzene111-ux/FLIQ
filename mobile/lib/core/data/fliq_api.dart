@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import '../models/caption.dart';
 import '../models/comment.dart';
 import '../models/discover.dart';
 import '../models/creator.dart';
@@ -315,6 +316,17 @@ class FliqApi {
       );
     }
     return _sound((result['sound'] as Map).cast<String, dynamic>());
+  }
+
+  /// Auto captions: sends the video's sound and gets timed lines back.
+  /// Throws an [ApiException] (503) when the server hasn't switched them on.
+  Future<List<CaptionSegment>> transcribe(UploadFile sound) async {
+    final data = await client.postForm(
+      '/captions/transcribe',
+      fields: const {},
+      file: sound,
+    );
+    return CaptionSegment.listFrom(data['segments']);
   }
 
   Future<DiscoverData> discover() async =>

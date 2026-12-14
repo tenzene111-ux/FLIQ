@@ -265,6 +265,39 @@ List<String> exportArgs(
   ];
 }
 
+/// The editor's current sound (the trimmed video's own sound plus any
+/// voice-over), small and mono, to send for auto captions.
+List<String> captionAudioArgs(EditDraft d, String out) {
+  final voice = d.voicePath;
+  return [
+    '-ss',
+    _n(d.trimStart),
+    '-t',
+    _n(d.seconds),
+    '-i',
+    d.basePath,
+    if (voice != null) ...['-i', voice],
+    if (voice != null) ...[
+      '-filter_complex',
+      '[0:a]$_audioFmt[a0];[1:a]atrim=0:${_n(d.seconds)},asetpts=PTS-STARTPTS,'
+          '$_audioFmt[a1];[a0][a1]amix=inputs=2:duration=first:normalize=0[a]',
+      '-map',
+      '[a]',
+    ] else
+      '-vn',
+    '-ac',
+    '1',
+    '-ar',
+    '16000',
+    '-c:a',
+    'aac',
+    '-b:a',
+    '48k',
+    '-y',
+    out,
+  ];
+}
+
 /// The longest sound someone can upload, in seconds.
 const maxSoundSeconds = 60;
 
