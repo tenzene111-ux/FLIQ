@@ -117,6 +117,7 @@ void main() {
     tester,
   ) async {
     final d = await _open(tester, _api());
+    await tester.ensureVisible(find.byKey(const Key('tool_captions')));
     await tester.tap(find.byKey(const Key('tool_captions')));
     await _settle(tester);
 
@@ -140,6 +141,7 @@ void main() {
 
   testWidgets('says so when captions are not switched on', (tester) async {
     final d = await _open(tester, _api(on: false));
+    await tester.ensureVisible(find.byKey(const Key('tool_captions')));
     await tester.tap(find.byKey(const Key('tool_captions')));
     await _settle(tester);
     expect(find.textContaining("aren't switched on"), findsOneWidget);

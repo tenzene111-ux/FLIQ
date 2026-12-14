@@ -56,6 +56,7 @@ class _CameraScreenState extends State<CameraScreen>
   bool _front = true;
   bool _flash = false;
   bool _grid = false;
+  bool _hd = false;
   double _zoom = 1;
   double _minZoom = 1;
   double _maxZoom = 1;
@@ -482,6 +483,7 @@ class _CameraScreenState extends State<CameraScreen>
           duet: _duet ? widget.remix : null,
           stitch: _stitch ? widget.remix : null,
           stitchSeconds: _stitchSeconds,
+          hd: _hd,
         ),
         onSeconds: (s) {
           if (mounted) setState(() => _busyProgress = (s / total).clamp(0, 1));
@@ -499,6 +501,7 @@ class _CameraScreenState extends State<CameraScreen>
               sound: _sound,
             )
             ..filterId = _filterId
+            ..hd = _hd
             ..effectId = _effectId
             ..beauty = _beauty;
       if (_sound != null) draft.originalVolume = 0.5;
@@ -814,6 +817,13 @@ class _CameraScreenState extends State<CameraScreen>
                           label: 'Flash',
                           active: _flash,
                           onTap: _toggleFlash,
+                        ),
+                        ToolButton(
+                          key: const Key('tool_hd'),
+                          icon: _hd ? Icons.hd : Icons.hd_outlined,
+                          label: _hd ? 'HD 1080p' : 'HD off',
+                          active: _hd,
+                          onTap: () => setState(() => _hd = !_hd),
                         ),
                         ToolButton(
                           icon: Icons.grid_3x3,

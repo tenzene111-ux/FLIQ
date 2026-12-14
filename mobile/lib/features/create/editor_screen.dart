@@ -24,6 +24,7 @@ import 'filters.dart';
 import 'live_look.dart';
 import 'overlay_painter.dart';
 import 'post_screen.dart';
+import 'smart_tools.dart';
 import 'sound_picker.dart';
 import 'timeline_screen.dart';
 import 'voice.dart';
@@ -495,6 +496,204 @@ class _EditorScreenState extends State<EditorScreen> {
       await _openVideo();
     } else {
       await _restart();
+    }
+  }
+
+  // ---- Green screen ----
+
+  Future<void> _greenScreen() async {
+    final choice = await showModalBottomSheet<GreenBackground>(
+      context: context,
+      backgroundColor: FliqColors.surface,
+      builder: (c) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
+              child: Text(
+                'Green screen: FLIQ finds you in the video and swaps what is '
+                'behind you. It takes about a second for every 2 seconds of '
+                'video.',
+                style: TextStyle(color: Colors.white70),
+              ),
+            ),
+            ListTile(
+              key: const Key('greenscreen_photo'),
+              leading: const Icon(Icons.image_outlined, color: Colors.white),
+              title: const Text('Put a photo behind me'),
+              onTap: () => Navigator.of(c).pop(GreenBackground.photo),
+            ),
+            ListTile(
+              key: const Key('greenscreen_blur'),
+              leading: const Icon(Icons.blur_on, color: Colors.white),
+              title: const Text('Blur the background'),
+              onTap: () => Navigator.of(c).pop(GreenBackground.blur),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    String? photo;
+    if (choice == GreenBackground.photo) {
+      photo = await pickPhotoOf(context)();
+      if (photo == null || !mounted) return;
+    }
+    final tools = mediaToolsOf(context);
+    final segmenter = segmenterOf(context);
+    final messenger = ScaffoldMessenger.of(context);
+    await _video?.pause();
+    await _sound?.pause();
+    await _voice?.pause();
+    setState(() {
+      _playing = false;
+      _busy = 'Finding you in the video';
+      _busyProgress = 0;
+    });
+    try {
+      const fps = 15;
+      final dir = Directory(
+        (await tools.tempPath('d')).replaceAll(RegExp(r'\.d$'), ''),
+      );
+      await dir.create(recursive: true);
+      if (!await tools.run(
+        (_) => maskFramesArgs(d.basePath, '${dir.path}/f%05d.jpg', fps: fps),
+      )) {
+        throw StateError('frames failed');
+      }
+      final frames =
+          (await dir.list().map((e) => e.path).toList())
+              .where((p) => p.split('/').last.startsWith('f'))
+              .toList()
+            ..sort();
+      if (frames.isEmpty) throw StateError('no frames');
+      for (var i = 0; i < frames.length; i++) {
+        final name = frames[i].split('/').last.substring(1).split('.').first;
+        if (!await segmenter.mask(frames[i], '${dir.path}/m$name.png')) {
+          throw StateError('mask failed');
+        }
+        if (mounted && i % 5 == 0) {
+          setState(() => _busyProgress = 0.8 * i / frames.length);
+        }
+      }
+      if (mounted) setState(() => _busy = 'Swapping the background');
+      final out = await tools.tempPath('mp4');
+      final ok = await tools.run(
+        (codec) => greenScreenArgs(
+          video: d.basePath,
+          maskPattern: '${dir.path}/m%05d.png',
+          maskFps: fps,
+          out: out,
+          videoCodec: codec,
+          photo: photo,
+          width: d.width,
+          height: d.height,
+        ),
+        onSeconds: (s) {
+          if (mounted) {
+            setState(
+              () => _busyProgress = 0.8 + 0.2 * (s / d.baseSeconds).clamp(0, 1),
+            );
+          }
+        },
+      );
+      if (!ok) throw StateError('green screen failed');
+      if (!mounted) return;
+      final old = _video;
+      old?.removeListener(_loop);
+      setState(() {
+        d.basePath = out;
+        // The clips no longer match the video; re-editing them would undo
+        // the green screen.
+        d.clips = [];
+        _video = null;
+      });
+      await old?.dispose();
+      await _openVideo();
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text("Couldn't do the green screen. Try a shorter video."),
+        ),
+      );
+    } finally {
+      unawaited(segmenter.close());
+      if (mounted) {
+        setState(() {
+          _busy = null;
+          _busyProgress = null;
+          _playing = true;
+        });
+        await _restart();
+      }
+    }
+  }
+
+  // ---- Text-to-speech ----
+
+  Future<void> _ttsTool() async {
+    final position = _video == null
+        ? 0.0
+        : (_video!.value.position.inMilliseconds / 1000 - d.trimStart).clamp(
+            0.0,
+            d.seconds,
+          );
+    await _video?.pause();
+    if (!mounted) return;
+    final result = await showModalBottomSheet<(String, String)>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: FliqColors.surface,
+      builder: (_) => const _TtsSheet(),
+    );
+    if (result == null || !mounted) {
+      if (_playing) await _video?.play();
+      return;
+    }
+    final (text, voice) = result;
+    final api = context.read<FliqApi>();
+    final tools = mediaToolsOf(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _busy = 'Making the voice';
+      _busyProgress = null;
+    });
+    try {
+      final bytes = await api.tts(text, voice);
+      final path = await tools.tempPath('mp3');
+      await File(path).writeAsBytes(bytes);
+      final info = await tools.probe(path);
+      final length = info.seconds > 0 ? info.seconds : 3.0;
+      if (!mounted) return;
+      setState(() {
+        d.texts.add(
+          TextLayer(
+            id: 't${_ids++}',
+            text: text,
+            y: 0.7,
+            background: true,
+            color: const Color(0xFFFFFFFF),
+            start: position.toDouble(),
+            end:
+                (position + length + 0.3).clamp(0.0, d.seconds).toDouble() >=
+                    d.seconds - 0.05
+                ? null
+                : position + length + 0.3,
+            ttsPath: path,
+            ttsVoice: voice,
+          ),
+        );
+      });
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text("Couldn't make the voice. Try again.")),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = null);
+      if (_playing) await _video?.play();
     }
   }
 
@@ -1172,7 +1371,8 @@ class _EditorScreenState extends State<EditorScreen> {
               child: Align(
                 alignment: Alignment.topRight,
                 child: Padding(
-                  padding: const EdgeInsets.only(right: 14, top: 6),
+                  // Stops above the Next bar so the tools never cover it.
+                  padding: const EdgeInsets.only(right: 14, top: 6, bottom: 76),
                   child: SingleChildScrollView(
                     child: Column(
                       children: [
@@ -1251,6 +1451,19 @@ class _EditorScreenState extends State<EditorScreen> {
                           icon: Icons.volume_up_outlined,
                           label: 'Volume',
                           onTap: _volume,
+                        ),
+                        ToolButton(
+                          key: const Key('tool_tts'),
+                          icon: Icons.record_voice_over_outlined,
+                          label: 'Read aloud',
+                          active: d.texts.any((t) => t.ttsPath != null),
+                          onTap: _ttsTool,
+                        ),
+                        ToolButton(
+                          key: const Key('tool_greenscreen'),
+                          icon: Icons.person_outline,
+                          label: 'Green screen',
+                          onTap: _greenScreen,
                         ),
                       ],
                     ),
@@ -1691,6 +1904,90 @@ class _LooksPreviewState extends State<_LooksPreview> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Write a line and pick a voice for text-to-speech.
+class _TtsSheet extends StatefulWidget {
+  const _TtsSheet();
+
+  @override
+  State<_TtsSheet> createState() => _TtsSheetState();
+}
+
+class _TtsSheetState extends State<_TtsSheet> {
+  final _text = TextEditingController();
+  String _voice = ttsVoices.first.$1;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        16 + MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Read text aloud',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'It starts where the video is paused, and the text shows while it '
+            'speaks.',
+            style: TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('tts_text'),
+            controller: _text,
+            maxLength: 300,
+            maxLines: 3,
+            minLines: 1,
+            autofocus: true,
+            style: const TextStyle(color: Colors.white),
+            decoration: const InputDecoration(hintText: 'What should it say?'),
+            onChanged: (_) => setState(() {}),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (id, label) in ttsVoices)
+                ChoiceChip(
+                  key: Key('tts_voice_$id'),
+                  label: Text(label),
+                  selected: _voice == id,
+                  onSelected: (_) => setState(() => _voice = id),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          GradientButton(
+            key: const Key('tts_add'),
+            label: 'Add voice',
+            onPressed: _text.text.trim().isEmpty
+                ? null
+                : () => Navigator.of(context).pop((_text.text.trim(), _voice)),
+          ),
+        ],
       ),
     );
   }

@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -6,6 +9,7 @@ import '../../core/ui/fliq_theme.dart';
 import 'camera_screen.dart' show PickVideo;
 import 'create_tools.dart';
 import 'edit_commands.dart';
+import 'smart_tools.dart';
 import 'edit_draft.dart';
 
 /// The new joined video after the clips were edited.
@@ -163,6 +167,64 @@ class _ClipsScreenState extends State<ClipsScreen> {
     );
   }
 
+  /// Cuts the clips so each change lands on a beat of the chosen sound.
+  Future<void> _beatSync() async {
+    final tools = mediaToolsOf(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final sound = d.sound;
+    if (sound == null) return;
+    setState(() {
+      _busy = 'Listening for the beat';
+      _progress = null;
+    });
+    try {
+      var path = d.soundPath;
+      if (path == null) {
+        final ext = sound.audioUrl.split('?').first.split('.').last;
+        path = await tools.download(
+          sound.audioUrl,
+          ext.length <= 4 ? ext : 'mp3',
+        );
+        d.soundPath = path;
+      }
+      final pcm = await tools.tempPath('pcm');
+      if (!await tools.run((_) => pcmArgs(path!, pcm))) {
+        throw StateError('decode failed');
+      }
+      final bytes = await File(pcm).readAsBytes();
+      final samples = bytes.buffer.asInt16List(
+        bytes.offsetInBytes,
+        bytes.lengthInBytes ~/ 2,
+      );
+      final beats = detectBeats(Int16List.fromList(samples), 8000);
+      if (!mounted) return;
+      if (beats.length < 2) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text("Couldn't hear a clear beat.")),
+        );
+        return;
+      }
+      final synced = beatSyncClips(_clips, beats);
+      _update(() {
+        _clips
+          ..clear()
+          ..addAll(synced);
+      });
+      messenger.showSnackBar(
+        const SnackBar(
+          key: Key('beat_synced'),
+          content: Text('Clips now change on the beat. Tap Done to keep it.'),
+        ),
+      );
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text("Couldn't sync to the beat.")),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
   Future<void> _done() async {
     if (!_changed) return Navigator.of(context).pop();
     final tools = mediaToolsOf(context);
@@ -182,6 +244,7 @@ class _ClipsScreenState extends State<ClipsScreen> {
           stitch: d.stitchOf,
           stitchSeconds: d.stitchSeconds,
           transition: _transition,
+          hd: d.hd,
         ),
         onSeconds: (s) {
           if (mounted) setState(() => _progress = (s / total).clamp(0, 1));
@@ -278,6 +341,16 @@ class _ClipsScreenState extends State<ClipsScreen> {
                     },
                   ),
                 ),
+                if (d.sound != null && _clips.length > 1)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                    child: OutlinedButton.icon(
+                      key: const Key('clips_beat_sync'),
+                      onPressed: _busy == null ? _beatSync : null,
+                      icon: const Icon(Icons.graphic_eq),
+                      label: const Text('Sync clips to the beat'),
+                    ),
+                  ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                   child: OutlinedButton.icon(

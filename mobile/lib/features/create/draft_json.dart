@@ -26,6 +26,7 @@ Map<String, Object?> draftToJson(EditDraft d) => {
   'transition': d.transition,
   'stitchSeconds': d.stitchSeconds,
   'filterId': d.filterId,
+  'hd': d.hd,
   'effectId': d.effectId,
   'beauty': d.beauty,
   'trimStart': d.trimStart,
@@ -42,6 +43,8 @@ Map<String, Object?> draftToJson(EditDraft d) => {
         'scale': t.scale,
         'start': t.start,
         'end': t.end,
+        'ttsPath': t.ttsPath,
+        'ttsVoice': t.ttsVoice,
       },
   ],
   'stickers': [
@@ -128,6 +131,7 @@ void applyDraftJson(EditDraft d, Map<String, Object?> j) {
     ..transition = j['transition'] as String? ?? 'none'
     ..stitchSeconds = _d(j['stitchSeconds'], 5)
     ..filterId = j['filterId'] as String? ?? 'none'
+    ..hd = j['hd'] as bool? ?? false
     ..effectId = j['effectId'] as String? ?? 'none'
     ..beauty = (j['beauty'] as num?)?.toInt() ?? 0
     ..trimStart = _d(j['trimStart'])
@@ -160,6 +164,8 @@ void applyDraftJson(EditDraft d, Map<String, Object?> j) {
           scale: _d(t['scale'], 1),
           start: _d(t['start']),
           end: (t['end'] as num?)?.toDouble(),
+          ttsPath: t['ttsPath'] as String?,
+          ttsVoice: t['ttsVoice'] as String?,
         ),
     ]);
   d.stickers

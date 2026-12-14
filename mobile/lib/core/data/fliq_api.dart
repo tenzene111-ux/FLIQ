@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import '../models/caption.dart';
@@ -327,6 +328,15 @@ class FliqApi {
       file: sound,
     );
     return CaptionSegment.listFrom(data['segments']);
+  }
+
+  /// Text read aloud by [voice] (see smart_tools.dart), as MP3 bytes.
+  Future<List<int>> tts(String text, String voice) async {
+    final data = await client.post(
+      '/tts',
+      body: {'text': text, 'voice': voice},
+    );
+    return base64Decode(data['audio'] as String);
   }
 
   Future<DiscoverData> discover() async =>
