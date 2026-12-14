@@ -82,10 +82,17 @@ class TextLayer {
     this.color = const Color(0xFFFFFFFF),
     this.background = false,
     this.scale = 1,
+    this.start = 0,
+    this.end,
   });
 
   final String id;
   String text;
+
+  /// When it shows, in seconds of the finished video; [end] null = to the end.
+  double start;
+  double? end;
+  bool showsAt(double t) => t >= start && (end == null || t < end!);
   double x;
   double y;
   Color color;
@@ -101,10 +108,17 @@ class StickerLayer {
     this.x = 0.5,
     this.y = 0.5,
     this.scale = 1,
+    this.start = 0,
+    this.end,
   });
 
   final String id;
   final String emoji;
+
+  /// When it shows, in seconds of the finished video; [end] null = to the end.
+  double start;
+  double? end;
+  bool showsAt(double t) => t >= start && (end == null || t < end!);
   double x;
   double y;
   double scale;
