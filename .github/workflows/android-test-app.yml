@@ -2,7 +2,8 @@ name: Build Android test app
 
 # Builds an Android app you can install on a phone to try FLIQ, and attaches
 # it to a GitHub release named "Android test app" (newest build on top).
-# It is signed with a throwaway test key: fine for trying the app, not for
+# It is signed with the fixed test key in mobile/android/fliq-test.keystore,
+# so new builds install over old ones. Fine for trying the app, not for
 # Google Play (store builds come in Phase 7).
 on:
   workflow_dispatch:
