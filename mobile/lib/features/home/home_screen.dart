@@ -115,6 +115,7 @@ class _HomeShellState extends State<_HomeShell> {
     final message = switch (status) {
       'published' => 'Posted to FLIQ!',
       'processing' => 'Still processing. Your post will appear on your profile in a few minutes.',
+      'draft' => 'Saved to your drafts.',
       _ => 'Saved.',
     };
     ScaffoldMessenger.of(context)

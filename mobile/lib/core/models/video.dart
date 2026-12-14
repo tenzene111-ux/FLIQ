@@ -26,6 +26,8 @@ class FliqVideo {
     this.reposts = 0,
     this.isSaved = false,
     this.isReposted = false,
+    this.allowDuet = true,
+    this.allowStitch = true,
   });
 
   factory FliqVideo.fromJson(Map<String, dynamic> j) {
@@ -58,6 +60,8 @@ class FliqVideo {
       saves: (counts['saves'] as num?)?.toInt() ?? 0,
       reposts: (counts['reposts'] as num?)?.toInt() ?? 0,
       isSaved: (viewer['isSaved'] as bool?) ?? false,
+      allowDuet: (j['allowDuet'] as bool?) ?? true,
+      allowStitch: (j['allowStitch'] as bool?) ?? true,
       isReposted: (viewer['isReposted'] as bool?) ?? false,
     );
   }
@@ -67,6 +71,8 @@ class FliqVideo {
   final String postType;
   final String? videoUrl;
   final String? hlsUrl;
+  final bool allowDuet;
+  final bool allowStitch;
   final String? thumbnailUrl;
   final List<String> photos;
   final int duration;

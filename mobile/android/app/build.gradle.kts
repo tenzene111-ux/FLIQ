@@ -61,6 +61,9 @@ android {
             } else {
                 signingConfigs.getByName("upload")
             }
+            // FFmpeg (video editor) calls back into its Java classes from
+            // native code, so the shrinker must keep them.
+            proguardFiles("proguard-rules.pro")
         }
     }
 }

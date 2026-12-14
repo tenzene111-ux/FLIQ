@@ -1,0 +1,228 @@
+import 'edit_draft.dart';
+import 'filters.dart';
+
+/// FFmpeg commands for the camera and editor. Pure functions, so they can be
+/// checked in tests without a phone.
+
+const outW = 720;
+const outH = 1280;
+const _audioFmt =
+    'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo';
+
+String _n(double v) => v.toStringAsFixed(3);
+
+/// atempo only takes 0.5..2, so bigger changes are chained.
+String atempoChain(double speed) {
+  if ((speed - 1).abs() < 0.001) return 'anull';
+  final parts = <String>[];
+  var s = speed;
+  while (s > 2) {
+    parts.add('atempo=2');
+    s /= 2;
+  }
+  while (s < 0.5) {
+    parts.add('atempo=0.5');
+    s /= 0.5;
+  }
+  parts.add('atempo=${_n(s)}');
+  return parts.join(',');
+}
+
+String _fit(int w, int h) =>
+    'scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,setsar=1';
+
+/// Encoder settings for the phone: [videoCodec] is the hardware encoder
+/// (h264_mediacodec on Android, h264_videotoolbox on iPhone) or mpeg4.
+List<String> encodeArgs(String videoCodec, String out) => [
+  '-c:v',
+  videoCodec,
+  if (videoCodec == 'mpeg4') ...['-q:v', '3'] else ...['-b:v', '6M'],
+  '-pix_fmt',
+  'yuv420p',
+  '-r',
+  '30',
+  '-c:a',
+  'aac',
+  '-b:a',
+  '128k',
+  '-movflags',
+  '+faststart',
+  '-y',
+  out,
+];
+
+/// Joins the recorded [clips] into one 720x1280 video with a sound track,
+/// applying each clip's speed. A duet puts [duet] on the left; a stitch
+/// plays the first [stitchSeconds] of [stitch] before the clips.
+List<String> joinArgs(
+  List<RecordedClip> clips,
+  String out, {
+  String videoCodec = 'mpeg4',
+  RemixSource? duet,
+  RemixSource? stitch,
+  double stitchSeconds = 5,
+}) {
+  final inputs = <String>[];
+  final graph = <String>[];
+  var index = 0;
+  final w = duet == null ? outW : outW ~/ 2;
+
+  // Each clip: video + audio (silent audio when the clip has none).
+  final parts = <String>[];
+  if (stitch != null) {
+    final s = stitchSeconds.clamp(0.5, stitch.seconds);
+    inputs.addAll(['-i', stitch.path]);
+    final v = index++;
+    graph.add(
+      '[$v:v]trim=0:${_n(s)},setpts=PTS-STARTPTS,${_fit(outW, outH)},fps=30,format=yuv420p[sv]',
+    );
+    if (stitch.hasAudio) {
+      graph.add('[$v:a]atrim=0:${_n(s)},asetpts=PTS-STARTPTS,$_audioFmt[sa]');
+    } else {
+      inputs.addAll(_silence(s));
+      graph.add('[${index++}:a]$_audioFmt[sa]');
+    }
+    parts.add('[sv][sa]');
+  }
+  for (var i = 0; i < clips.length; i++) {
+    final c = clips[i];
+    inputs.addAll(['-i', c.path]);
+    final v = index++;
+    final flip = c.mirrored ? 'hflip,' : '';
+    graph.add(
+      '[$v:v]setpts=(PTS-STARTPTS)/${_n(c.speed)},$flip${_fit(w, outH)},fps=30,format=yuv420p[v$i]',
+    );
+    if (c.hasAudio) {
+      graph.add(
+        '[$v:a]asetpts=PTS-STARTPTS,${atempoChain(c.speed)},$_audioFmt[a$i]',
+      );
+    } else {
+      inputs.addAll(_silence(c.finalSeconds));
+      graph.add('[${index++}:a]$_audioFmt[a$i]');
+    }
+    parts.add('[v$i][a$i]');
+  }
+  final total = clips.fold<double>(0, (t, c) => t + c.finalSeconds);
+  graph.add('${parts.join()}concat=n=${parts.length}:v=1:a=1[cv][ca]');
+
+  if (duet == null) {
+    return [
+      ...inputs,
+      '-filter_complex',
+      graph.join(';'),
+      '-map',
+      '[cv]',
+      '-map',
+      '[ca]',
+      ...encodeArgs(videoCodec, out),
+    ];
+  }
+
+  // Duet: the original on the left, the new video on the right.
+  inputs.addAll(['-i', duet.path]);
+  final o = index++;
+  graph.add(
+    '[$o:v]trim=0:${_n(total)},setpts=PTS-STARTPTS,${_fit(w, outH)},fps=30,format=yuv420p[ov]',
+  );
+  graph.add('[ov][cv]hstack=inputs=2[v]');
+  if (duet.hasAudio) {
+    graph.add('[$o:a]atrim=0:${_n(total)},asetpts=PTS-STARTPTS,$_audioFmt[oa]');
+    graph.add('[ca][oa]amix=inputs=2:duration=first:normalize=0[a]');
+  } else {
+    graph.add('[ca]anull[a]');
+  }
+  return [
+    ...inputs,
+    '-filter_complex',
+    graph.join(';'),
+    '-map',
+    '[v]',
+    '-map',
+    '[a]',
+    '-t',
+    _n(total),
+    ...encodeArgs(videoCodec, out),
+  ];
+}
+
+List<String> _silence(double seconds) => [
+  '-f',
+  'lavfi',
+  '-t',
+  _n(seconds),
+  '-i',
+  'anullsrc=r=44100:cl=stereo',
+];
+
+/// The finished video: trim, filter, text and stickers ([overlayPng], a
+/// transparent 720x1280 picture), the picked sound and the volumes.
+List<String> exportArgs(
+  EditDraft d,
+  String out, {
+  String videoCodec = 'mpeg4',
+  String? overlayPng,
+}) {
+  final inputs = <String>[
+    '-ss',
+    _n(d.trimStart),
+    '-t',
+    _n(d.seconds),
+    '-i',
+    d.basePath,
+  ];
+  final graph = <String>[];
+  var video = '[0:v]';
+  final filter = filterById(d.filterId).ffmpeg;
+  if (filter != null) {
+    graph.add('$video$filter,format=yuv420p[fv]');
+    video = '[fv]';
+  }
+  var next = 1;
+  if (overlayPng != null) {
+    inputs.addAll(['-i', overlayPng]);
+    graph.add('$video[${next++}:v]overlay=0:0:format=auto,format=yuv420p[ov]');
+    video = '[ov]';
+  }
+  graph.add('${video}null[v]');
+
+  final sound = d.soundPath;
+  graph.add('[0:a]volume=${_n(d.originalVolume)},$_audioFmt[a0]');
+  if (sound != null) {
+    inputs.addAll(['-i', sound]);
+    graph.add(
+      '[${next++}:a]atrim=0:${_n(d.seconds)},asetpts=PTS-STARTPTS,'
+      'volume=${_n(d.soundVolume)},$_audioFmt[a1]',
+    );
+    graph.add('[a0][a1]amix=inputs=2:duration=first:normalize=0[a]');
+  } else {
+    graph.add('[a0]anull[a]');
+  }
+  return [
+    ...inputs,
+    '-filter_complex',
+    graph.join(';'),
+    '-map',
+    '[v]',
+    '-map',
+    '[a]',
+    '-t',
+    _n(d.seconds),
+    ...encodeArgs(videoCodec, out),
+  ];
+}
+
+/// A cover picture from [seconds] into the video.
+List<String> coverArgs(String video, String out, {double seconds = 0.5}) => [
+  '-ss',
+  _n(seconds),
+  '-i',
+  video,
+  '-frames:v',
+  '1',
+  '-vf',
+  'scale=360:-2',
+  '-q:v',
+  '4',
+  '-y',
+  out,
+];

@@ -7,6 +7,8 @@ import '../models/inbox.dart';
 import '../models/live.dart';
 import '../models/profile.dart';
 import '../models/video.dart';
+import '../config/app_config.dart';
+import '../../features/create/edit_draft.dart';
 import '../networking/api_client.dart';
 
 typedef FeedTab = String; // 'foryou' | 'following'
@@ -91,6 +93,19 @@ class FliqApi {
     return ((data['videos'] as List?) ?? const [])
         .map((v) => FliqVideo.fromJson((v as Map).cast<String, dynamic>()))
         .toList();
+  }
+
+  /// The sound library (most used first), for the camera and editor.
+  Future<List<PickedSound>> sounds() async {
+    final data = await client.get('/sounds');
+    return ((data['sounds'] as List?) ?? const []).map((j) {
+      final m = (j as Map).cast<String, dynamic>();
+      return PickedSound.fromJson({
+        ...m,
+        'audioUrl': AppConfig.mediaUrl(m['audioUrl'] as String?) ?? '',
+        'coverUrl': AppConfig.mediaUrl(m['coverUrl'] as String?),
+      });
+    }).toList();
   }
 
   Future<DiscoverData> discover() async =>

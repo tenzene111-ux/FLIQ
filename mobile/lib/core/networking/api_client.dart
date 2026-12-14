@@ -57,6 +57,8 @@ class ApiClient {
     required Map<String, String> fields,
     UploadFile? file,
     String fileField = 'file',
+    List<MapEntry<String, String>> repeatedFields = const [],
+    List<MapEntry<String, UploadFile>> files = const [],
     void Function(double fraction)? onProgress,
   }) async {
     final headers = <String, String>{'x-fliq-client': 'mobile'};
@@ -67,6 +69,8 @@ class ApiClient {
       response = await _multipart(
         Uri.parse('$baseUrl$path'),
         headers: headers,
+        repeatedFields: repeatedFields,
+        files: files,
         fields: fields,
         file: file,
         fileField: fileField,
@@ -104,25 +108,69 @@ class ApiClient {
     }
   }
 
+  /// PUTs [file] to a signed storage address (Cloudflare R2). Returns the
+  /// HTTP status.
+  Future<int> putToUrl(
+    String url,
+    UploadFile file, {
+    void Function(double fraction)? onProgress,
+  }) async {
+    try {
+      final request = http.StreamedRequest('PUT', Uri.parse(url))
+        ..headers['Content-Type'] = file.contentType
+        ..contentLength = file.length;
+      var sent = 0;
+      file.open().listen(
+        (chunk) {
+          sent += chunk.length;
+          if (file.length > 0) onProgress?.call(sent / file.length);
+          request.sink.add(chunk);
+        },
+        onDone: request.sink.close,
+        onError: request.sink.addError,
+        cancelOnError: true,
+      );
+      final response = await _client.send(request);
+      await response.stream.drain<void>();
+      return response.statusCode;
+    } catch (_) {
+      throw ApiException(
+        0,
+        "The upload didn't go through. Check your connection.",
+      );
+    }
+  }
+
   Future<http.Response> _multipart(
     Uri uri, {
     required Map<String, String> headers,
     required Map<String, String> fields,
     UploadFile? file,
     required String fileField,
+    List<MapEntry<String, String>> repeatedFields = const [],
+    List<MapEntry<String, UploadFile>> files = const [],
     void Function(double fraction)? onProgress,
   }) async {
     final form = http.MultipartRequest('POST', uri)
       ..headers.addAll(headers)
       ..fields.addAll(fields);
-    if (file != null) {
+    // Fields sent more than once (like photoUrls): a part without a file
+    // name reads as a plain text field on the server.
+    for (final f in repeatedFields) {
+      form.files.add(http.MultipartFile.fromString(f.key, f.value));
+    }
+    for (final entry in [
+      if (file != null) MapEntry(fileField, file),
+      ...files,
+    ]) {
+      final f = entry.value;
       form.files.add(
         http.MultipartFile(
-          fileField,
-          file.open(),
-          file.length,
-          filename: file.name,
-          contentType: MediaType.parse(file.contentType),
+          entry.key,
+          f.open(),
+          f.length,
+          filename: f.name,
+          contentType: MediaType.parse(f.contentType),
         ),
       );
     }

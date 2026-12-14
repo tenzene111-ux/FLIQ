@@ -1,0 +1,186 @@
+import 'dart:ui' show Color;
+
+/// One piece of video recorded with the camera (or picked from the gallery).
+class RecordedClip {
+  RecordedClip({
+    required this.path,
+    required this.seconds,
+    this.speed = 1,
+    this.hasAudio = true,
+    this.mirrored = false,
+  });
+
+  final String path;
+
+  /// Length of the file itself, before the speed is applied.
+  final double seconds;
+
+  /// 0.3x … 3x, as on the website. Applied when the clips are joined.
+  final double speed;
+  final bool hasAudio;
+
+  /// Recorded with the front camera (flipped back like a mirror when joined).
+  final bool mirrored;
+
+  /// Length in the finished video.
+  double get finalSeconds => seconds / speed;
+}
+
+/// Text placed on the video. [x] and [y] are the centre, from 0 to 1.
+class TextLayer {
+  TextLayer({
+    required this.id,
+    required this.text,
+    this.x = 0.5,
+    this.y = 0.4,
+    this.color = const Color(0xFFFFFFFF),
+    this.background = false,
+    this.scale = 1,
+  });
+
+  final String id;
+  String text;
+  double x;
+  double y;
+  Color color;
+  bool background;
+  double scale;
+}
+
+/// An emoji sticker on the video. [x] and [y] are the centre, from 0 to 1.
+class StickerLayer {
+  StickerLayer({
+    required this.id,
+    required this.emoji,
+    this.x = 0.5,
+    this.y = 0.5,
+    this.scale = 1,
+  });
+
+  final String id;
+  final String emoji;
+  double x;
+  double y;
+  double scale;
+}
+
+/// A sound from the sound library.
+class PickedSound {
+  const PickedSound({
+    required this.id,
+    required this.title,
+    required this.artist,
+    required this.audioUrl,
+    this.coverUrl,
+    this.seconds = 30,
+  });
+
+  factory PickedSound.fromJson(Map<String, dynamic> j) => PickedSound(
+    id: j['id'] as String,
+    title: (j['title'] as String?) ?? 'Sound',
+    artist: (j['artist'] as String?) ?? '',
+    audioUrl: (j['audioUrl'] as String?) ?? '',
+    coverUrl: j['coverUrl'] as String?,
+    seconds: (j['duration'] as num?)?.toInt() ?? 30,
+  );
+
+  final String id;
+  final String title;
+  final String artist;
+  final String audioUrl;
+  final String? coverUrl;
+  final int seconds;
+
+  String get label => artist.isEmpty ? title : '$title · $artist';
+}
+
+/// The video a duet or stitch is made with.
+class RemixSource {
+  const RemixSource({
+    required this.videoId,
+    required this.username,
+    required this.path,
+    required this.seconds,
+    required this.hasAudio,
+  });
+
+  final String videoId;
+  final String username;
+
+  /// The original video, downloaded to the phone.
+  final String path;
+  final double seconds;
+  final bool hasAudio;
+}
+
+enum RemixKind { duet, stitch }
+
+/// Everything the editor knows about the video being made.
+class EditDraft {
+  EditDraft({
+    required this.basePath,
+    required this.baseSeconds,
+    this.baseHasAudio = true,
+    this.sound,
+    this.duetOf,
+    this.stitchOf,
+  }) : trimEnd = baseSeconds;
+
+  /// The joined clips: 720x1280, 30 fps, always with a sound track.
+  final String basePath;
+  final double baseSeconds;
+  final bool baseHasAudio;
+
+  String filterId = 'none';
+  double trimStart = 0;
+  double trimEnd;
+  final List<TextLayer> texts = [];
+  final List<StickerLayer> stickers = [];
+  PickedSound? sound;
+
+  /// Downloaded copy of [sound], once fetched.
+  String? soundPath;
+  double originalVolume = 1;
+  double soundVolume = 1;
+
+  RemixSource? duetOf;
+  RemixSource? stitchOf;
+
+  double get seconds => (trimEnd - trimStart).clamp(0.1, baseSeconds);
+  bool get hasOverlay => texts.isNotEmpty || stickers.isNotEmpty;
+}
+
+const recordSpeeds = [0.3, 0.5, 1.0, 2.0, 3.0];
+const maxDurations = [15, 60, 180];
+const stickerEmojis = [
+  '🔥',
+  '✨',
+  '💯',
+  '😂',
+  '❤️',
+  '👀',
+  '🎉',
+  '😎',
+  '🙌',
+  '💃',
+  '🎶',
+  '⚡',
+  '🌟',
+  '😭',
+  '🥳',
+  '👍',
+];
+const textColors = [
+  Color(0xFFFFFFFF),
+  Color(0xFF000000),
+  Color(0xFFEC4899),
+  Color(0xFFD946EF),
+  Color(0xFF8B5CF6),
+  Color(0xFF22D3EE),
+  Color(0xFF34D399),
+  Color(0xFFFBBF24),
+  Color(0xFFF43F5E),
+];
+
+String speedLabel(double s) =>
+    s == s.roundToDouble() ? '${s.toInt()}x' : '${s}x';
