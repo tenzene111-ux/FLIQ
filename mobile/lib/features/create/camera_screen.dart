@@ -11,7 +11,11 @@ import 'create_tools.dart';
 import 'edit_commands.dart';
 import 'edit_draft.dart';
 import 'editor_screen.dart';
+import 'effects.dart';
+import 'face_fx.dart';
+import 'face_tracker.dart';
 import 'filters.dart';
+import 'live_look.dart';
 import 'sound_picker.dart';
 
 /// Picks a video from the phone's gallery.
@@ -20,7 +24,7 @@ typedef PickVideo = Future<XFile?> Function(ImageSource source);
 Future<XFile?> _pickFromGallery(ImageSource source) =>
     ImagePicker().pickVideo(source: source);
 
-enum _Panel { none, speed, filters, timer }
+enum _Panel { none, speed, filters, effects, faces, timer }
 
 /// The in-app camera, like the website's: hold or tap to record pieces,
 /// speed, filters, timer, flash, flip, zoom, grid, a sound to record with,
@@ -60,7 +64,19 @@ class _CameraScreenState extends State<CameraScreen>
   _Panel _panel = _Panel.none;
   double _speed = 1;
   String _filterId = 'none';
+  String _effectId = 'none';
+  int _beauty = 0;
   int _timer = 0;
+
+  // Face filters: the sticker, the face found in the latest frame, and where
+  // the face went during the clip being recorded.
+  String _arId = 'none';
+  FacePoint? _face;
+  final List<FacePoint> _track = [];
+  FaceTracker? _tracker;
+  bool _streaming = false;
+  bool _detecting = false;
+  int _lastDetectMs = 0;
   int? _countdown;
   int _maxSeconds = 60;
   double _stitchSeconds = 5;
@@ -106,6 +122,7 @@ class _CameraScreenState extends State<CameraScreen>
     WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     _camera?.dispose();
+    _tracker?.close();
     _soundPlayer?.dispose();
     _remixPlayer?.dispose();
     super.dispose();
@@ -146,11 +163,14 @@ class _CameraScreenState extends State<CameraScreen>
     );
     final old = _camera;
     _camera = null;
+    _streaming = false;
+    _face = null;
     await old?.dispose();
     final controller = CameraController(
       description,
       ResolutionPreset.high,
       enableAudio: true,
+      imageFormatGroup: faceFrameFormat,
     );
     try {
       await controller.initialize();
@@ -175,6 +195,91 @@ class _CameraScreenState extends State<CameraScreen>
       _camera = controller;
       _cameraError = null;
     });
+    await _syncFaceStream();
+  }
+
+  // ---- Face filters ----
+
+  bool get _arOn => _arId != 'none';
+
+  /// Looks for the face in camera frames while a face filter is chosen and
+  /// nothing is being recorded (recording streams its own frames).
+  Future<void> _syncFaceStream() async {
+    final camera = _camera;
+    if (camera == null || !camera.value.isInitialized || _recording) return;
+    try {
+      if (_arOn && !_streaming) {
+        await camera.startImageStream((img) => _onFrame(img, recording: false));
+        _streaming = true;
+      } else if (!_arOn && _streaming) {
+        _streaming = false;
+        await camera.stopImageStream();
+      }
+    } catch (_) {
+      _streaming = false;
+    }
+    if (!_arOn && mounted) setState(() => _face = null);
+  }
+
+  Future<void> _onFrame(CameraImage image, {required bool recording}) async {
+    final camera = _camera;
+    if (camera == null || _detecting || !_arOn) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastDetectMs < 66) return;
+    _lastDetectMs = now;
+    _detecting = true;
+    final t = _stopwatch.elapsedMilliseconds / 1000;
+    try {
+      final tracker = _tracker ??= faceTrackerOf(context);
+      final face = await tracker.detect(image, camera.description, t);
+      if (face == null || !mounted) return;
+      if (recording && _recording) _track.add(face);
+      setState(() => _face = face.found ? face : null);
+    } catch (_) {
+      // Skip this frame.
+    } finally {
+      _detecting = false;
+    }
+  }
+
+  void _chooseSticker(String id) {
+    setState(() => _arId = id);
+    _syncFaceStream();
+  }
+
+  /// Burns the chosen face filter into a just-recorded clip. Returns the new
+  /// file, or the old one if there was no face or it failed.
+  Future<String> _bakeSticker(String path, List<FacePoint> track) async {
+    final sticker = arStickerById(_arId);
+    final width = arStickerWidth(track, sticker);
+    if (sticker.isNone || width <= 0) return path;
+    final tools = mediaToolsOf(context);
+    setState(() {
+      _busy = 'Adding ${sticker.label.toLowerCase()}';
+      _busyProgress = null;
+    });
+    try {
+      final png = await tools.tempPath('png');
+      await writeStickerPng(sticker, png);
+      final cmds = await tools.tempPath('txt');
+      await File(cmds).writeAsString(arCommands(thinTrack(track), sticker));
+      final out = await tools.tempPath('mp4');
+      final ok = await tools.run(
+        (codec) => arBakeArgs(
+          input: path,
+          stickerPng: png,
+          commandsPath: cmds,
+          widthFraction: width,
+          out: out,
+          videoCodec: codec,
+        ),
+      );
+      return ok ? out : path;
+    } catch (_) {
+      return path;
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
   }
 
   Future<void> _loadSound() async {
@@ -234,8 +339,23 @@ class _CameraScreenState extends State<CameraScreen>
   Future<void> _start() async {
     final camera = _camera;
     if (camera == null || _recording || _recordedSeconds >= _limit) return;
+    _track.clear();
     try {
-      await camera.startVideoRecording();
+      if (_arOn) {
+        if (_streaming) {
+          _streaming = false;
+          await camera.stopImageStream();
+        }
+        try {
+          await camera.startVideoRecording(
+            onAvailable: (img) => _onFrame(img, recording: true),
+          );
+        } catch (_) {
+          await camera.startVideoRecording();
+        }
+      } else {
+        await camera.startVideoRecording();
+      }
     } catch (_) {
       _snack("Couldn't start recording.");
       return;
@@ -280,11 +400,18 @@ class _CameraScreenState extends State<CameraScreen>
     try {
       final file = await camera.stopVideoRecording();
       final seconds = _stopwatch.elapsedMilliseconds / 1000;
+      final track = List.of(_track);
+      _track.clear();
+      await _syncFaceStream();
       if (seconds < 0.3) return;
+      final path = _arOn && track.any((f) => f.found)
+          ? await _bakeSticker(file.path, track)
+          : file.path;
+      if (!mounted) return;
       setState(
         () => _clips.add(
           RecordedClip(
-            path: file.path,
+            path: path,
             seconds: seconds,
             speed: _speed,
             mirrored: _front,
@@ -364,12 +491,16 @@ class _CameraScreenState extends State<CameraScreen>
       final info = await tools.probe(out);
       if (!mounted) return;
       setState(() => _busy = null);
-      final draft = EditDraft(
-        basePath: out,
-        baseSeconds: info.seconds > 0 ? info.seconds : total,
-        baseHasAudio: info.hasAudio,
-        sound: _sound,
-      )..filterId = _filterId;
+      final draft =
+          EditDraft(
+              basePath: out,
+              baseSeconds: info.seconds > 0 ? info.seconds : total,
+              baseHasAudio: info.hasAudio,
+              sound: _sound,
+            )
+            ..filterId = _filterId
+            ..effectId = _effectId
+            ..beauty = _beauty;
       if (_sound != null) draft.originalVolume = 0.5;
       if (_duet) draft.duetOf = widget.remix;
       if (_stitch) draft.stitchOf = widget.remix;
@@ -488,16 +619,41 @@ class _CameraScreenState extends State<CameraScreen>
     Widget child;
     if (camera != null && camera.value.isInitialized) {
       final size = camera.value.previewSize;
-      child = ClipRect(
+      Widget frame(Widget inside) => ClipRect(
         child: FittedBox(
           fit: BoxFit.cover,
           child: SizedBox(
             width: size?.height ?? 720,
             height: size?.width ?? 1280,
-            child: CameraPreview(camera),
+            child: inside,
           ),
         ),
       );
+      child = liveLook(
+        build: () => frame(CameraPreview(camera)),
+        effectId: _effectId,
+        beauty: _beauty,
+      );
+      if (_arOn) {
+        child = Stack(
+          fit: StackFit.expand,
+          children: [
+            child,
+            IgnorePointer(
+              child: frame(
+                CustomPaint(
+                  key: const Key('ar_layer'),
+                  painter: ArPainter(
+                    face: _face,
+                    sticker: arStickerById(_arId),
+                    mirrored: _front,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      }
     } else {
       child = Center(
         child: Padding(
@@ -615,6 +771,31 @@ class _CameraScreenState extends State<CameraScreen>
                             () => _panel = _panel == _Panel.filters
                                 ? _Panel.none
                                 : _Panel.filters,
+                          ),
+                        ),
+                        ToolButton(
+                          key: const Key('tool_live_effects'),
+                          icon: Icons.blur_on,
+                          label: 'Effects',
+                          active:
+                              _panel == _Panel.effects ||
+                              _effectId != 'none' ||
+                              _beauty > 0,
+                          onTap: () => setState(
+                            () => _panel = _panel == _Panel.effects
+                                ? _Panel.none
+                                : _Panel.effects,
+                          ),
+                        ),
+                        ToolButton(
+                          key: const Key('tool_faces'),
+                          icon: Icons.face_retouching_natural,
+                          label: 'Faces',
+                          active: _panel == _Panel.faces || _arOn,
+                          onTap: () => setState(
+                            () => _panel = _panel == _Panel.faces
+                                ? _Panel.none
+                                : _Panel.faces,
                           ),
                         ),
                         ToolButton(
@@ -750,6 +931,20 @@ class _CameraScreenState extends State<CameraScreen>
         return FilterStrip(
           selected: _filterId,
           onSelected: (id) => setState(() => _filterId = id),
+        );
+      case _Panel.effects:
+        return _LiveEffectsPanel(
+          effectId: _effectId,
+          beauty: _beauty,
+          onEffect: (id) => setState(() => _effectId = id),
+          onBeauty: (v) => setState(() => _beauty = v),
+        );
+      case _Panel.faces:
+        return _EmojiStrip(
+          keyPrefix: 'ar_',
+          items: [for (final s in arStickers) (s.id, s.emoji, s.label)],
+          selected: _arId,
+          onSelected: _chooseSticker,
         );
     }
   }
@@ -1179,4 +1374,133 @@ class _GridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// A row of round emoji choices (effects, face filters).
+class _EmojiStrip extends StatelessWidget {
+  const _EmojiStrip({
+    required this.keyPrefix,
+    required this.items,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final String keyPrefix;
+  final List<(String, String, String)> items;
+  final String selected;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 84,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        children: [
+          for (final (id, emoji, label) in items)
+            GestureDetector(
+              key: Key('$keyPrefix$id'),
+              onTap: () => onSelected(id),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.black45,
+                        border: Border.all(
+                          color: selected == id
+                              ? FliqColors.magenta
+                              : Colors.white24,
+                          width: 2,
+                        ),
+                      ),
+                      child: Text(emoji, style: const TextStyle(fontSize: 24)),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        color: selected == id ? Colors.white : Colors.white70,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Effects and beauty, shown live while filming.
+class _LiveEffectsPanel extends StatelessWidget {
+  const _LiveEffectsPanel({
+    required this.effectId,
+    required this.beauty,
+    required this.onEffect,
+    required this.onBeauty,
+  });
+
+  final String effectId;
+  final int beauty;
+  final ValueChanged<String> onEffect;
+  final ValueChanged<int> onBeauty;
+
+  @override
+  Widget build(BuildContext context) {
+    final later = effectId != 'none' && !liveEffectIds.contains(effectId);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            children: [
+              const Text(
+                'Beauty',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Expanded(
+                child: Slider(
+                  key: const Key('live_beauty'),
+                  value: beauty.toDouble(),
+                  max: 3,
+                  divisions: 3,
+                  label: beauty == 0 ? 'Off' : '$beauty',
+                  onChanged: (v) => onBeauty(v.round()),
+                ),
+              ),
+            ],
+          ),
+        ),
+        _EmojiStrip(
+          keyPrefix: 'live_effect_',
+          items: [for (final e in videoEffects) (e.id, e.emoji, e.label)],
+          selected: effectId,
+          onSelected: onEffect,
+        ),
+        if (later)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 4),
+            child: Text(
+              "This effect moves with time, so you'll see it in the editor.",
+              key: Key('live_effect_later'),
+              style: TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+          ),
+      ],
+    );
+  }
 }
