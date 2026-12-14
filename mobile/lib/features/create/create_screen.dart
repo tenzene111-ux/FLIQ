@@ -8,6 +8,7 @@ import 'camera_screen.dart';
 import 'create_tools.dart';
 import 'edit_draft.dart';
 import 'post_screen.dart';
+import 'templates.dart';
 
 export 'camera_screen.dart' show PickVideo;
 
@@ -63,6 +64,13 @@ class CreateScreen extends StatelessWidget {
     if (status != null && context.mounted) Navigator.of(context).pop(status);
   }
 
+  Future<void> _templates(BuildContext context) async {
+    final status = await Navigator.of(
+      context,
+    ).push<String>(MaterialPageRoute(builder: (_) => const TemplatesScreen()));
+    if (status != null && context.mounted) Navigator.of(context).pop(status);
+  }
+
   void _live(BuildContext context) {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => const LiveListScreen(isVisible: true)),
@@ -111,6 +119,14 @@ class CreateScreen extends StatelessWidget {
                   subtitle: 'Select images from your gallery',
                   cta: 'Create',
                   onTap: () => _photos(context),
+                ),
+                _Option(
+                  key: const Key('create_templates'),
+                  icon: Icons.auto_awesome_mosaic_outlined,
+                  title: 'Templates',
+                  subtitle: 'Drop in photos or clips for a ready-made video',
+                  cta: 'Browse',
+                  onTap: () => _templates(context),
                 ),
                 _Option(
                   key: const Key('create_live'),

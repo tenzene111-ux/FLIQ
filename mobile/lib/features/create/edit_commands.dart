@@ -315,6 +315,33 @@ List<String> looksPreviewArgs(
   ];
 }
 
+/// A photo turned into a [seconds]-long 720x1280 clip with a slow zoom
+/// ("Ken Burns"), for templates. No sound track (the join adds silence).
+List<String> photoClipArgs(
+  String photo,
+  String out,
+  double seconds, {
+  String videoCodec = 'mpeg4',
+}) {
+  final frames = (seconds * 30).round().clamp(1, 900);
+  return [
+    '-i',
+    photo,
+    '-filter_complex',
+    '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,'
+        'crop=1080:1920,setsar=1,'
+        "zoompan=z='min(zoom+0.0015,1.2)':x='iw/2-(iw/zoom/2)':"
+        "y='ih/2-(ih/zoom/2)':d=$frames:s=${outW}x$outH:fps=30,"
+        'format=yuv420p[v]',
+    '-map',
+    '[v]',
+    '-an',
+    '-t',
+    _n(seconds),
+    ...encodeArgs(videoCodec, out),
+  ];
+}
+
 /// The editor's current sound (the trimmed video's own sound plus any
 /// voice-over), small and mono, to send for auto captions.
 List<String> captionAudioArgs(EditDraft d, String out) {
