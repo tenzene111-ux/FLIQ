@@ -109,10 +109,60 @@ class FakeFliqServer {
         'followStatus': 'none',
       });
     }
-    if (RegExp(r'^/users/\w+/videos$').hasMatch(path))
+    if (RegExp(r'^/users/\w+/videos$').hasMatch(path)) {
+      final tab = r.url.queryParameters['tab'] ?? 'videos';
       return json({
-        'videos': [videoJson('p1'), videoJson('p2')],
+        'videos': tab == 'videos'
+            ? [videoJson('p1'), videoJson('p2')]
+            : tab == 'saved'
+            ? [videoJson('s1')]
+            : [],
       });
+    }
+    if (path == '/discover') {
+      return json({
+        'hashtags': [
+          {
+            'tag': 'fliq',
+            'viewCount': 22000000,
+            'videoCount': 4,
+            'thumbnails': [],
+          },
+        ],
+        'creators': [
+          {...userJson(id: 'id-bob', username: 'bob'), 'followerCount': 645},
+        ],
+        'categories': [
+          {'slug': 'music', 'label': 'Music', 'color': '#f43f5e'},
+        ],
+        'sounds': [],
+      });
+    }
+    if (path == '/search') {
+      final q = r.url.queryParameters['q'] ?? '';
+      return json({
+        'users': q.contains('bob')
+            ? [
+                {
+                  ...userJson(id: 'id-bob', username: 'bob'),
+                  'followerCount': 10,
+                },
+              ]
+            : [],
+        'videos': q.contains('bob') ? [videoJson('v1')] : [],
+        'photos': [],
+        'hashtags': [],
+        'sounds': [],
+        'live': [],
+      });
+    }
+    if (RegExp(r'^/hashtags/\w+$').hasMatch(path))
+      return json({
+        'hashtag': {'tag': 'fliq'},
+        'videos': [videoJson('h1')],
+      });
+    if (RegExp(r'^/videos/\w+/(save|repost)$').hasMatch(path))
+      return json({'ok': true});
     if (RegExp(r'^/users/\w+/follow$').hasMatch(path))
       return json({'status': r.method == 'POST' ? 'accepted' : 'none'});
     if (path == '/push/devices') return json({'ok': true});

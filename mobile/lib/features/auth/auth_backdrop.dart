@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/fliq_widgets.dart';
 
 /// The sign-in screens' background: soft colour glows on black.
 class AuthBackdrop extends StatelessWidget {
@@ -16,9 +17,10 @@ class AuthBackdrop extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         const ColoredBox(color: FliqColors.background),
-        _glow(const Alignment(-0.9, -0.95), FliqColors.purple, 0.45),
-        _glow(const Alignment(1, -0.45), FliqColors.pink, 0.32),
-        _glow(const Alignment(-0.3, 0.35), FliqColors.magenta, 0.18),
+        // Faint glows in the corners, like the website's sign-in page.
+        _glow(const Alignment(-1, -1), FliqColors.purple, 0.16),
+        _glow(const Alignment(1, -0.7), FliqColors.cyan, 0.08),
+        _glow(const Alignment(0, 1.1), FliqColors.magenta, 0.1),
         child,
       ],
     );
@@ -36,6 +38,82 @@ class AuthBackdrop extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A form field with its label above it, as on the website.
+class LabeledField extends StatelessWidget {
+  const LabeledField({
+    super.key,
+    required this.label,
+    required this.field,
+    this.trailing,
+  });
+
+  final String label;
+  final Widget field;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2, bottom: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    color: FliqColors.muted,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              ?trailing,
+            ],
+          ),
+        ),
+        field,
+      ],
+    );
+  }
+}
+
+/// The heading above the sign-in and sign-up forms.
+class AuthHeading extends StatelessWidget {
+  const AuthHeading({super.key, required this.title, required this.subtitle});
+
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        const FliqLogo(size: 30),
+        const SizedBox(height: 32),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 30,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.5,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          subtitle,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: FliqColors.muted, fontSize: 15),
+        ),
+      ],
+    );
+  }
 }
 
 /// Short lines about FLIQ that rotate above the sign-in form.

@@ -70,7 +70,9 @@ void main() {
 
       await tester.tap(find.byKey(const Key('profile_tab')));
       await _settle(tester);
-      await tester.tap(find.byKey(const Key('logout_button')));
+      await tester.tap(find.byKey(const Key('settings_button')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('settings_sign_out')));
       await _settle(tester);
       final removed = server.hits('DELETE', '/push/devices');
       expect(removed, hasLength(1));

@@ -41,7 +41,7 @@ void main() {
     },
   );
 
-  testWidgets('the LIVE tab lists rooms that are on air', (tester) async {
+  testWidgets('the LIVE page lists rooms that are on air', (tester) async {
     final server = FakeFliqServer();
     final storage = InMemoryTokenStorage('tok-1');
     await tester.pumpWidget(
@@ -57,6 +57,9 @@ void main() {
     await _settle(tester);
     expect(server.hits('GET', '/api/live'), isEmpty); // not loaded until opened
 
+    // LIVE is reached from Discover's red Live button, as on the website.
+    await tester.tap(find.byKey(const Key('discover_tab')));
+    await _settle(tester);
     await tester.tap(find.byKey(const Key('live_tab')));
     await _settle(tester);
     expect(find.text('Morning chat'), findsOneWidget);
@@ -108,6 +111,8 @@ void main() {
         ),
       ),
     );
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('discover_tab')));
     await _settle(tester);
     await tester.tap(find.byKey(const Key('live_tab')));
     await _settle(tester);

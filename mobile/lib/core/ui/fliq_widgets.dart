@@ -2,40 +2,59 @@ import 'package:flutter/material.dart';
 
 import 'fliq_theme.dart';
 
-/// The FLIQ word mark: the name in the brand gradient.
+/// The FLIQ logo, as on the website: a dark rounded square with a
+/// gradient frame and play mark, next to the name.
 class FliqLogo extends StatelessWidget {
-  const FliqLogo({super.key, this.size = 40});
+  const FliqLogo({super.key, this.size = 40, this.showName = true});
 
   final double size;
+  final bool showName;
 
   @override
   Widget build(BuildContext context) {
+    final box = size * 1.1;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          width: size * 0.9,
-          height: size * 0.9,
+          width: box,
+          height: box,
+          padding: const EdgeInsets.all(1.6),
           decoration: BoxDecoration(
-            gradient: FliqColors.brandGradient,
-            borderRadius: BorderRadius.circular(size * 0.26),
+            gradient: FliqColors.brandDiagonal,
+            borderRadius: BorderRadius.circular(box * 0.28),
           ),
-          child: Icon(
-            Icons.play_arrow_rounded,
-            color: Colors.white,
-            size: size * 0.66,
+          child: Container(
+            decoration: BoxDecoration(
+              color: FliqColors.background,
+              borderRadius: BorderRadius.circular(box * 0.26),
+            ),
+            child: Center(
+              child: GradientText.icon(
+                Icons.play_arrow_rounded,
+                size: box * 0.7,
+                gradient: const LinearGradient(
+                  colors: [FliqColors.magenta, FliqColors.purple],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
+            ),
           ),
         ),
-        SizedBox(width: size * 0.22),
-        GradientText(
-          'FLIQ',
-          style: TextStyle(
-            fontSize: size,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.5,
-            height: 1,
+        if (showName) ...[
+          SizedBox(width: size * 0.3),
+          Text(
+            'Fliq',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: size,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.5,
+              height: 1,
+            ),
           ),
-        ),
+        ],
       ],
     );
   }
@@ -43,11 +62,24 @@ class FliqLogo extends StatelessWidget {
 
 /// Text filled with the brand gradient.
 class GradientText extends StatelessWidget {
-  const GradientText(this.text, {super.key, this.style, this.gradient});
+  const GradientText(this.text, {super.key, this.style, this.gradient})
+    : iconData = null,
+      size = null;
+
+  /// An icon filled with the gradient.
+  const GradientText.icon(
+    IconData this.iconData, {
+    super.key,
+    this.size,
+    this.gradient,
+  }) : text = '',
+       style = null;
 
   final String text;
   final TextStyle? style;
   final Gradient? gradient;
+  final IconData? iconData;
+  final double? size;
 
   @override
   Widget build(BuildContext context) {
@@ -55,7 +87,9 @@ class GradientText extends StatelessWidget {
       blendMode: BlendMode.srcIn,
       shaderCallback: (rect) =>
           (gradient ?? FliqColors.brandGradient).createShader(rect),
-      child: Text(text, style: style),
+      child: iconData != null
+          ? Icon(iconData, size: size, color: Colors.white)
+          : Text(text, style: style),
     );
   }
 }
@@ -86,11 +120,11 @@ class GradientButton extends StatelessWidget {
       child: DecoratedBox(
         decoration: BoxDecoration(
           gradient: FliqColors.brandGradient,
-          borderRadius: BorderRadius.circular(FliqSizes.radius),
+          borderRadius: BorderRadius.circular(FliqSizes.pill),
           boxShadow: [
             BoxShadow(
-              color: FliqColors.magenta.withValues(alpha: 0.35),
-              blurRadius: 18,
+              color: FliqColors.magenta.withValues(alpha: 0.4),
+              blurRadius: 24,
               offset: const Offset(0, 6),
             ),
           ],
@@ -98,10 +132,11 @@ class GradientButton extends StatelessWidget {
         child: Material(
           color: Colors.transparent,
           child: InkWell(
-            borderRadius: BorderRadius.circular(FliqSizes.radius),
+            borderRadius: BorderRadius.circular(FliqSizes.pill),
             onTap: enabled ? onPressed : null,
-            child: SizedBox(
+            child: Container(
               height: height,
+              padding: const EdgeInsets.symmetric(horizontal: 22),
               child: Center(
                 child: loading
                     ? const SizedBox(
@@ -269,37 +304,44 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // As on the website: a rounded tile with a grey icon.
             Container(
-              width: 76,
-              height: 76,
+              width: 80,
+              height: 80,
               decoration: BoxDecoration(
-                shape: BoxShape.circle,
+                borderRadius: BorderRadius.circular(22),
                 color: FliqColors.surface2,
-                border: Border.all(color: FliqColors.border),
+                border: Border.all(color: FliqColors.borderStrong),
               ),
-              child: ShaderMask(
-                blendMode: BlendMode.srcIn,
-                shaderCallback: (r) => FliqColors.brandGradient.createShader(r),
-                child: Icon(icon, size: 34),
-              ),
+              child: Icon(icon, size: 34, color: FliqColors.muted2),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 20),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
             ),
             if (message != null) ...[
               const SizedBox(height: 6),
               Text(
                 message!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: FliqColors.muted, height: 1.35),
+                style: const TextStyle(
+                  color: FliqColors.muted,
+                  fontSize: 15,
+                  height: 1.4,
+                ),
               ),
             ],
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 18),
-              OutlinedButton(onPressed: onAction, child: Text(actionLabel!)),
+              IntrinsicWidth(
+                child: GradientButton(
+                  label: actionLabel!,
+                  height: 42,
+                  onPressed: onAction,
+                ),
+              ),
             ],
           ],
         ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/ui/fliq_theme.dart';
+
 /// 1234 → "1.2K", like the website.
 String formatCount(int n) {
   if (n >= 1000000)
@@ -22,54 +24,138 @@ String timeAgo(DateTime t) {
   return '${t.month}/${t.day}';
 }
 
-/// Round profile picture with an initial when there's no photo.
+/// The website's avatar colours: a person without a photo gets two of
+/// these as a gradient, picked from their name (src/lib/placeholders.ts).
+const _palettes = <List<Color>>[
+  [Color(0xFF7C3AED), Color(0xFFD946EF)],
+  [Color(0xFFEC4899), Color(0xFF8B5CF6)],
+  [Color(0xFFF97316), Color(0xFFD946EF)],
+  [Color(0xFF22D3EE), Color(0xFF3B82F6)],
+  [Color(0xFFD946EF), Color(0xFFEC4899)],
+  [Color(0xFF6366F1), Color(0xFF22D3EE)],
+  [Color(0xFFF43F5E), Color(0xFF8B5CF6)],
+  [Color(0xFF14B8A6), Color(0xFF3B82F6)],
+];
+
+/// Same hash as the website, so a person has the same colours on both.
+List<Color> paletteFor(String seed) {
+  var h = 0;
+  for (final c in seed.codeUnits) {
+    h = ((h << 5) - h + c).toSigned(32);
+  }
+  return _palettes[h.abs() % _palettes.length];
+}
+
+/// Up to two initials: "Alex Rivera" → "AR", "olivia_brown" → "OB".
+String initialsOf(String name) {
+  final parts = name.split(RegExp(r'[\s_.]+')).where((p) => p.isNotEmpty);
+  final s = parts.map((p) => p.characters.first).take(2).join().toUpperCase();
+  return s.isEmpty ? '?' : s;
+}
+
+/// Round profile picture, like the website's: the photo, or initials on a
+/// colour gradient. [ring] adds the brand-gradient ring.
 class Avatar extends StatelessWidget {
   const Avatar({
     super.key,
     required this.url,
     required this.name,
     this.size = 40,
+    this.ring = false,
+    this.verified = false,
   });
   final String? url;
   final String name;
   final double size;
+  final bool ring;
+  final bool verified;
 
   @override
   Widget build(BuildContext context) {
-    final initial = name.isEmpty ? '?' : name.characters.first.toUpperCase();
-    return Container(
+    final colors = paletteFor(name);
+    final fallback = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: colors,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+      ),
+      child: Center(
+        child: Text(
+          initialsOf(name),
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w600,
+            fontSize: size * 0.36,
+          ),
+        ),
+      ),
+    );
+    Widget face = ClipOval(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: url == null
+            ? fallback
+            : Image.network(
+                url!,
+                fit: BoxFit.cover,
+                width: size,
+                height: size,
+                errorBuilder: (_, _, _) => fallback,
+              ),
+      ),
+    );
+    if (ring) {
+      face = Container(
+        width: size,
+        height: size,
+        padding: const EdgeInsets.all(2.5),
+        decoration: const BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: FliqColors.brandDiagonal,
+        ),
+        child: Container(
+          padding: const EdgeInsets.all(2),
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            color: FliqColors.background,
+          ),
+          child: ClipOval(
+            child: url == null
+                ? fallback
+                : Image.network(
+                    url!,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => fallback,
+                  ),
+          ),
+        ),
+      );
+    }
+    if (!verified) return face;
+    final badge = size * 0.28 < 14 ? 14.0 : size * 0.28;
+    return SizedBox(
       width: size,
       height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 1.5),
-        color: const Color(0xFF7C3AED),
-      ),
-      clipBehavior: Clip.antiAlias,
-      alignment: Alignment.center,
-      child: url == null
-          ? Text(
-              initial,
-              style: TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
-                fontSize: size * 0.4,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          face,
+          Positioned(
+            right: -1,
+            bottom: -1,
+            child: Container(
+              decoration: const BoxDecoration(
+                color: FliqColors.background,
+                shape: BoxShape.circle,
               ),
-            )
-          : Image.network(
-              url!,
-              fit: BoxFit.cover,
-              width: size,
-              height: size,
-              errorBuilder: (_, _, _) => Text(
-                initial,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                  fontSize: size * 0.4,
-                ),
-              ),
+              child: Icon(Icons.verified, color: FliqColors.cyan, size: badge),
             ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -22,6 +22,10 @@ class FliqVideo {
     this.photos = const [],
     this.soundTitle,
     this.promoted = false,
+    this.saves = 0,
+    this.reposts = 0,
+    this.isSaved = false,
+    this.isReposted = false,
   });
 
   factory FliqVideo.fromJson(Map<String, dynamic> j) {
@@ -51,6 +55,10 @@ class FliqVideo {
           ? null
           : '${sound['title']} · ${sound['artist'] ?? ''}'.trim(),
       promoted: (j['promoted'] as bool?) ?? false,
+      saves: (counts['saves'] as num?)?.toInt() ?? 0,
+      reposts: (counts['reposts'] as num?)?.toInt() ?? 0,
+      isSaved: (viewer['isSaved'] as bool?) ?? false,
+      isReposted: (viewer['isReposted'] as bool?) ?? false,
     );
   }
 
@@ -72,6 +80,10 @@ class FliqVideo {
   final bool allowComments;
   final String? soundTitle;
   final bool promoted;
+  int saves;
+  int reposts;
+  bool isSaved;
+  bool isReposted;
 
   bool get isPhoto => postType == 'photo';
 
