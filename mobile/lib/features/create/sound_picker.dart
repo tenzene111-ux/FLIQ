@@ -7,6 +7,7 @@ import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/fliq_widgets.dart';
 import 'create_tools.dart';
 import 'edit_draft.dart';
+import 'sound_upload.dart';
 
 /// Opens the sound library; returns the picked sound, or null.
 Future<PickedSound?> pickSound(BuildContext context, {PickedSound? current}) {
@@ -31,6 +32,7 @@ class _SoundList extends StatefulWidget {
 class _SoundListState extends State<_SoundList> {
   late Future<List<PickedSound>> _sounds;
   final _query = TextEditingController();
+  bool _mine = false;
   VideoPlayerController? _player;
   String? _playing;
 
@@ -39,6 +41,11 @@ class _SoundListState extends State<_SoundList> {
     super.initState();
     _sounds = context.read<FliqApi>().sounds();
   }
+
+  void _show({required bool mine}) => setState(() {
+    _mine = mine;
+    _sounds = context.read<FliqApi>().sounds(mine: mine);
+  });
 
   @override
   void dispose() {
@@ -71,6 +78,40 @@ class _SoundListState extends State<_SoundList> {
     return Column(
       children: [
         Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 8, 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      ChoiceChip(
+                        key: const Key('sounds_all'),
+                        label: const Text('Discover'),
+                        selected: !_mine,
+                        onSelected: (_) => _show(mine: false),
+                      ),
+                      const SizedBox(width: 8),
+                      ChoiceChip(
+                        key: const Key('sounds_mine'),
+                        label: const Text('My sounds'),
+                        selected: _mine,
+                        onSelected: (_) => _show(mine: true),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              UploadSoundButton(
+                onUploaded: (sound) {
+                  if (mounted) Navigator.of(context).pop(sound);
+                },
+              ),
+            ],
+          ),
+        ),
+        Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: TextField(
             key: const Key('sound_search'),
@@ -98,9 +139,11 @@ class _SoundListState extends State<_SoundList> {
                   .where((s) => q.isEmpty || s.label.toLowerCase().contains(q))
                   .toList();
               if (list.isEmpty) {
-                return const EmptyState(
+                return EmptyState(
                   icon: Icons.music_note_outlined,
-                  title: 'No sounds yet',
+                  title: _mine
+                      ? "You haven't uploaded a sound"
+                      : 'No sounds yet',
                 );
               }
               return ListView.builder(

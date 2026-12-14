@@ -70,3 +70,14 @@ export const MAX_VIDEO_BYTES = 200 * 1024 * 1024; // 200MB
 export const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15MB
 export const ALLOWED_VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm", "video/x-m4v"];
 export const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+export const MAX_AUDIO_BYTES = 20 * 1024 * 1024; // 20MB
+export const ALLOWED_AUDIO_TYPES = [
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/aac",
+  "audio/mpeg",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/ogg",
+  "audio/webm",
+];

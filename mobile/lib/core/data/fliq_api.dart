@@ -246,16 +246,75 @@ class FliqApi {
   }
 
   /// The sound library (most used first), for the camera and editor.
-  Future<List<PickedSound>> sounds() async {
-    final data = await client.get('/sounds');
-    return ((data['sounds'] as List?) ?? const []).map((j) {
-      final m = (j as Map).cast<String, dynamic>();
-      return PickedSound.fromJson({
-        ...m,
-        'audioUrl': AppConfig.mediaUrl(m['audioUrl'] as String?) ?? '',
-        'coverUrl': AppConfig.mediaUrl(m['coverUrl'] as String?),
-      });
-    }).toList();
+  /// [mine] lists the sounds you uploaded instead.
+  Future<List<PickedSound>> sounds({String? query, bool mine = false}) async {
+    final data = await client.get(
+      '/sounds',
+      query: {
+        if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+        if (mine) 'mine': '1',
+      },
+    );
+    return ((data['sounds'] as List?) ?? const [])
+        .map((j) => _sound((j as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  PickedSound _sound(Map<String, dynamic> m) => PickedSound.fromJson({
+    ...m,
+    'audioUrl': AppConfig.mediaUrl(m['audioUrl'] as String?) ?? '',
+    'coverUrl': AppConfig.mediaUrl(m['coverUrl'] as String?),
+  });
+
+  /// Uploads your own sound (an .m4a the app made) for anyone to use. It goes
+  /// straight to Cloudflare R2 when the server has it, otherwise through the
+  /// website.
+  Future<PickedSound> uploadSound(
+    UploadFile file, {
+    required String title,
+    required int seconds,
+    void Function(double fraction)? onProgress,
+  }) async {
+    Map<String, dynamic>? slot;
+    try {
+      slot = await client.post(
+        '/uploads/direct',
+        body: {'kind': 'sound', 'contentType': file.contentType},
+      );
+    } on ApiException catch (e) {
+      // 404: direct uploads are off; 422: an older server.
+      if (e.statusCode != 404 && e.statusCode != 422) rethrow;
+    }
+    final Map<String, dynamic> result;
+    if (slot != null) {
+      final status = await client.putToUrl(
+        slot['uploadUrl'] as String,
+        file,
+        onProgress: onProgress,
+      );
+      if (status < 200 || status >= 300) {
+        throw ApiException(
+          status,
+          "The sound upload didn't go through. Try again.",
+        );
+      }
+      result = await client.post(
+        '/sounds',
+        body: {
+          'title': title,
+          'duration': seconds,
+          'audioUrl': slot['publicUrl'],
+        },
+      );
+    } else {
+      result = await client.postForm(
+        '/sounds',
+        fields: {'title': title, 'duration': '$seconds'},
+        file: file,
+        onProgress: onProgress,
+      );
+    }
+    return _sound((result['sound'] as Map).cast<String, dynamic>());
   }
 
   Future<DiscoverData> discover() async =>
