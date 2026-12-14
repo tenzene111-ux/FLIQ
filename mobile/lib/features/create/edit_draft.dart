@@ -143,6 +143,13 @@ class EditDraft {
   double originalVolume = 1;
   double soundVolume = 1;
 
+  /// A voice-over recorded over the trimmed video (starts at [trimStart]).
+  String? voicePath;
+  double voiceVolume = 1;
+
+  /// A voice effect id (see voice.dart) for the video's sound and voice-over.
+  String voiceEffect = 'none';
+
   RemixSource? duetOf;
   RemixSource? stitchOf;
 

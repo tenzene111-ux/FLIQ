@@ -15,6 +15,7 @@ import 'filters.dart';
 import 'overlay_painter.dart';
 import 'post_screen.dart';
 import 'sound_picker.dart';
+import 'voice.dart';
 
 /// The editor, like the website's: preview with filters, text and stickers
 /// you can drag, trim, a sound and its volume. "Next" makes the finished
@@ -32,6 +33,9 @@ class _EditorScreenState extends State<EditorScreen> {
   EditDraft get d => widget.draft;
   VideoPlayerController? _video;
   VideoPlayerController? _sound;
+  VideoPlayerController? _voice;
+  VoiceRecorder? _recorder;
+  Timer? _recordTimer;
   bool _playing = true;
   String? _busy;
   double? _busyProgress;
@@ -53,6 +57,9 @@ class _EditorScreenState extends State<EditorScreen> {
     _video?.removeListener(_loop);
     _video?.dispose();
     _sound?.dispose();
+    _voice?.dispose();
+    _recordTimer?.cancel();
+    _recorder?.dispose();
     super.dispose();
   }
 
@@ -92,9 +99,28 @@ class _EditorScreenState extends State<EditorScreen> {
     } catch (_) {}
   }
 
+  Future<void> _openVoice() async {
+    final old = _voice;
+    _voice = null;
+    await old?.dispose();
+    final path = d.voicePath;
+    if (path == null) return;
+    try {
+      final p = VideoPlayerController.file(File(path));
+      await p.initialize();
+      if (!mounted || d.voicePath != path) {
+        await p.dispose();
+        return;
+      }
+      await p.setVolume(d.voiceVolume);
+      _voice = p;
+      await _restart();
+    } catch (_) {}
+  }
+
   void _loop() {
     final v = _video;
-    if (v == null || !_playing) return;
+    if (v == null || !_playing || _recording) return;
     final at = v.value.position.inMilliseconds / 1000;
     if (at >= d.trimEnd - 0.05 || at < d.trimStart - 0.3) _restart();
   }
@@ -103,9 +129,11 @@ class _EditorScreenState extends State<EditorScreen> {
     final ms = (d.trimStart * 1000).round();
     await _video?.seekTo(Duration(milliseconds: ms));
     await _sound?.seekTo(Duration.zero);
+    await _voice?.seekTo(Duration.zero);
     if (_playing) {
       await _video?.play();
       await _sound?.play();
+      await _voice?.play();
     }
   }
 
@@ -114,9 +142,11 @@ class _EditorScreenState extends State<EditorScreen> {
     if (_playing) {
       await _video?.play();
       await _sound?.play();
+      await _voice?.play();
     } else {
       await _video?.pause();
       await _sound?.pause();
+      await _voice?.pause();
     }
   }
 
@@ -311,12 +341,162 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
+  // ---- Voice-over and voice effects ----
+
+  bool get _recording => _recorder != null;
+
+  /// Records the microphone while the trimmed video plays (silently, so the
+  /// phone's speaker doesn't end up in the recording). Stops at the end.
+  Future<void> _startVoiceOver() async {
+    final tools = mediaToolsOf(context);
+    final recorder = voiceRecorderOf(context);
+    final path = await tools.tempPath('m4a');
+    final ok = await recorder.start(path).catchError((_) => false);
+    if (!mounted) return;
+    if (!ok) {
+      await recorder.dispose();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Allow the microphone to record a voice-over.'),
+        ),
+      );
+      return;
+    }
+    await _voice?.pause();
+    await _video?.setVolume(0);
+    await _sound?.setVolume(0);
+    setState(() {
+      _recorder = recorder;
+      _playing = true;
+    });
+    final ms = (d.trimStart * 1000).round();
+    await _video?.seekTo(Duration(milliseconds: ms));
+    await _sound?.seekTo(Duration.zero);
+    await _video?.play();
+    await _sound?.play();
+    _recordTimer = Timer(
+      Duration(milliseconds: (d.seconds * 1000).round()),
+      _stopVoiceOver,
+    );
+  }
+
+  Future<void> _stopVoiceOver() async {
+    final recorder = _recorder;
+    if (recorder == null) return;
+    _recordTimer?.cancel();
+    _recordTimer = null;
+    setState(() => _recorder = null);
+    String? path;
+    try {
+      path = await recorder.stop();
+    } catch (_) {}
+    await recorder.dispose();
+    if (!mounted) return;
+    if (path != null && await File(path).exists()) {
+      setState(() => d.voicePath = path);
+    }
+    await _video?.setVolume(d.originalVolume);
+    await _sound?.setVolume(d.soundVolume);
+    await _openVoice();
+    await _restart();
+  }
+
+  Future<void> _voiceTools() async {
+    final record = await showFliqSheet<bool>(
+      context,
+      title: 'Voice',
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheet) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              GradientButton(
+                key: const Key('voice_record'),
+                label: d.voicePath == null
+                    ? 'Record voice-over'
+                    : 'Record again',
+                icon: Icons.mic,
+                onPressed: () => Navigator.of(context).pop(true),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'The video plays while you talk. Headphones give the '
+                'clearest sound.',
+                style: TextStyle(color: FliqColors.muted, fontSize: 13),
+              ),
+              if (d.voicePath != null) ...[
+                const SizedBox(height: 12),
+                const Text('Voice-over volume'),
+                Slider(
+                  key: const Key('voice_volume'),
+                  value: d.voiceVolume,
+                  activeColor: FliqColors.magenta,
+                  onChanged: (v) {
+                    setState(() => d.voiceVolume = v);
+                    setSheet(() {});
+                    _voice?.setVolume(v);
+                  },
+                ),
+                TextButton.icon(
+                  key: const Key('voice_remove'),
+                  onPressed: () {
+                    setState(() => d.voicePath = null);
+                    _openVoice();
+                    Navigator.of(context).pop();
+                  },
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Remove voice-over'),
+                ),
+              ],
+              const SizedBox(height: 12),
+              const Text(
+                'Voice effect',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final e in voiceEffects)
+                    ChoiceChip(
+                      key: Key('voice_fx_${e.id}'),
+                      label: Text(e.label),
+                      selected: d.voiceEffect == e.id,
+                      onSelected: (_) {
+                        setState(() => d.voiceEffect = e.id);
+                        setSheet(() {});
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'The effect changes the video\'s own sound and your '
+                'voice-over (not added music). You\'ll hear it in the '
+                'finished video.',
+                style: TextStyle(color: FliqColors.muted, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (record == true && mounted) await _startVoiceOver();
+  }
+
   // ---- Export ----
 
   Future<void> _next() async {
+    if (_recording) await _stopVoiceOver();
+    if (!mounted) return;
     final tools = mediaToolsOf(context);
     await _video?.pause();
     await _sound?.pause();
+    await _voice?.pause();
     setState(() {
       _playing = false;
       _busy = 'Making your video';
@@ -519,6 +699,14 @@ class _EditorScreenState extends State<EditorScreen> {
                             onTap: _chooseSound,
                           ),
                         ToolButton(
+                          key: const Key('tool_voice'),
+                          icon: Icons.mic_none,
+                          label: 'Voice',
+                          active:
+                              d.voicePath != null || d.voiceEffect != 'none',
+                          onTap: _voiceTools,
+                        ),
+                        ToolButton(
                           key: const Key('tool_volume'),
                           icon: Icons.volume_up_outlined,
                           label: 'Volume',
@@ -530,6 +718,42 @@ class _EditorScreenState extends State<EditorScreen> {
                 ),
               ),
             ),
+            if (_recording)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 40,
+                child: Center(
+                  child: GestureDetector(
+                    key: const Key('voice_stop'),
+                    onTap: _stopVoiceOver,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: FliqColors.danger,
+                        borderRadius: BorderRadius.circular(30),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.stop, color: Colors.white),
+                          SizedBox(width: 8),
+                          Text(
+                            'Recording… tap to stop',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             if (_busy != null)
               BusyOverlay(label: _busy!, progress: _busyProgress),
           ],

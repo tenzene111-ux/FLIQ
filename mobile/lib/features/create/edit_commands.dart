@@ -1,5 +1,6 @@
 import 'edit_draft.dart';
 import 'filters.dart';
+import 'voice.dart';
 
 /// FFmpeg commands for the camera and editor. Pure functions, so they can be
 /// checked in tests without a phone.
@@ -185,18 +186,33 @@ List<String> exportArgs(
   }
   graph.add('${video}null[v]');
 
+  final effect = voiceEffectById(d.voiceEffect).ffmpeg;
+  final fx = effect == null ? '' : ',$effect';
+  final mix = <String>['[a0]'];
+  graph.add('[0:a]$_audioFmt$fx,volume=${_n(d.originalVolume)}[a0]');
+  final voice = d.voicePath;
+  if (voice != null) {
+    inputs.addAll(['-i', voice]);
+    graph.add(
+      '[${next++}:a]atrim=0:${_n(d.seconds)},asetpts=PTS-STARTPTS,'
+      '$_audioFmt$fx,volume=${_n(d.voiceVolume)}[av]',
+    );
+    mix.add('[av]');
+  }
   final sound = d.soundPath;
-  graph.add('[0:a]volume=${_n(d.originalVolume)},$_audioFmt[a0]');
   if (sound != null) {
     inputs.addAll(['-i', sound]);
     graph.add(
       '[${next++}:a]atrim=0:${_n(d.seconds)},asetpts=PTS-STARTPTS,'
       'volume=${_n(d.soundVolume)},$_audioFmt[a1]',
     );
-    graph.add('[a0][a1]amix=inputs=2:duration=first:normalize=0[a]');
-  } else {
-    graph.add('[a0]anull[a]');
+    mix.add('[a1]');
   }
+  graph.add(
+    mix.length == 1
+        ? '[a0]anull[a]'
+        : '${mix.join()}amix=inputs=${mix.length}:duration=first:normalize=0[a]',
+  );
   return [
     ...inputs,
     '-filter_complex',
