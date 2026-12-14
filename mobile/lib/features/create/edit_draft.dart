@@ -84,10 +84,16 @@ class TextLayer {
     this.scale = 1,
     this.start = 0,
     this.end,
+    this.ttsPath,
+    this.ttsVoice,
   });
 
   final String id;
   String text;
+
+  /// Text-to-speech: a voice reading [text] aloud from [start].
+  String? ttsPath;
+  String? ttsVoice;
 
   /// When it shows, in seconds of the finished video; [end] null = to the end.
   double start;
@@ -199,6 +205,11 @@ class EditDraft {
   double stitchSeconds = 5;
 
   String filterId = 'none';
+
+  /// Made at 1080x1920 (HD) instead of 720x1280.
+  bool hd = false;
+  int get width => hd ? 1080 : 720;
+  int get height => hd ? 1920 : 1280;
 
   /// A video effect id (effects.dart) and beauty level 0..3.
   String effectId = 'none';

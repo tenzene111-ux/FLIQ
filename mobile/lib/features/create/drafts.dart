@@ -91,6 +91,9 @@ class FileDraftStore implements DraftStore {
     j['basePath'] = await keep(d.basePath);
     j['soundPath'] = await keep(d.soundPath);
     j['voicePath'] = await keep(d.voicePath);
+    for (final t in (j['texts'] as List).cast<Map<String, Object?>>()) {
+      t['ttsPath'] = await keep(t['ttsPath'] as String?);
+    }
     for (final c in (j['clips'] as List).cast<Map<String, Object?>>()) {
       c['path'] = await keep(c['path'] as String?);
     }

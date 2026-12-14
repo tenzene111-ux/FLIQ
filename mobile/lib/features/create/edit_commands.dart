@@ -8,6 +8,10 @@ import 'voice.dart';
 
 const outW = 720;
 const outH = 1280;
+
+/// HD (1080p) size, used when the creator turns HD on.
+const hdW = 1080;
+const hdH = 1920;
 const _audioFmt =
     'aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo';
 
@@ -35,10 +39,16 @@ String _fit(int w, int h) =>
 
 /// Encoder settings for the phone: [videoCodec] is the hardware encoder
 /// (h264_mediacodec on Android, h264_videotoolbox on iPhone) or mpeg4.
-List<String> encodeArgs(String videoCodec, String out) => [
+List<String> encodeArgs(String videoCodec, String out, {bool hd = false}) => [
   '-c:v',
   videoCodec,
-  if (videoCodec == 'mpeg4') ...['-q:v', '3'] else ...['-b:v', '6M'],
+  if (videoCodec == 'mpeg4') ...[
+    '-q:v',
+    hd ? '2' : '3',
+  ] else ...[
+    '-b:v',
+    hd ? '10M' : '6M',
+  ],
   '-pix_fmt',
   'yuv420p',
   '-r',
@@ -64,11 +74,14 @@ List<String> joinArgs(
   RemixSource? stitch,
   double stitchSeconds = 5,
   String transition = 'none',
+  bool hd = false,
 }) {
+  final fw = hd ? hdW : outW;
+  final fh = hd ? hdH : outH;
   final inputs = <String>[];
   final graph = <String>[];
   var index = 0;
-  final w = duet == null ? outW : outW ~/ 2;
+  final w = duet == null ? fw : fw ~/ 2;
 
   // Each part (a stitch's start, then the clips): video + audio, with
   // silent audio when a part has none.
@@ -80,7 +93,7 @@ List<String> joinArgs(
     inputs.addAll(['-i', stitch.path]);
     final v = index++;
     graph.add(
-      '[$v:v]trim=0:${_n(s)},setpts=PTS-STARTPTS,${_fit(outW, outH)},fps=30,format=yuv420p[sv]',
+      '[$v:v]trim=0:${_n(s)},setpts=PTS-STARTPTS,${_fit(fw, fh)},fps=30,format=yuv420p[sv]',
     );
     if (stitch.hasAudio) {
       graph.add('[$v:a]atrim=0:${_n(s)},asetpts=PTS-STARTPTS,$_audioFmt[sa]');
@@ -100,7 +113,7 @@ List<String> joinArgs(
     final cut = c.isCut ? 'trim=${_n(c.cutStart)}:${_n(c.cutEnd)},' : '';
     final acut = c.isCut ? 'atrim=${_n(c.cutStart)}:${_n(c.cutEnd)},' : '';
     graph.add(
-      '[$v:v]${cut}setpts=(PTS-STARTPTS)/${_n(c.speed)},$flip${_fit(w, outH)},fps=30,format=yuv420p[v$i]',
+      '[$v:v]${cut}setpts=(PTS-STARTPTS)/${_n(c.speed)},$flip${_fit(w, fh)},fps=30,format=yuv420p[v$i]',
     );
     if (c.hasAudio) {
       graph.add(
@@ -154,7 +167,7 @@ List<String> joinArgs(
       '[cv]',
       '-map',
       '[ca]',
-      ...encodeArgs(videoCodec, out),
+      ...encodeArgs(videoCodec, out, hd: hd),
     ];
   }
 
@@ -162,7 +175,7 @@ List<String> joinArgs(
   inputs.addAll(['-i', duet.path]);
   final o = index++;
   graph.add(
-    '[$o:v]trim=0:${_n(total)},setpts=PTS-STARTPTS,${_fit(w, outH)},fps=30,format=yuv420p[ov]',
+    '[$o:v]trim=0:${_n(total)},setpts=PTS-STARTPTS,${_fit(w, fh)},fps=30,format=yuv420p[ov]',
   );
   graph.add('[ov][cv]hstack=inputs=2[v]');
   if (duet.hasAudio) {
@@ -181,7 +194,7 @@ List<String> joinArgs(
     '[a]',
     '-t',
     _n(total),
-    ...encodeArgs(videoCodec, out),
+    ...encodeArgs(videoCodec, out, hd: hd),
   ];
 }
 
@@ -294,6 +307,10 @@ List<String> exportArgs(
     graph.add('${shown}format=yuv420p[ovf]');
     shown = '[ovf]';
   }
+  if (d.hd) {
+    graph.add('${shown}scale=$hdW:$hdH,setsar=1[hdv]');
+    shown = '[hdv]';
+  }
   graph.add('${shown}null[v]');
 
   final effect = voiceEffectById(d.voiceEffect).ffmpeg;
@@ -308,6 +325,16 @@ List<String> exportArgs(
       '$_audioFmt$fx,volume=${_n(d.voiceVolume)}[av]',
     );
     mix.add('[av]');
+  }
+  // Text read aloud, each from when its text appears.
+  var spoken = 0;
+  for (final t in d.texts) {
+    final tts = t.ttsPath;
+    if (tts == null || t.start >= d.seconds) continue;
+    inputs.addAll(['-i', tts]);
+    final ms = (t.start * 1000).round();
+    graph.add('[${next++}:a]$_audioFmt,adelay=$ms|$ms,volume=1.2[at$spoken]');
+    mix.add('[at${spoken++}]');
   }
   final sound = d.soundPath;
   if (sound != null) {
@@ -333,7 +360,7 @@ List<String> exportArgs(
     '[a]',
     '-t',
     _n(d.seconds),
-    ...encodeArgs(videoCodec, out),
+    ...encodeArgs(videoCodec, out, hd: d.hd),
   ];
 }
 
