@@ -33,9 +33,17 @@ android {
 
     // Google Play builds are signed with the upload key, given to the build
     // as environment variables (GitHub secrets). Without them, release builds
-    // use the debug key: fine for test installs, refused by Google Play.
+    // use the test key below: fine for test installs, not for Google Play.
     val uploadKeystore = System.getenv("FLIQ_UPLOAD_KEYSTORE")
     signingConfigs {
+        // A fixed test key kept in the repo, so each new test build installs
+        // over the last one. It is not secret and is never used for the stores.
+        create("test") {
+            storeFile = rootProject.file("fliq-test.keystore")
+            storePassword = "fliqtest"
+            keyAlias = "fliq-test"
+            keyPassword = "fliqtest"
+        }
         if (!uploadKeystore.isNullOrBlank()) {
             create("upload") {
                 storeFile = file(uploadKeystore)
@@ -49,7 +57,7 @@ android {
     buildTypes {
         release {
             signingConfig = if (uploadKeystore.isNullOrBlank()) {
-                signingConfigs.getByName("debug")
+                signingConfigs.getByName("test")
             } else {
                 signingConfigs.getByName("upload")
             }
