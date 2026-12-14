@@ -11,13 +11,21 @@ import '../../core/realtime/live_updates.dart';
 import '../feed/format.dart';
 import '../profile/profile_screen.dart';
 import 'chat_screen.dart';
+import '../discover/search_screen.dart';
 import '../../core/ui/fliq_widgets.dart';
 import '../../core/ui/fliq_theme.dart';
 
 /// The Inbox tab: Messages (chats) and Activity (notifications).
 class InboxScreen extends StatefulWidget {
-  const InboxScreen({super.key, required this.isVisible});
+  const InboxScreen({
+    super.key,
+    required this.isVisible,
+    this.activityRequests = 0,
+  });
   final bool isVisible;
+
+  /// When this goes up, the Activity tab opens (the feed's bell).
+  final int activityRequests;
 
   @override
   State<InboxScreen> createState() => _InboxScreenState();
@@ -57,6 +65,10 @@ class _InboxScreenState extends State<InboxScreen>
     if (widget.isVisible && !old.isVisible) {
       _loadAll();
       if (_tabs.index == 1) _markActivityRead();
+    }
+    if (widget.activityRequests != old.activityRequests) {
+      _tabs.animateTo(1);
+      _markActivityRead();
     }
   }
 
@@ -131,26 +143,77 @@ class _InboxScreenState extends State<InboxScreen>
     final counts = context.select<LiveUpdates?, UnreadCounts>(
       (l) => l?.counts ?? const UnreadCounts(),
     );
+    // Laid out like the website's Inbox: big title, new-message button,
+    // and left-aligned tabs with a white underline.
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        title: const Text('Inbox'),
-        centerTitle: true,
-        bottom: TabBar(
-          controller: _tabs,
-          indicatorColor: Colors.white,
-          tabs: [
-            Tab(child: _TabLabel('Messages', counts.messages)),
-            Tab(child: _TabLabel('Activity', counts.notifications)),
+      backgroundColor: FliqColors.background,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Inbox',
+                      style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const Key('new_message_button'),
+                    tooltip: 'New message',
+                    icon: const Icon(Icons.edit_square, size: 26),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SearchScreen(),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            DecoratedBox(
+              decoration: const BoxDecoration(
+                border: Border(bottom: BorderSide(color: FliqColors.border)),
+              ),
+              child: TabBar(
+                controller: _tabs,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                indicatorColor: Colors.white,
+                indicatorSize: TabBarIndicatorSize.label,
+                dividerHeight: 0,
+                labelColor: Colors.white,
+                unselectedLabelColor: FliqColors.muted2,
+                labelStyle: const TextStyle(
+                  fontFamily: FliqTheme.fontFamily,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+                tabs: [
+                  Tab(child: _TabLabel('Messages', counts.messages)),
+                  Tab(child: _TabLabel('Activity', counts.notifications)),
+                ],
+              ),
+            ),
+            Expanded(
+              child: !_loaded
+                  ? const SizedBox()
+                  : TabBarView(
+                      controller: _tabs,
+                      children: [_messagesTab(), _activityTab()],
+                    ),
+            ),
           ],
         ),
       ),
-      body: !_loaded
-          ? const SizedBox()
-          : TabBarView(
-              controller: _tabs,
-              children: [_messagesTab(), _activityTab()],
-            ),
     );
   }
 
@@ -197,10 +260,19 @@ class _InboxScreenState extends State<InboxScreen>
           return ListTile(
             key: Key('chat_${c.id}'),
             onTap: () => _openChat(c),
-            leading: Avatar(url: c.avatarUrl, name: c.title, size: 48),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 4,
+            ),
+            leading: Avatar(
+              url: c.avatarUrl,
+              name: c.title,
+              size: 56,
+              verified: c.user?.isVerified ?? false,
+            ),
             title: Text(
               c.title,
-              style: TextStyle(fontWeight: unread ? FontWeight.w700 : null),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
             subtitle: Text(
               isRequest
@@ -208,7 +280,10 @@ class _InboxScreenState extends State<InboxScreen>
                   : '${c.lastFromMe ? 'You: ' : ''}${c.lastText ?? ''}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: unread ? Colors.white : Colors.white54),
+              style: TextStyle(
+                fontSize: 14,
+                color: unread ? Colors.white : FliqColors.muted,
+              ),
             ),
             trailing: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -217,7 +292,10 @@ class _InboxScreenState extends State<InboxScreen>
                 if (c.lastAt != null)
                   Text(
                     timeAgo(c.lastAt!),
-                    style: const TextStyle(color: Colors.white54, fontSize: 12),
+                    style: const TextStyle(
+                      color: FliqColors.muted,
+                      fontSize: 12,
+                    ),
                   ),
                 if (unread) ...[
                   const SizedBox(height: 4),
@@ -267,7 +345,7 @@ class _InboxScreenState extends State<InboxScreen>
           final n = items[i];
           final actor = n.actor;
           return ListTile(
-            tileColor: n.isRead ? null : const Color(0x14FE2C55),
+            tileColor: n.isRead ? null : const Color(0x148B5CF6),
             onTap: actor == null
                 ? null
                 : () => Navigator.of(context).push(
@@ -277,8 +355,8 @@ class _InboxScreenState extends State<InboxScreen>
                   ),
             leading: Avatar(
               url: actor?.avatarUrl,
-              name: actor?.displayName ?? 'FLIQ',
-              size: 44,
+              name: actor?.displayName ?? 'Fliq',
+              size: 48,
             ),
             title: Text(
               n.sentence,

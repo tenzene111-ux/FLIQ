@@ -5,12 +5,25 @@ import 'package:video_player/video_player.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
+import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/fliq_widgets.dart';
 import 'video_page.dart';
 import 'video_preloader.dart';
 
-/// Full-screen vertical feed with "Following" / "For You" tabs, like TikTok.
+/// Full-screen vertical feed with "For You" / "Following" tabs, like the website.
 class FeedScreen extends StatefulWidget {
-  const FeedScreen({super.key, required this.isVisible});
+  const FeedScreen({
+    super.key,
+    required this.isVisible,
+    this.onBell,
+    this.notifications = 0,
+  });
+
+  /// Unread notifications, shown on the bell.
+  final int notifications;
+
+  /// Opens your notifications (the bell at the top right).
+  final VoidCallback? onBell;
 
   /// False while another bottom tab is showing, so the video pauses.
   final bool isVisible;
@@ -99,28 +112,47 @@ class _FeedScreenState extends State<FeedScreen> {
       fit: StackFit.expand,
       children: [
         Positioned.fill(child: _body()),
+        // The website's feed header: logo, For You / Following, bell.
         Positioned(
           top: 0,
           left: 0,
           right: 0,
-          child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _TabLabel(
-                    'Following',
-                    selected: _tab == 'following',
-                    onTap: () => _switchTab('following'),
-                  ),
-                  const SizedBox(width: 20),
-                  _TabLabel(
-                    'For You',
-                    selected: _tab == 'foryou',
-                    onTap: () => _switchTab('foryou'),
-                  ),
-                ],
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x99000000), Colors.transparent],
+              ),
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
+                child: Row(
+                  children: [
+                    const FliqLogo(size: 24, showName: false),
+                    Expanded(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          _TabLabel(
+                            'For You',
+                            selected: _tab == 'foryou',
+                            onTap: () => _switchTab('foryou'),
+                          ),
+                          const SizedBox(width: 20),
+                          _TabLabel(
+                            'Following',
+                            selected: _tab == 'following',
+                            onTap: () => _switchTab('following'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _Bell(onTap: widget.onBell, count: widget.notifications),
+                  ],
+                ),
               ),
             ),
           ),
@@ -167,6 +199,34 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 }
 
+class _Bell extends StatelessWidget {
+  const _Bell({this.onTap, required this.count});
+  final VoidCallback? onTap;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget icon = const Icon(
+      Icons.notifications_none_rounded,
+      color: Colors.white,
+      size: 26,
+    );
+    if (count > 0) {
+      icon = Badge(
+        backgroundColor: FliqColors.danger,
+        label: Text(count > 99 ? '99+' : '$count'),
+        child: icon,
+      );
+    }
+    return IconButton(
+      key: const Key('feed_bell'),
+      tooltip: 'Activity',
+      onPressed: onTap,
+      icon: icon,
+    );
+  }
+}
+
 class _TabLabel extends StatelessWidget {
   const _TabLabel(this.label, {required this.selected, required this.onTap});
   final String label;
@@ -184,17 +244,20 @@ class _TabLabel extends StatelessWidget {
             label,
             style: TextStyle(
               color: selected ? Colors.white : Colors.white60,
-              fontSize: 16,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
               shadows: const [Shadow(blurRadius: 4, color: Colors.black54)],
             ),
           ),
           const SizedBox(height: 4),
           AnimatedContainer(
             duration: const Duration(milliseconds: 200),
-            height: 2,
-            width: selected ? 24 : 0,
-            color: Colors.white,
+            height: 2.5,
+            width: selected ? 22 : 0,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(2),
+            ),
           ),
         ],
       ),

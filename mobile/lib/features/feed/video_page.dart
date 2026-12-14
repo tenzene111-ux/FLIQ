@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/auth/auth_state.dart';
 import '../../core/config/app_config.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/models/video.dart';
@@ -196,6 +197,86 @@ class _VideoPageState extends State<VideoPage> {
     if (mounted) context.read<FliqApi>().recordShare(v.id).catchError((_) {});
   }
 
+  Future<void> _toggleSave() async {
+    final saved = !v.isSaved;
+    setState(() {
+      v.isSaved = saved;
+      v.saves += saved ? 1 : -1;
+    });
+    try {
+      await context.read<FliqApi>().setSaved(v.id, saved);
+    } on ApiException {
+      if (!mounted) return;
+      setState(() {
+        v.isSaved = !saved;
+        v.saves += saved ? -1 : 1;
+      });
+    }
+  }
+
+  Future<void> _toggleRepost() async {
+    final reposted = !v.isReposted;
+    setState(() {
+      v.isReposted = reposted;
+      v.reposts += reposted ? 1 : -1;
+    });
+    try {
+      await context.read<FliqApi>().setReposted(v.id, reposted);
+      if (mounted && reposted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Reposted to your followers')),
+        );
+      }
+    } on ApiException {
+      if (!mounted) return;
+      setState(() {
+        v.isReposted = !reposted;
+        v.reposts += reposted ? -1 : 1;
+      });
+    }
+  }
+
+  void _openMore() {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.share_outlined),
+              title: const Text('Share'),
+              onTap: () {
+                Navigator.of(sheet).pop();
+                _share();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.heart_broken_outlined),
+              title: const Text('Not interested'),
+              onTap: () {
+                Navigator.of(sheet).pop();
+                context
+                    .read<FliqApi>()
+                    .notInterested(v.id)
+                    .catchError((Object _) {});
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text("Got it. You'll see fewer posts like this."),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  bool get _isOwn =>
+      context.read<AuthState>().user?.username == v.user.username;
+
   void _openComments() {
     showModalBottomSheet<void>(
       context: context,
@@ -252,8 +333,8 @@ class _VideoPageState extends State<VideoPage> {
               onDone: () => setState(() => _hearts.remove(h)),
             ),
           const _BottomShade(),
-          Positioned(right: 10, bottom: 24, child: _rail()),
-          Positioned(left: 14, right: 84, bottom: 24, child: _caption()),
+          Positioned(right: 10, bottom: 20, child: _rail()),
+          Positioned(left: 12, right: 72, bottom: 20, child: _caption()),
         ],
       ),
     );
@@ -306,6 +387,8 @@ class _VideoPageState extends State<VideoPage> {
     );
   }
 
+  /// The website's right-hand buttons: profile picture with a "+" to
+  /// follow, then like, comment, repost, share, save and more.
   Widget _rail() {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -316,18 +399,26 @@ class _VideoPageState extends State<VideoPage> {
             clipBehavior: Clip.none,
             alignment: Alignment.bottomCenter,
             children: [
-              Avatar(url: v.user.avatarUrl, name: v.user.displayName, size: 48),
-              if (!v.isFollowingAuthor)
+              Avatar(
+                url: v.user.avatarUrl,
+                name: v.user.displayName,
+                size: 56,
+                ring: true,
+                verified: v.user.isVerified,
+              ),
+              if (!v.isFollowingAuthor && !_isOwn)
                 Positioned(
-                  bottom: -10,
+                  bottom: -8,
                   child: GestureDetector(
+                    key: const Key('rail_follow'),
                     onTap: _follow,
                     child: Container(
-                      width: 20,
-                      height: 20,
-                      decoration: const BoxDecoration(
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        gradient: FliqColors.brandGradient,
+                        color: FliqColors.magenta,
+                        border: Border.all(color: Colors.black, width: 2),
                       ),
                       child: const Icon(
                         Icons.add,
@@ -342,30 +433,41 @@ class _VideoPageState extends State<VideoPage> {
         ),
         const SizedBox(height: 22),
         _RailButton(
-          icon: Icons.favorite,
-          color: v.isLiked ? FliqColors.like : Colors.white,
-          label: formatCount(v.likes),
+          icon: v.isLiked ? Icons.favorite : Icons.favorite_border,
+          color: v.isLiked ? FliqColors.danger : Colors.white,
+          count: v.likes,
+          label: v.isLiked ? 'Unlike' : 'Like',
           onTap: _toggleLike,
           popKey: v.isLiked,
         ),
         if (v.allowComments)
           _RailButton(
-            icon: Icons.chat_bubble,
-            label: formatCount(v.comments),
+            icon: Icons.chat_bubble_outline_rounded,
+            count: v.comments,
+            label: 'Comments',
             onTap: _openComments,
           ),
         _RailButton(
-          icon: Icons.reply,
-          flip: true,
-          label: formatCount(v.shares),
+          icon: Icons.repeat_rounded,
+          color: v.isReposted ? FliqColors.cyan : Colors.white,
+          count: v.reposts,
+          label: v.isReposted ? 'Remove repost' : 'Repost',
+          onTap: _toggleRepost,
+        ),
+        _RailButton(
+          icon: Icons.share_outlined,
+          count: v.shares,
+          label: 'Share',
           onTap: _share,
         ),
-        const SizedBox(height: 4),
-        _SoundDisc(
-          avatarUrl: v.user.avatarUrl,
-          name: v.user.displayName,
-          spinning: _wasPlaying,
+        _RailButton(
+          icon: v.isSaved ? Icons.bookmark : Icons.bookmark_border,
+          color: v.isSaved ? FliqColors.warning : Colors.white,
+          count: v.saves,
+          label: v.isSaved ? 'Unsave' : 'Save',
+          onTap: _toggleSave,
         ),
+        _RailButton(icon: Icons.more_horiz, label: 'More', onTap: _openMore),
       ],
     );
   }
@@ -384,12 +486,43 @@ class _VideoPageState extends State<VideoPage> {
                 '@${v.user.username}',
                 style: const TextStyle(
                   color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 15,
                   shadows: shadow,
                 ),
               ),
             ),
+            if (!_isOwn) ...[
+              const SizedBox(width: 8),
+              GestureDetector(
+                key: const Key('caption_follow'),
+                onTap: v.isFollowingAuthor ? null : _follow,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(FliqSizes.pill),
+                    border: Border.all(
+                      color: v.isFollowingAuthor
+                          ? Colors.white30
+                          : Colors.white,
+                    ),
+                  ),
+                  child: Text(
+                    v.isFollowingAuthor ? 'Following' : 'Follow',
+                    style: TextStyle(
+                      color: v.isFollowingAuthor
+                          ? Colors.white70
+                          : Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
             if (v.promoted) ...[
               const SizedBox(width: 8),
               Container(
@@ -416,15 +549,24 @@ class _VideoPageState extends State<VideoPage> {
             v.caption,
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white, shadows: shadow),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 14,
+              height: 1.3,
+              shadows: shadow,
+            ),
           ),
         ],
         if (v.soundTitle != null) ...[
           const SizedBox(height: 8),
           Row(
             children: [
-              const Icon(Icons.music_note, size: 14, color: Colors.white),
-              const SizedBox(width: 4),
+              _SoundDisc(
+                avatarUrl: v.user.avatarUrl,
+                name: v.user.displayName,
+                spinning: _wasPlaying,
+              ),
+              const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   v.soundTitle!,
@@ -445,32 +587,28 @@ class _VideoPageState extends State<VideoPage> {
   }
 }
 
+/// A round, see-through button with an optional count under it.
 class _RailButton extends StatelessWidget {
   const _RailButton({
     required this.icon,
     required this.label,
     required this.onTap,
+    this.count,
     this.color = Colors.white,
-    this.flip = false,
     this.popKey,
   });
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final int? count;
   final Color color;
-  final bool flip;
 
   /// When this changes to true the icon pops (used for likes).
   final bool? popKey;
 
   @override
   Widget build(BuildContext context) {
-    Widget i = Icon(
-      icon,
-      size: 36,
-      color: color,
-      shadows: const [Shadow(blurRadius: 6, color: Colors.black45)],
-    );
+    Widget i = Icon(icon, size: 26, color: color);
     if (popKey == true) {
       i = TweenAnimationBuilder<double>(
         key: const ValueKey('liked'),
@@ -481,24 +619,41 @@ class _RailButton extends StatelessWidget {
         child: i,
       );
     }
+    final n = count ?? 0;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: GestureDetector(
-        onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Column(
-          children: [
-            flip ? Transform.flip(flipX: true, child: i) : i,
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Semantics(
+        button: true,
+        label: label,
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: Column(
+            children: [
+              Container(
+                width: 46,
+                height: 46,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Color(0x40000000),
+                ),
+                alignment: Alignment.center,
+                child: i,
               ),
-            ),
-          ],
+              if (n > 0) ...[
+                const SizedBox(height: 4),
+                Text(
+                  formatCount(n),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    shadows: [Shadow(blurRadius: 4, color: Colors.black54)],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -634,9 +789,9 @@ class _SoundDiscState extends State<_SoundDisc>
     return RotationTransition(
       turns: _c,
       child: Container(
-        width: 46,
-        height: 46,
-        padding: const EdgeInsets.all(9),
+        width: 16,
+        height: 16,
+        padding: const EdgeInsets.all(1.5),
         decoration: const BoxDecoration(
           shape: BoxShape.circle,
           gradient: SweepGradient(
@@ -649,7 +804,7 @@ class _SoundDiscState extends State<_SoundDisc>
             ],
           ),
         ),
-        child: Avatar(url: widget.avatarUrl, name: widget.name, size: 28),
+        child: Avatar(url: widget.avatarUrl, name: widget.name, size: 13),
       ),
     );
   }

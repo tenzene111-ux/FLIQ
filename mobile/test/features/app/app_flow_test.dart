@@ -50,13 +50,13 @@ void main() {
       );
 
       // Like
-      await tester.tap(find.byIcon(Icons.favorite).first);
+      await tester.tap(find.bySemanticsLabel(RegExp(r'^Like')).first);
       await _settle(tester);
       expect(server.hits('POST', '/videos/v1/like'), hasLength(1));
       expect(find.text('6'), findsOneWidget);
 
       // Comment
-      await tester.tap(find.byIcon(Icons.chat_bubble));
+      await tester.tap(find.bySemanticsLabel(RegExp(r'^Comments')).first);
       await _settle(tester);
       expect(find.text('Be the first to comment'), findsOneWidget);
       await tester.enterText(
@@ -79,7 +79,9 @@ void main() {
         find.text('1.2K'),
         findsNWidgets(2),
       ); // view counts on the two grid videos
-      await tester.tap(find.byKey(const Key('logout_button')));
+      await tester.tap(find.byKey(const Key('settings_button')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const Key('settings_sign_out')));
       await _settle(tester);
       expect(find.byKey(const Key('login_submit_button')), findsOneWidget);
       expect(await storage.readToken(), isNull);

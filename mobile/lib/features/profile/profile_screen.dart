@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
-import '../../core/auth/auth_state.dart';
+import '../../core/config/app_config.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/models/profile.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
 import '../inbox/chat_screen.dart';
-import '../feed/video_page.dart';
+import '../feed/video_grid.dart';
+import '../feed/video_pager_screen.dart';
 import '../creator/creator_screen.dart';
 import '../settings/settings_screen.dart';
 import '../../core/ui/fliq_widgets.dart';
@@ -35,6 +37,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? _error;
   bool _busy = false;
 
+  /// videos | reposts | liked | saved | drafts, as on the website.
+  String _tab = 'videos';
+  bool _tabLoading = false;
+
   @override
   void initState() {
     super.initState();
@@ -46,7 +52,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       final results = await Future.wait([
         api.profile(widget.username),
-        api.profileVideos(widget.username),
+        api.profileVideos(widget.username, tab: _tab),
       ]);
       if (!mounted) return;
       setState(() {
@@ -57,6 +63,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
+  }
+
+  Future<void> _switchTab(String tab) async {
+    if (tab == _tab) return;
+    setState(() {
+      _tab = tab;
+      _tabLoading = true;
+    });
+    try {
+      final videos = await context.read<FliqApi>().profileVideos(
+        widget.username,
+        tab: tab,
+      );
+      if (mounted && _tab == tab) setState(() => _videos = videos);
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted && _tab == tab) setState(() => _tabLoading = false);
+    }
+  }
+
+  Future<void> _shareProfile() async {
+    final link = Uri.parse(AppConfig.siteUrl)
+        .resolve('/profile/${widget.username}')
+        .toString();
+    await SharePlus.instance.share(ShareParams(text: link));
   }
 
   Future<void> _openChat() async {
@@ -113,56 +148,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  void _openVideo(int i) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          backgroundColor: Colors.black,
-          extendBodyBehindAppBar: true,
-          appBar: AppBar(
-            backgroundColor: Colors.transparent,
-            foregroundColor: Colors.white,
-          ),
-          body: _ProfileVideoPager(videos: _videos, initial: i),
-        ),
-      ),
-    );
-  }
+  void _openVideo(int i) => openVideoPager(context, _videos, i);
 
   @override
   Widget build(BuildContext context) {
     final p = _profile;
+    final own = p?.isOwn ?? false;
     return Scaffold(
+      backgroundColor: FliqColors.background,
       appBar: AppBar(
+        backgroundColor: FliqColors.background,
         automaticallyImplyLeading: widget.showBack,
-        title: Text(p?.user.displayName ?? '@${widget.username}'),
-        centerTitle: true,
         actions: [
-          if (p?.isOwn ?? false)
+          if (own)
             IconButton(
               key: const Key('creator_tools_button'),
               tooltip: 'Creator tools',
-              icon: const Icon(Icons.insights),
+              icon: const Icon(Icons.bar_chart_rounded, size: 28),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const CreatorScreen()),
               ),
             ),
-          if (p?.isOwn ?? false)
+          if (own)
             IconButton(
               key: const Key('settings_button'),
               tooltip: 'Settings',
-              icon: const Icon(Icons.settings_outlined),
+              icon: const Icon(Icons.settings_outlined, size: 28),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
               ),
             ),
-          if (p?.isOwn ?? false)
-            IconButton(
-              key: const Key('logout_button'),
-              tooltip: 'Sign out',
-              icon: const Icon(Icons.logout),
-              onPressed: () => context.read<AuthState>().logout(),
-            ),
+          const SizedBox(width: 4),
         ],
       ),
       body: _error != null
@@ -173,42 +189,83 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  /// The website's profile: big centred picture, name, @handle, stats,
+  /// buttons, bio, then icon tabs over a grid.
   Widget _body(FliqProfile p) {
+    final tabs = <(String, IconData, String)>[
+      ('videos', Icons.videocam_outlined, 'Videos'),
+      ('reposts', Icons.repeat_rounded, 'Reposts'),
+      if (p.isOwn) ...[
+        ('liked', Icons.favorite_border, 'Liked'),
+        ('saved', Icons.bookmark_border, 'Saved'),
+        ('drafts', Icons.edit_note_rounded, 'Drafts'),
+      ],
+    ];
+    final button = OutlinedButton.styleFrom(
+      backgroundColor: FliqColors.surface2,
+      side: const BorderSide(color: FliqColors.borderStrong),
+      minimumSize: const Size(0, 46),
+      textStyle: const TextStyle(
+        fontFamily: FliqTheme.fontFamily,
+        fontSize: 15,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+    final shareButton = SizedBox(
+      width: 56,
+      height: 46,
+      child: OutlinedButton(
+        key: const Key('share_profile_button'),
+        style: button.copyWith(
+          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+        ),
+        onPressed: _shareProfile,
+        child: const Icon(Icons.share_outlined, size: 20),
+      ),
+    );
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 20),
+            padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
             child: Column(
               children: [
                 Avatar(
                   url: p.user.avatarUrl,
                   name: p.user.displayName,
-                  size: 92,
+                  size: 112,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 16),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text(
-                      '@${p.user.username}',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
+                    Flexible(
+                      child: Text(
+                        p.user.displayName,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                     if (p.user.isVerified)
                       const Padding(
-                        padding: EdgeInsets.only(left: 4),
+                        padding: EdgeInsets.only(left: 6),
                         child: Icon(
                           Icons.verified,
-                          size: 16,
-                          color: Color(0xFF20D5EC),
+                          size: 20,
+                          color: FliqColors.cyan,
                         ),
                       ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 2),
+                Text(
+                  '@${p.user.username}',
+                  style: const TextStyle(fontSize: 15, color: FliqColors.muted),
+                ),
+                const SizedBox(height: 20),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -217,24 +274,37 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     _Stat(value: p.likes, label: 'Likes'),
                   ],
                 ),
-                const SizedBox(height: 16),
-                if (!p.isOwn)
+                const SizedBox(height: 20),
+                if (p.isOwn)
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      SizedBox(
-                        width: 150,
+                      Expanded(
+                        child: OutlinedButton(
+                          key: const Key('edit_profile_button'),
+                          style: button,
+                          onPressed: () =>
+                              openOnWebsite(context, '/profile/edit'),
+                          child: const Text('Edit Profile'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      shareButton,
+                    ],
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(
                         child: p.followStatus == 'none'
-                            ? FilledButton(
+                            ? GradientButton(
                                 key: const Key('follow_button'),
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: FliqColors.magenta,
-                                ),
+                                label: 'Follow',
+                                height: 46,
                                 onPressed: _busy ? null : _toggleFollow,
-                                child: const Text('Follow'),
                               )
                             : OutlinedButton(
                                 key: const Key('follow_button'),
+                                style: button,
                                 onPressed: _busy ? null : _toggleFollow,
                                 child: Text(
                                   p.followStatus == 'pending'
@@ -244,87 +314,95 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               ),
                       ),
                       const SizedBox(width: 8),
-                      SizedBox(
-                        width: 120,
+                      Expanded(
                         child: OutlinedButton(
                           key: const Key('message_button'),
+                          style: button,
                           onPressed: _busy ? null : _openChat,
                           child: const Text('Message'),
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      shareButton,
                     ],
                   ),
                 if (p.user.bio?.isNotEmpty ?? false)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(32, 14, 32, 0),
-                    child: Text(p.user.bio!, textAlign: TextAlign.center),
+                    padding: const EdgeInsets.only(top: 18),
+                    child: Text(
+                      p.user.bio!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 15, height: 1.35),
+                    ),
                   ),
               ],
             ),
           ),
         ),
-        if (_videos.isEmpty)
+        SliverToBoxAdapter(
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: FliqColors.border)),
+            ),
+            child: Row(
+              children: [
+                for (final (id, icon, label) in tabs)
+                  Expanded(
+                    child: InkWell(
+                      key: Key('profile_tab_$id'),
+                      onTap: () => _switchTab(id),
+                      child: Semantics(
+                        button: true,
+                        selected: _tab == id,
+                        label: label,
+                        child: Container(
+                          height: 48,
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(
+                                color: _tab == id
+                                    ? Colors.white
+                                    : Colors.transparent,
+                                width: 2,
+                              ),
+                            ),
+                          ),
+                          child: Icon(
+                            icon,
+                            size: 26,
+                            color: _tab == id
+                                ? Colors.white
+                                : FliqColors.muted2,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (_tabLoading)
           const SliverFillRemaining(
             hasScrollBody: false,
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (_videos.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
             child: EmptyState(
-              icon: Icons.video_library_outlined,
-              title: 'No videos yet',
+              icon: tabs.firstWhere((t) => t.$1 == _tab).$2,
+              title: switch (_tab) {
+                'reposts' => 'No reposts yet',
+                'liked' => 'No liked videos yet',
+                'saved' => 'Nothing saved yet',
+                'drafts' => 'No drafts',
+                _ => 'No videos yet',
+              },
             ),
           )
         else
-          SliverGrid.builder(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              childAspectRatio: 3 / 4,
-              crossAxisSpacing: 1.5,
-              mainAxisSpacing: 1.5,
-            ),
-            itemCount: _videos.length,
-            itemBuilder: (_, i) {
-              final v = _videos[i];
-              final thumb =
-                  v.thumbnailUrl ?? (v.photos.isEmpty ? null : v.photos.first);
-              return GestureDetector(
-                onTap: () => _openVideo(i),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ColoredBox(
-                      color: Colors.black26,
-                      child: thumb == null
-                          ? null
-                          : Image.network(
-                              thumb,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => const SizedBox(),
-                            ),
-                    ),
-                    Positioned(
-                      left: 6,
-                      bottom: 4,
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.play_arrow_outlined,
-                            size: 16,
-                            color: Colors.white,
-                          ),
-                          Text(
-                            formatCount(v.views),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              shadows: [Shadow(blurRadius: 3)],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+          SliverVideoGrid(videos: _videos, onOpen: _openVideo),
       ],
     );
   }
@@ -337,52 +415,18 @@ class _Stat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16),
+    padding: const EdgeInsets.symmetric(horizontal: 18),
     child: Column(
       children: [
         Text(
           formatCount(value),
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
         ),
         Text(
           label,
-          style: const TextStyle(fontSize: 13, color: Colors.white60),
+          style: const TextStyle(fontSize: 14, color: FliqColors.muted),
         ),
       ],
-    ),
-  );
-}
-
-/// Swipe through a profile's videos starting at the one tapped.
-class _ProfileVideoPager extends StatefulWidget {
-  const _ProfileVideoPager({required this.videos, required this.initial});
-  final List<FliqVideo> videos;
-  final int initial;
-
-  @override
-  State<_ProfileVideoPager> createState() => _ProfileVideoPagerState();
-}
-
-class _ProfileVideoPagerState extends State<_ProfileVideoPager> {
-  late final _controller = PageController(initialPage: widget.initial);
-  late int _index = widget.initial;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => PageView.builder(
-    controller: _controller,
-    scrollDirection: Axis.vertical,
-    itemCount: widget.videos.length,
-    onPageChanged: (i) => setState(() => _index = i),
-    itemBuilder: (_, i) => VideoPage(
-      video: widget.videos[i],
-      isActive: i == _index,
-      preload: i == _index + 1,
     ),
   );
 }

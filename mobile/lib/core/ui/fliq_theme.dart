@@ -9,20 +9,47 @@ abstract final class FliqColors {
   static const blue = Color(0xFF3B82F6);
   static const cyan = Color(0xFF22D3EE);
 
-  static const background = Color(0xFF000000);
+  static const background = Color(0xFF050509);
   static const surface = Color(0xFF0B0B12);
   static const surface2 = Color(0xFF121218);
   static const surface3 = Color(0xFF191922);
-  static const border = Color(0xFF26262F);
-  static const muted = Color(0xFF9A9AA8);
+  static const border = Color(0x14FFFFFF);
+  static const borderStrong = Color(0x24FFFFFF);
+  static const muted = Color(0xFFA3A3AF);
+  static const muted2 = Color(0xFF6B6B78);
   static const like = Color(0xFFFF2D55);
   static const success = Color(0xFF34D399);
   static const warning = Color(0xFFFBBF24);
   static const danger = Color(0xFFF43F5E);
 
-  /// The brand gradient used on the logo, main buttons and highlights.
+  /// The website's main gradient (left to right): buttons, the "+" and tabs.
   static const brandGradient = LinearGradient(
-    colors: [purple, magenta, pink],
+    colors: [
+      Color(0xFF6D28D9),
+      Color(0xFFC026D3),
+      Color(0xFFEC4899),
+      Color(0xFF3B82F6),
+      Color(0xFF22D3EE),
+    ],
+    stops: [0, 0.35, 0.6, 0.85, 1],
+  );
+
+  /// The website's diagonal gradient: banners, avatars and the logo frame.
+  static const brandDiagonal = LinearGradient(
+    colors: [
+      Color(0xFF7C3AED),
+      Color(0xFFD946EF),
+      Color(0xFFEC4899),
+      Color(0xFF22D3EE),
+    ],
+    stops: [0, 0.45, 0.7, 1],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+
+  /// A faint version for tiles (the "#" boxes on Discover).
+  static const brandSoft = LinearGradient(
+    colors: [Color(0x408B5CF6), Color(0x40EC4899)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -34,6 +61,7 @@ abstract final class FliqSizes {
   static const radius = 14.0;
   static const radiusLg = 20.0;
   static const pad = 16.0;
+  static const pill = 999.0;
 }
 
 abstract final class FliqTheme {
@@ -68,9 +96,8 @@ abstract final class FliqTheme {
       scaffoldBackgroundColor: FliqColors.background,
       splashFactory: InkSparkle.splashFactory,
     );
-    final rounded = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(FliqSizes.radius),
-    );
+    // Buttons are pills, like the website's.
+    const rounded = StadiumBorder();
     return base.copyWith(
       textTheme: base.textTheme.apply(
         bodyColor: Colors.white,
@@ -126,22 +153,30 @@ abstract final class FliqTheme {
         filled: true,
         fillColor: FliqColors.surface2,
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
+          horizontal: 20,
+          vertical: 16,
         ),
-        hintStyle: const TextStyle(color: FliqColors.muted),
+        hintStyle: const TextStyle(color: FliqColors.muted2),
         labelStyle: const TextStyle(color: FliqColors.muted),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(FliqSizes.radius),
-          borderSide: const BorderSide(color: FliqColors.border),
+          borderRadius: BorderRadius.circular(FliqSizes.pill),
+          borderSide: const BorderSide(color: FliqColors.borderStrong),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(FliqSizes.radius),
-          borderSide: const BorderSide(color: FliqColors.border),
+          borderRadius: BorderRadius.circular(FliqSizes.pill),
+          borderSide: const BorderSide(color: FliqColors.borderStrong),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(FliqSizes.radius),
-          borderSide: const BorderSide(color: FliqColors.magenta, width: 1.5),
+          borderRadius: BorderRadius.circular(FliqSizes.pill),
+          borderSide: const BorderSide(color: FliqColors.purple, width: 1.5),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(FliqSizes.pill),
+          borderSide: const BorderSide(color: FliqColors.danger),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(FliqSizes.pill),
+          borderSide: const BorderSide(color: FliqColors.danger, width: 1.5),
         ),
       ),
       bottomSheetTheme: const BottomSheetThemeData(

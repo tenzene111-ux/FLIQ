@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import '../models/comment.dart';
+import '../models/discover.dart';
 import '../models/creator.dart';
 import '../models/inbox.dart';
 import '../models/live.dart';
@@ -77,15 +78,52 @@ class FliqApi {
   Future<FliqProfile> profile(String username) async =>
       FliqProfile.fromJson(await client.get('/users/$username'));
 
-  Future<List<FliqVideo>> profileVideos(String username) async {
+  /// A profile's posts. [tab] is videos, reposts, liked, saved or drafts
+  /// (the last three only for your own profile).
+  Future<List<FliqVideo>> profileVideos(
+    String username, {
+    String tab = 'videos',
+  }) async {
     final data = await client.get(
       '/users/$username/videos',
-      query: {'tab': 'videos'},
+      query: {'tab': tab},
     );
     return ((data['videos'] as List?) ?? const [])
         .map((v) => FliqVideo.fromJson((v as Map).cast<String, dynamic>()))
         .toList();
   }
+
+  Future<DiscoverData> discover() async =>
+      DiscoverData.fromJson(await client.get('/discover'));
+
+  Future<SearchResults> search(String q) async => SearchResults.fromJson(
+    await client.get('/search', query: {'q': q, 'type': 'top'}),
+  );
+
+  Future<List<FliqVideo>> hashtagVideos(String tag) async =>
+      _videos(await client.get('/hashtags/${Uri.encodeComponent(tag)}'));
+
+  Future<List<FliqVideo>> categoryVideos(String slug) async =>
+      _videos(await client.get('/discover/category/$slug'));
+
+  /// Saves (bookmarks) or un-saves a post.
+  Future<void> setSaved(String videoId, bool saved) => saved
+      ? client.post('/videos/$videoId/save')
+      : client.delete('/videos/$videoId/save');
+
+  /// Reposts a post to your followers, or takes the repost back.
+  Future<void> setReposted(String videoId, bool reposted) => reposted
+      ? client.post('/videos/$videoId/repost')
+      : client.delete('/videos/$videoId/repost');
+
+  /// Shows fewer posts like this one in For You.
+  Future<void> notInterested(String videoId) =>
+      client.post('/videos/$videoId/not-interested');
+
+  List<FliqVideo> _videos(Map<String, dynamic> data) =>
+      ((data['videos'] as List?) ?? const [])
+          .map((v) => FliqVideo.fromJson((v as Map).cast<String, dynamic>()))
+          .toList();
 
   /// Returns the new follow status: none | pending (private account) | accepted.
   Future<String> setFollowing(String username, bool follow) async {

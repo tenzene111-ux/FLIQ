@@ -84,18 +84,30 @@ class _LiveListScreenState extends State<LiveListScreen> {
   Widget build(BuildContext context) {
     final rooms = _rooms;
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: FliqColors.background,
       appBar: AppBar(
-        backgroundColor: Colors.black,
-        title: const Text('LIVE'),
+        backgroundColor: FliqColors.background,
+        titleSpacing: 4,
+        title: const Row(
+          children: [
+            Icon(Icons.sensors, color: FliqColors.danger, size: 28),
+            SizedBox(width: 8),
+            Text(
+              'Live',
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton.icon(
-              key: const Key('go_live_button'),
-              onPressed: _goLive,
-              icon: const Icon(Icons.videocam),
-              label: const Text('Go LIVE'),
+            padding: const EdgeInsets.only(right: 16),
+            child: IntrinsicWidth(
+              child: GradientButton(
+                key: const Key('go_live_button'),
+                label: 'Go Live',
+                height: 40,
+                onPressed: _goLive,
+              ),
             ),
           ),
         ],
@@ -124,12 +136,14 @@ class _LiveListScreenState extends State<LiveListScreen> {
               )
             : rooms.isEmpty
             ? ListView(
-                children: const [
-                  SizedBox(height: 80),
+                children: [
+                  const SizedBox(height: 80),
                   EmptyState(
-                    icon: Icons.sensors_rounded,
-                    title: 'Nobody is LIVE right now',
-                    message: 'Tap Go LIVE to be the first.',
+                    icon: Icons.videocam_outlined,
+                    title: 'No one is live right now',
+                    message: 'Be the first to go live and connect with your audience.',
+                    actionLabel: 'Go Live',
+                    onAction: _goLive,
                   ),
                 ],
               )
