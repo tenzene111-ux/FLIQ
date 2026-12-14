@@ -13,7 +13,7 @@ import { isStreamEnabled, sendToStream, refreshStreamStatus } from "../src/lib/v
 
 async function registerWebhook() {
   const app = process.env.NEXT_PUBLIC_APP_URL;
-  if (!app) throw new Error("Set NEXT_PUBLIC_APP_URL to your live site, e.g. https://fliq-beta.vercel.app");
+  if (!app) throw new Error("Set NEXT_PUBLIC_APP_URL to your live site, e.g. https://fliqapp.app");
   const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/stream/webhook`, {
     method: "PUT",
     headers: { Authorization: `Bearer ${process.env.CLOUDFLARE_STREAM_TOKEN}`, "Content-Type": "application/json" },

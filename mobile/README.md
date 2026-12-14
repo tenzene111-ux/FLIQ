@@ -58,7 +58,7 @@ The app keeps the token in the phone's secure storage and sends it as
 
 ## Running it
 
-Point the app at any FLIQ site (defaults to https://fliq-beta.vercel.app):
+Point the app at any FLIQ site (defaults to https://fliqapp.app):
 
 ```
 flutter run --dart-define=FLIQ_URL=http://localhost:3000

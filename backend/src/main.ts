@@ -8,7 +8,7 @@ import { websiteProxy } from './proxy/website-proxy.js';
 
 export async function createApp() {
   const websiteUrl = process.env.WEBSITE_URL;
-  if (!websiteUrl) throw new Error('Set WEBSITE_URL to the website address, e.g. https://fliq-beta.vercel.app');
+  if (!websiteUrl) throw new Error('Set WEBSITE_URL to the website address, e.g. https://fliqapp.app');
 
   // Body parsing is added after the proxy, so passed-on requests (including
   // file uploads) reach the website untouched.

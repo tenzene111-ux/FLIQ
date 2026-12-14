@@ -14,7 +14,7 @@ class AppConfig {
 
   static const String siteUrl = String.fromEnvironment(
     'FLIQ_URL',
-    defaultValue: 'https://fliq-beta.vercel.app',
+    defaultValue: 'https://fliqapp.app',
   );
 
   /// The FLIQ API server. Empty means "use the website's own /api".

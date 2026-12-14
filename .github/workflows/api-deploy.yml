@@ -69,7 +69,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           AGORA_APP_ID: ${{ secrets.AGORA_APP_ID }}
           AGORA_APP_CERTIFICATE: ${{ secrets.AGORA_APP_CERTIFICATE }}
-          WEBSITE_URL: ${{ vars.WEBSITE_URL || 'https://fliq-beta.vercel.app' }}
+          WEBSITE_URL: ${{ vars.WEBSITE_URL || 'https://fliqapp.app' }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
         run: |
           json=$(jq -cn \
