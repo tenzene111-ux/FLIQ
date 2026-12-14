@@ -1,253 +1,274 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:provider/provider.dart';
 
-import '../../core/data/uploads_api.dart';
-import '../../core/networking/api_client.dart';
-import '../../core/networking/api_exception.dart';
+import '../../core/models/video.dart';
+import '../../core/ui/fliq_theme.dart';
+import '../live/live_list_screen.dart';
+import 'camera_screen.dart';
+import 'create_tools.dart';
+import 'edit_draft.dart';
+import 'post_screen.dart';
 
-/// Picks or records a video on the phone.
-typedef PickVideo = Future<XFile?> Function(ImageSource source);
+export 'camera_screen.dart' show PickVideo;
 
-Future<XFile?> _pickWithCamera(ImageSource source) => ImagePicker().pickVideo(
-  source: source,
-  maxDuration: const Duration(minutes: 10),
-);
+/// Picks pictures from the phone's gallery.
+typedef PickPhotos = Future<List<XFile>> Function();
 
-/// Post a video from the phone: record or pick one, add a caption, post.
-/// Pops with the post's status ("published", "draft" or "processing").
-class CreateScreen extends StatefulWidget {
-  const CreateScreen({super.key, this.pickVideo = _pickWithCamera});
+Future<List<XFile>> _pickPhotos() => ImagePicker().pickMultiImage(limit: 35);
 
-  final PickVideo pickVideo;
+/// "What do you want to create?", as on the website: Video, Photo or LIVE.
+/// Pops with the post's status once something is posted.
+class CreateScreen extends StatelessWidget {
+  const CreateScreen({
+    super.key,
+    this.pickVideo,
+    this.pickPhotos = _pickPhotos,
+  });
 
-  @override
-  State<CreateScreen> createState() => _CreateScreenState();
-}
+  final PickVideo? pickVideo;
+  final PickPhotos pickPhotos;
 
-enum _Stage { pick, edit, uploading, processing }
-
-class _CreateScreenState extends State<CreateScreen> {
-  final _caption = TextEditingController();
-  XFile? _file;
-  int _bytes = 0;
-  String _privacy = 'everyone';
-  bool _allowComments = true;
-  _Stage _stage = _Stage.pick;
-  double _progress = 0;
-  String? _error;
-
-  @override
-  void dispose() {
-    _caption.dispose();
-    super.dispose();
+  Future<void> _video(BuildContext context) async {
+    final status = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => pickVideo == null
+            ? const CameraScreen()
+            : CameraScreen(pickVideo: pickVideo!),
+      ),
+    );
+    if (status != null && context.mounted) Navigator.of(context).pop(status);
   }
 
-  Future<void> _pick(ImageSource source) async {
+  Future<void> _photos(BuildContext context) async {
+    final List<XFile> photos;
     try {
-      final file = await widget.pickVideo(source);
-      if (file == null) return;
-      final bytes = await file.length();
-      if (!mounted) return;
-      setState(() {
-        _file = file;
-        _bytes = bytes;
-        _stage = _Stage.edit;
-        _error = null;
-      });
+      photos = await pickPhotos();
     } catch (_) {
-      setState(
-        () => _error = "Couldn't open that video. Check FLIQ can use your camera and photos.",
-      );
-    }
-  }
-
-  static String _contentType(String name) {
-    final lower = name.toLowerCase();
-    if (lower.endsWith('.mov')) return 'video/quicktime';
-    if (lower.endsWith('.webm')) return 'video/webm';
-    if (lower.endsWith('.m4v')) return 'video/x-m4v';
-    return 'video/mp4';
-  }
-
-  Future<void> _post() async {
-    final file = _file;
-    if (file == null) return;
-    setState(() {
-      _stage = _Stage.uploading;
-      _progress = 0;
-      _error = null;
-    });
-    try {
-      final status = await context.read<UploadsApi>().postVideo(
-        file: UploadFile(
-          name: file.name,
-          contentType: file.mimeType ?? _contentType(file.name),
-          length: _bytes,
-          open: file.openRead,
-        ),
-        caption: _caption.text.trim(),
-        privacy: _privacy,
-        allowComments: _allowComments,
-        onProgress: (f) {
-          if (mounted) setState(() => _progress = f);
-        },
-        onProcessing: () {
-          if (mounted) setState(() => _stage = _Stage.processing);
-        },
-      );
-      if (mounted) Navigator.of(context).pop(status);
-    } on ApiException catch (e) {
-      if (mounted) {
-        setState(() {
-          _stage = _Stage.edit;
-          _error = e.message;
-        });
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              "Couldn't open your photos. Check FLIQ can use them.",
+            ),
+          ),
+        );
       }
+      return;
     }
+    if (photos.isEmpty || !context.mounted) return;
+    final status = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => PostScreen.photos(photos: photos)),
+    );
+    if (status != null && context.mounted) Navigator.of(context).pop(status);
+  }
+
+  void _live(BuildContext context) {
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const LiveListScreen(isVisible: true)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final busy = _stage == _Stage.uploading || _stage == _Stage.processing;
-    return PopScope(
-      canPop: !busy,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('New post'),
-          leading: busy ? const SizedBox() : const CloseButton(),
-        ),
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: switch (_stage) {
-              _Stage.pick => _pickView(),
-              _Stage.edit => _editView(),
-              _Stage.uploading || _Stage.processing => _progressView(),
-            },
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        centerTitle: true,
+        title: const Text('Create'),
+        actions: [
+          IconButton(
+            key: const Key('create_close'),
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 48),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                  'What do you want to create?',
+                  style: TextStyle(color: FliqColors.muted, fontSize: 14),
+                ),
+                const SizedBox(height: 18),
+                _Option(
+                  key: const Key('create_video'),
+                  icon: Icons.videocam_outlined,
+                  title: 'Video',
+                  subtitle: 'Record a new video or upload existing clips',
+                  cta: 'Record',
+                  onTap: () => _video(context),
+                ),
+                _Option(
+                  key: const Key('create_photo'),
+                  icon: Icons.photo_camera_outlined,
+                  title: 'Photo',
+                  subtitle: 'Select images from your gallery',
+                  cta: 'Create',
+                  onTap: () => _photos(context),
+                ),
+                _Option(
+                  key: const Key('create_live'),
+                  icon: Icons.sensors,
+                  title: 'LIVE',
+                  subtitle: 'Start a live broadcast for your followers',
+                  cta: 'Go LIVE',
+                  danger: true,
+                  onTap: () => _live(context),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+}
 
-  Widget _pickView() => Column(
-    mainAxisAlignment: MainAxisAlignment.center,
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      const Icon(
-        Icons.movie_creation_outlined,
-        size: 72,
-        color: Colors.white54,
-      ),
-      const SizedBox(height: 24),
-      FilledButton.icon(
-        key: const Key('record_video'),
-        onPressed: () => _pick(ImageSource.camera),
-        icon: const Icon(Icons.videocam),
-        label: const Text('Record a video'),
-      ),
-      const SizedBox(height: 12),
-      OutlinedButton.icon(
-        key: const Key('choose_video'),
-        onPressed: () => _pick(ImageSource.gallery),
-        icon: const Icon(Icons.photo_library_outlined),
-        label: const Text('Choose from gallery'),
-      ),
-      if (_error != null) ...[
-        const SizedBox(height: 16),
-        Text(
-          _error!,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.redAccent),
-        ),
-      ],
-    ],
-  );
+class _Option extends StatelessWidget {
+  const _Option({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.cta,
+    required this.onTap,
+    this.danger = false,
+  });
 
-  Widget _editView() => ListView(
-    children: [
-      ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: const Icon(Icons.movie, size: 36),
-        title: Text(
-          _file?.name ?? '',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text('${(_bytes / (1024 * 1024)).toStringAsFixed(1)} MB'),
-        trailing: TextButton(
-          onPressed: () => setState(() => _stage = _Stage.pick),
-          child: const Text('Change'),
-        ),
-      ),
-      const SizedBox(height: 8),
-      TextField(
-        key: const Key('caption_field'),
-        controller: _caption,
-        maxLength: 2200,
-        maxLines: 4,
-        minLines: 2,
-        decoration: const InputDecoration(
-          hintText: 'Describe your video. Add #hashtags and @mentions',
-          border: OutlineInputBorder(),
-        ),
-      ),
-      const SizedBox(height: 8),
-      const Text('Who can watch'),
-      const SizedBox(height: 8),
-      SegmentedButton<String>(
-        segments: const [
-          ButtonSegment(value: 'everyone', label: Text('Everyone')),
-          ButtonSegment(value: 'followers', label: Text('Followers')),
-          ButtonSegment(value: 'onlyMe', label: Text('Only me')),
-        ],
-        selected: {_privacy},
-        onSelectionChanged: (s) => setState(() => _privacy = s.first),
-      ),
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('Allow comments'),
-        value: _allowComments,
-        onChanged: (v) => setState(() => _allowComments = v),
-      ),
-      if (_error != null)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: Text(_error!, style: const TextStyle(color: Colors.redAccent)),
-        ),
-      FilledButton(
-        key: const Key('post_button'),
-        onPressed: _post,
-        child: const Text('Post'),
-      ),
-    ],
-  );
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String cta;
+  final VoidCallback onTap;
+  final bool danger;
 
-  Widget _progressView() {
-    final processing = _stage == _Stage.processing;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          processing
-              ? 'Finishing your video…'
-              : 'Uploading ${(_progress * 100).round()}%',
-          textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 18),
+  @override
+  Widget build(BuildContext context) {
+    final accent = danger ? FliqColors.danger : FliqColors.cyan;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Material(
+        color: FliqColors.surface2,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: FliqColors.border),
         ),
-        const SizedBox(height: 16),
-        LinearProgressIndicator(value: processing ? null : _progress),
-        const SizedBox(height: 12),
-        Text(
-          processing
-              ? 'Cloudflare is preparing it for smooth playback. This usually takes under a minute.'
-              : 'Keep FLIQ open until the upload finishes.',
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Colors.white60),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Row(
+              children: [
+                Container(
+                  width: 54,
+                  height: 54,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    color: danger
+                        ? FliqColors.danger.withValues(alpha: 0.15)
+                        : null,
+                    gradient: danger ? null : FliqColors.brandSoft,
+                  ),
+                  child: Icon(icon, color: accent, size: 26),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 16,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(
+                          color: FliqColors.muted2,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  cta,
+                  style: TextStyle(
+                    color: accent,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-      ],
+      ),
     );
   }
+}
+
+/// Starts a duet or stitch with [video]: downloads it, then opens the camera.
+/// Returns the post's status if something was posted.
+Future<String?> startRemix(
+  BuildContext context,
+  FliqVideo video,
+  RemixKind kind,
+) async {
+  final url = video.videoUrl;
+  if (url == null) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text("This video can't be used yet.")),
+    );
+    return null;
+  }
+  final tools = mediaToolsOf(context);
+  final navigator = Navigator.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const PopScope(
+      canPop: false,
+      child: Center(
+        child: CircularProgressIndicator(color: FliqColors.magenta),
+      ),
+    ),
+  );
+  RemixSource source;
+  try {
+    final path = await tools.download(url, 'mp4');
+    final info = await tools.probe(path);
+    source = RemixSource(
+      videoId: video.id,
+      username: video.user.username,
+      path: path,
+      seconds: info.seconds > 0 ? info.seconds : video.duration.toDouble(),
+      hasAudio: info.hasAudio,
+    );
+  } catch (_) {
+    navigator.pop();
+    messenger.showSnackBar(
+      const SnackBar(content: Text("Couldn't get that video. Try again.")),
+    );
+    return null;
+  }
+  navigator.pop();
+  return navigator.push<String>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => CameraScreen(remix: source, remixKind: kind),
+    ),
+  );
 }

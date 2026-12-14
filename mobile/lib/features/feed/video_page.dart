@@ -9,6 +9,8 @@ import '../../core/data/fliq_api.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../create/create_screen.dart' show startRemix;
+import '../create/edit_draft.dart' show RemixKind;
 import '../profile/profile_screen.dart';
 import 'comments_sheet.dart';
 import 'format.dart';
@@ -251,6 +253,26 @@ class _VideoPageState extends State<VideoPage> {
                 _share();
               },
             ),
+            if (v.postType == 'video' && v.videoUrl != null && v.allowDuet)
+              ListTile(
+                key: const Key('more_duet'),
+                leading: const Icon(Icons.view_column_outlined),
+                title: const Text('Duet'),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  _remix(RemixKind.duet);
+                },
+              ),
+            if (v.postType == 'video' && v.videoUrl != null && v.allowStitch)
+              ListTile(
+                key: const Key('more_stitch'),
+                leading: const Icon(Icons.content_cut),
+                title: const Text('Stitch'),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  _remix(RemixKind.stitch);
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.heart_broken_outlined),
               title: const Text('Not interested'),
@@ -269,6 +291,24 @@ class _VideoPageState extends State<VideoPage> {
             ),
             const SizedBox(height: 8),
           ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _remix(RemixKind kind) async {
+    await _player?.pause();
+    if (!mounted) return;
+    final status = await startRemix(context, v, kind);
+    if (!mounted || status == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          status == 'published'
+              ? 'Posted to FLIQ!'
+              : status == 'processing'
+              ? 'Still processing. Your post will appear on your profile in a few minutes.'
+              : 'Saved to your drafts.',
         ),
       ),
     );

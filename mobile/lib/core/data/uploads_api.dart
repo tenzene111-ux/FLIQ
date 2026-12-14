@@ -3,6 +3,51 @@ import 'dart:async';
 import '../networking/api_client.dart';
 import '../networking/api_exception.dart';
 
+/// The choices on the post screen, sent with a video or photo post.
+class PostOptions {
+  const PostOptions({
+    this.caption = '',
+    this.privacy = 'everyone',
+    this.allowComments = true,
+    this.allowDuet = true,
+    this.allowStitch = true,
+    this.allowDownload = true,
+    this.draft = false,
+    this.soundId,
+    this.duetOfId,
+    this.stitchOfId,
+    this.coverDataUrl,
+  });
+
+  final String caption;
+  final String privacy;
+  final bool allowComments;
+  final bool allowDuet;
+  final bool allowStitch;
+  final bool allowDownload;
+  final bool draft;
+  final String? soundId;
+  final String? duetOfId;
+  final String? stitchOfId;
+
+  /// A small JPEG cover as a data: URL (used when the server stores the
+  /// file itself; Cloudflare makes its own cover).
+  final String? coverDataUrl;
+
+  Map<String, String> get fields => {
+    'caption': caption,
+    'privacy': privacy,
+    'allowComments': '$allowComments',
+    'allowDuet': '$allowDuet',
+    'allowStitch': '$allowStitch',
+    'allowDownload': '$allowDownload',
+    'status': draft ? 'draft' : 'published',
+    if (soundId != null) 'soundId': soundId!,
+    if (duetOfId != null) 'duetOfId': duetOfId!,
+    if (stitchOfId != null) 'stitchOfId': stitchOfId!,
+  };
+}
+
 /// Posting a video from the phone (Phase 4). When the server has Cloudflare
 /// Stream set up, the file goes straight to Cloudflare (no size limit from the
 /// website) and the post goes live once Stream has encoded it; otherwise it is
@@ -22,16 +67,20 @@ class UploadsApi {
     String privacy = 'everyone',
     bool allowComments = true,
     int? durationSeconds,
+    PostOptions? options,
     void Function(double fraction)? onProgress,
     void Function()? onProcessing,
     int maxChecks = 60,
   }) async {
     final fields = <String, String>{
       'postType': 'video',
-      'caption': caption,
-      'privacy': privacy,
-      'allowComments': '$allowComments',
-      'status': 'published',
+      ...(options ??
+              PostOptions(
+                caption: caption,
+                privacy: privacy,
+                allowComments: allowComments,
+              ))
+          .fields,
       if (durationSeconds != null) 'duration': '$durationSeconds',
     };
 
@@ -40,7 +89,10 @@ class UploadsApi {
       // Direct uploads are off on this server: send the file with the post.
       final data = await client.postForm(
         '/videos',
-        fields: fields,
+        fields: {
+          ...fields,
+          if (options?.coverDataUrl != null) 'cover': options!.coverDataUrl!,
+        },
         file: file,
         fileField: 'video',
         onProgress: onProgress,
@@ -62,6 +114,94 @@ class UploadsApi {
       await Future<void>.delayed(pollEvery);
     }
     return 'processing';
+  }
+
+  /// Posts pictures as a photo post. They go straight to Cloudflare R2 when
+  /// the server has it set up, otherwise with the post. Returns the status.
+  Future<String> postPhotos({
+    required List<UploadFile> photos,
+    required PostOptions options,
+    void Function(double fraction)? onProgress,
+  }) async {
+    final fields = {
+      'postType': 'photo',
+      ...options.fields,
+      'duration': '${photos.length * 3}',
+    };
+    final urls = await _uploadPhotos(photos, onProgress);
+    final Map<String, dynamic> data;
+    if (urls == null) {
+      data = await client.postForm(
+        '/videos',
+        fields: fields,
+        files: [for (final p in photos) MapEntry('photos', p)],
+        onProgress: onProgress,
+      );
+    } else {
+      data = await client.postForm(
+        '/videos',
+        fields: fields,
+        repeatedFields: [for (final u in urls) MapEntry('photoUrls', u)],
+      );
+    }
+    return (data['video'] as Map?)?['status'] as String? ??
+        (options.draft ? 'draft' : 'published');
+  }
+
+  Future<List<String>?> _uploadPhotos(
+    List<UploadFile> photos,
+    void Function(double)? onProgress,
+  ) async {
+    final urls = List<String?>.filled(photos.length, null);
+    final done = List<double>.filled(photos.length, 0);
+    void report() =>
+        onProgress?.call(done.fold<double>(0, (a, b) => a + b) / photos.length);
+    // The server signs up to 10 uploads of one picture type at a time.
+    final batches = <List<int>>[];
+    for (final type in photos.map((p) => p.contentType).toSet()) {
+      final all = [
+        for (var i = 0; i < photos.length; i++)
+          if (photos[i].contentType == type) i,
+      ];
+      for (var k = 0; k < all.length; k += 10) {
+        batches.add(all.sublist(k, (k + 10).clamp(0, all.length)));
+      }
+    }
+    for (final indexes in batches) {
+      final type = photos[indexes.first].contentType;
+      final Map<String, dynamic> data;
+      try {
+        data = await client.post(
+          '/uploads/direct',
+          body: {'kind': 'image', 'contentType': type, 'count': indexes.length},
+        );
+      } on ApiException catch (e) {
+        if (e.statusCode == 404) return null;
+        rethrow;
+      }
+      final slots = (data['uploads'] as List?) ?? const [];
+      if (slots.length < indexes.length) return null;
+      for (var n = 0; n < indexes.length; n++) {
+        final i = indexes[n];
+        final slot = (slots[n] as Map).cast<String, dynamic>();
+        final status = await client.putToUrl(
+          slot['uploadUrl'] as String,
+          photos[i],
+          onProgress: (f) {
+            done[i] = f;
+            report();
+          },
+        );
+        if (status < 200 || status >= 300) {
+          throw ApiException(
+            status,
+            "A photo upload didn't go through. Try again.",
+          );
+        }
+        urls[i] = slot['publicUrl'] as String;
+      }
+    }
+    return urls.cast<String>();
   }
 
   Future<String?> _uploadToStream(
