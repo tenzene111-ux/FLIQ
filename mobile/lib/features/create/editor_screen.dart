@@ -15,22 +15,29 @@ import '../../core/ui/fliq_widgets.dart';
 import 'camera_screen.dart' show FilterStrip;
 import 'clips_screen.dart';
 import 'create_tools.dart';
+import 'draft_json.dart';
+import 'drafts.dart';
 import 'edit_commands.dart';
 import 'edit_draft.dart';
 import 'effects.dart';
 import 'filters.dart';
+import 'live_look.dart';
 import 'overlay_painter.dart';
 import 'post_screen.dart';
 import 'sound_picker.dart';
+import 'timeline_screen.dart';
 import 'voice.dart';
 
 /// The editor, like the website's: preview with filters, text and stickers
 /// you can drag, trim, a sound and its volume. "Next" makes the finished
 /// video on the phone and opens the post screen. Pops with the post status.
 class EditorScreen extends StatefulWidget {
-  const EditorScreen({super.key, required this.draft});
+  const EditorScreen({super.key, required this.draft, this.draftId});
 
   final EditDraft draft;
+
+  /// Set when the editor was opened from a saved draft.
+  final String? draftId;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -52,11 +59,125 @@ class _EditorScreenState extends State<EditorScreen> {
   Object? _active;
   double _scaleAtStart = 1;
 
+  // Undo / redo, and the saved draft this is (if any).
+  late final DraftHistory _history;
+  bool _restoring = false;
+  String? _draftId;
+
   @override
   void initState() {
     super.initState();
+    _draftId = widget.draftId;
+    _history = DraftHistory(_snap());
+    // New layer ids carry on after any the draft already has.
+    for (final id in [
+      ...d.texts.map((t) => t.id),
+      ...d.stickers.map((s) => s.id),
+    ]) {
+      final n = int.tryParse(id.replaceAll(RegExp(r'[^0-9]'), ''));
+      if (n != null && n >= _ids) _ids = n + 1;
+    }
     _openVideo();
     _openSound();
+    if (d.voicePath != null) _openVoice();
+  }
+
+  // ---- Undo / redo ----
+
+  String _snap() => jsonEncode(draftToJson(d));
+
+  /// Every change to the draft goes through setState, so each one is
+  /// remembered (a drag is remembered once, when it ends).
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    if (!_restoring && _active == null) _history.record(_snap());
+  }
+
+  Future<void> _undo() => _restore(_history.undo());
+  Future<void> _redo() => _restore(_history.redo());
+
+  Future<void> _restore(String? json) async {
+    if (json == null || _recording) return;
+    final base = d.basePath;
+    final sound = (d.sound?.id, d.soundPath);
+    final voice = d.voicePath;
+    _restoring = true;
+    try {
+      setState(
+        () => applyDraftJson(
+          d,
+          Map<String, Object?>.from(jsonDecode(json) as Map),
+        ),
+      );
+    } finally {
+      _restoring = false;
+    }
+    if (d.basePath != base) {
+      final old = _video;
+      old?.removeListener(_loop);
+      _restoring = true;
+      setState(() => _video = null);
+      _restoring = false;
+      await old?.dispose();
+      await _openVideo();
+    } else {
+      await _video?.setVolume(d.originalVolume);
+    }
+    if ((d.sound?.id, d.soundPath) != sound) {
+      await _openSound();
+    } else {
+      await _sound?.setVolume(d.soundVolume);
+    }
+    if (d.voicePath != voice) {
+      await _openVoice();
+    } else {
+      await _voice?.setVolume(d.voiceVolume);
+    }
+    await _restart();
+  }
+
+  // ---- Drafts and the timeline ----
+
+  Future<void> _saveDraft() async {
+    final tools = mediaToolsOf(context);
+    final store = draftStoreOf(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final id = await store.save(
+        d,
+        id: _draftId,
+        makeCover: (cover) async {
+          await tools.run(
+            (_) => coverArgs(d.basePath, cover, seconds: d.trimStart + 0.3),
+          );
+        },
+      );
+      _draftId = id;
+      messenger.showSnackBar(
+        const SnackBar(
+          key: Key('draft_saved'),
+          content: Text('Saved to Drafts. Find it under Create → Drafts.'),
+        ),
+      );
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text("Couldn't save the draft.")),
+      );
+    }
+  }
+
+  Future<void> _timeline() async {
+    await _video?.pause();
+    if (!mounted) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => TimelineScreen(draft: d, newId: () => 'l${_ids++}'),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {});
+    if (_playing) await _video?.play();
   }
 
   @override
@@ -865,15 +986,17 @@ class _EditorScreenState extends State<EditorScreen> {
           ext.length <= 4 ? ext : 'mp3',
         );
       }
-      String? overlay;
-      if (d.hasOverlay) {
-        final png = await renderOverlayPng(d.texts, d.stickers);
-        overlay = await tools.tempPath('png');
-        await File(overlay).writeAsBytes(png);
+      final overlays = <TimedOverlay>[];
+      for (final g in overlayGroups(d)) {
+        if (g.start >= d.seconds) continue;
+        final png = await renderOverlayPng(g.texts, g.stickers);
+        final path = await tools.tempPath('png');
+        await File(path).writeAsBytes(png);
+        overlays.add(TimedOverlay(path, start: g.start, end: g.end));
       }
       final out = await tools.tempPath('mp4');
       final ok = await tools.run(
-        (codec) => exportArgs(d, out, videoCodec: codec, overlayPng: overlay),
+        (codec) => exportArgs(d, out, videoCodec: codec, overlays: overlays),
         onSeconds: (s) {
           if (mounted) {
             setState(() => _busyProgress = (s / d.seconds).clamp(0, 1));
@@ -901,7 +1024,13 @@ class _EditorScreenState extends State<EditorScreen> {
         ),
       );
       if (status != null && mounted) {
-        Navigator.of(context).pop(status);
+        final id = _draftId;
+        if (id != null) {
+          try {
+            await draftStoreOf(context).delete(id);
+          } catch (_) {}
+        }
+        if (mounted) Navigator.of(context).pop(status);
       } else if (mounted) {
         setState(() => _playing = true);
         await _restart();
@@ -1001,13 +1130,41 @@ class _EditorScreenState extends State<EditorScreen> {
             SafeArea(
               child: Align(
                 alignment: Alignment.topLeft,
-                child: IconButton(
-                  key: const Key('editor_back'),
-                  onPressed: () => Navigator.of(context).maybePop(),
-                  icon: const Icon(
-                    Icons.arrow_back_ios_new,
-                    color: Colors.white,
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      key: const Key('editor_back'),
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: const Icon(
+                        Icons.arrow_back_ios_new,
+                        color: Colors.white,
+                      ),
+                    ),
+                    IconButton(
+                      key: const Key('editor_undo'),
+                      tooltip: 'Undo',
+                      onPressed: _history.canUndo ? _undo : null,
+                      icon: const Icon(Icons.undo),
+                      color: Colors.white,
+                      disabledColor: Colors.white30,
+                    ),
+                    IconButton(
+                      key: const Key('editor_redo'),
+                      tooltip: 'Redo',
+                      onPressed: _history.canRedo ? _redo : null,
+                      icon: const Icon(Icons.redo),
+                      color: Colors.white,
+                      disabledColor: Colors.white30,
+                    ),
+                    IconButton(
+                      key: const Key('editor_save_draft'),
+                      tooltip: 'Save draft',
+                      onPressed: _busy == null ? _saveDraft : null,
+                      icon: const Icon(Icons.bookmark_add_outlined),
+                      color: Colors.white,
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1082,6 +1239,13 @@ class _EditorScreenState extends State<EditorScreen> {
                           active: d.captions.isNotEmpty,
                           onTap: _captionsTool,
                         ),
+                        if (d.hasOverlay)
+                          ToolButton(
+                            key: const Key('tool_timeline'),
+                            icon: Icons.view_week_outlined,
+                            label: 'Timeline',
+                            onTap: _timeline,
+                          ),
                         ToolButton(
                           key: const Key('tool_volume'),
                           icon: Icons.volume_up_outlined,
@@ -1141,13 +1305,17 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget _canvas(Size size, VideoFilter filter) {
     final v = _video;
     Widget video = v != null && v.value.isInitialized
-        ? FittedBox(
-            fit: BoxFit.cover,
-            child: SizedBox(
-              width: v.value.size.width,
-              height: v.value.size.height,
-              child: VideoPlayer(v),
+        ? liveLook(
+            build: () => FittedBox(
+              fit: BoxFit.cover,
+              child: SizedBox(
+                width: v.value.size.width,
+                height: v.value.size.height,
+                child: VideoPlayer(v),
+              ),
             ),
+            effectId: d.effectId,
+            beauty: d.beauty,
           )
         : const ColoredBox(color: FliqColors.surface);
     if (!filter.isNone) {
@@ -1162,10 +1330,19 @@ class _EditorScreenState extends State<EditorScreen> {
         fit: StackFit.expand,
         children: [
           video,
-          for (final s in d.stickers)
-            _layer(size, s, s.x, s.y, _stickerView(s, size)),
-          for (final t in d.texts)
-            _layer(size, t, t.x, t.y, _textView(t, size)),
+          if (_video == null)
+            ..._layers(size, null)
+          else
+            ValueListenableBuilder<VideoPlayerValue>(
+              valueListenable: _video!,
+              builder: (context, value, _) => Stack(
+                fit: StackFit.expand,
+                children: _layers(
+                  size,
+                  value.position.inMilliseconds / 1000 - d.trimStart,
+                ),
+              ),
+            ),
           if (d.captions.isNotEmpty && _video != null)
             Positioned(
               left: 16,
@@ -1212,6 +1389,20 @@ class _EditorScreenState extends State<EditorScreen> {
         ],
       ),
     );
+  }
+
+  /// Text and stickers showing at [at] seconds of the finished video
+  /// (all of them when [at] is null, or while one is being dragged).
+  List<Widget> _layers(Size size, double? at) {
+    bool shows(Object l, bool Function(double) showsAt) =>
+        at == null || !_playing || _active == l || showsAt(at);
+    return [
+      for (final s in d.stickers)
+        if (shows(s, s.showsAt))
+          _layer(size, s, s.x, s.y, _stickerView(s, size)),
+      for (final t in d.texts)
+        if (shows(t, t.showsAt)) _layer(size, t, t.x, t.y, _textView(t, size)),
+    ];
   }
 
   Widget _stickerView(StickerLayer s, Size size) => Text(
@@ -1261,6 +1452,11 @@ class _EditorScreenState extends State<EditorScreen> {
               d.texts.remove(layer);
               d.stickers.remove(layer);
             }),
+            onScaleEnd: (_) {
+              if (_active != layer) return;
+              _active = null;
+              setState(() {});
+            },
             onScaleStart: (_) {
               _active = layer;
               _scaleAtStart = layer is TextLayer

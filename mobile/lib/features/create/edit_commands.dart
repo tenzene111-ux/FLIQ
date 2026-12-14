@@ -196,11 +196,78 @@ List<String> _silence(double seconds) => [
 
 /// The finished video: trim, filter, text and stickers ([overlayPng], a
 /// transparent 720x1280 picture), the picked sound and the volumes.
+/// A picture laid over the video from [start] to [end] seconds of the
+/// finished video ([end] null = to the end).
+class TimedOverlay {
+  const TimedOverlay(this.path, {this.start = 0, this.end});
+  final String path;
+  final double start;
+  final double? end;
+}
+
+/// Text and stickers grouped by when they show, so each group is one picture.
+List<
+  ({
+    double start,
+    double? end,
+    List<TextLayer> texts,
+    List<StickerLayer> stickers,
+  })
+>
+overlayGroups(EditDraft d) {
+  final keys = <String>[];
+  final groups =
+      <
+        String,
+        ({
+          double start,
+          double? end,
+          List<TextLayer> texts,
+          List<StickerLayer> stickers,
+        })
+      >{};
+  String key(double start, double? end) =>
+      '${_n(start)}-${end == null ? '' : _n(end)}';
+  ({
+    double start,
+    double? end,
+    List<TextLayer> texts,
+    List<StickerLayer> stickers,
+  })
+  group(double start, double? end) {
+    final k = key(start, end);
+    return groups.putIfAbsent(k, () {
+      keys.add(k);
+      return (
+        start: start,
+        end: end,
+        texts: <TextLayer>[],
+        stickers: <StickerLayer>[],
+      );
+    });
+  }
+
+  for (final s in d.stickers) {
+    group(s.start, s.end).stickers.add(s);
+  }
+  for (final t in d.texts) {
+    group(t.start, t.end).texts.add(t);
+  }
+  return [for (final k in keys) groups[k]!];
+}
+
+String? _enable(double start, double? end) {
+  if (start <= 0.001 && end == null) return null;
+  if (end == null) return "gte(t\\,${_n(start)})";
+  return "between(t\\,${_n(start)}\\,${_n(end)})";
+}
+
 List<String> exportArgs(
   EditDraft d,
   String out, {
   String videoCodec = 'mpeg4',
   String? overlayPng,
+  List<TimedOverlay> overlays = const [],
 }) {
   final inputs = <String>[
     '-ss',
@@ -214,10 +281,18 @@ List<String> exportArgs(
   final video = _looks(d, graph);
   var next = 1;
   var shown = video;
-  if (overlayPng != null) {
-    inputs.addAll(['-i', overlayPng]);
-    graph.add('$shown[${next++}:v]overlay=0:0:format=auto,format=yuv420p[ov]');
-    shown = '[ov]';
+  final all = [if (overlayPng != null) TimedOverlay(overlayPng), ...overlays];
+  for (var i = 0; i < all.length; i++) {
+    final o = all[i];
+    inputs.addAll(['-i', o.path]);
+    final when = _enable(o.start, o.end);
+    final enable = when == null ? '' : ':enable=$when';
+    graph.add('$shown[${next++}:v]overlay=0:0:format=auto$enable[ov$i]');
+    shown = '[ov$i]';
+  }
+  if (all.isNotEmpty) {
+    graph.add('${shown}format=yuv420p[ovf]');
+    shown = '[ovf]';
   }
   graph.add('${shown}null[v]');
 

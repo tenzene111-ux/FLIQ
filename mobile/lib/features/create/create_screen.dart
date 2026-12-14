@@ -6,6 +6,7 @@ import '../../core/ui/fliq_theme.dart';
 import '../live/live_list_screen.dart';
 import 'camera_screen.dart';
 import 'create_tools.dart';
+import 'drafts_screen.dart';
 import 'edit_draft.dart';
 import 'post_screen.dart';
 import 'templates.dart';
@@ -71,6 +72,12 @@ class CreateScreen extends StatelessWidget {
     if (status != null && context.mounted) Navigator.of(context).pop(status);
   }
 
+  Future<void> _drafts(BuildContext context) async {
+    final status = await Navigator.of(context)
+        .push<String>(MaterialPageRoute(builder: (_) => const DraftsScreen()));
+    if (status != null && context.mounted) Navigator.of(context).pop(status);
+  }
+
   void _live(BuildContext context) {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => const LiveListScreen(isVisible: true)),
@@ -127,6 +134,14 @@ class CreateScreen extends StatelessWidget {
                   subtitle: 'Drop in photos or clips for a ready-made video',
                   cta: 'Browse',
                   onTap: () => _templates(context),
+                ),
+                _Option(
+                  key: const Key('create_drafts'),
+                  icon: Icons.bookmarks_outlined,
+                  title: 'Drafts',
+                  subtitle: 'Keep editing videos you saved',
+                  cta: 'Open',
+                  onTap: () => _drafts(context),
                 ),
                 _Option(
                   key: const Key('create_live'),
