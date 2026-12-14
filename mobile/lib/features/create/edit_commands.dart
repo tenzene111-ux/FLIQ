@@ -211,6 +211,31 @@ List<String> exportArgs(
   ];
 }
 
+/// The longest sound someone can upload, in seconds.
+const maxSoundSeconds = 60;
+
+/// Turns a song file or a video's audio into an AAC sound (.m4a) to upload:
+/// no picture, stereo 44.1 kHz, at most [maxSoundSeconds] long.
+List<String> soundExtractArgs(String input, String out) => [
+  '-y',
+  '-i',
+  input,
+  '-vn',
+  '-t',
+  '$maxSoundSeconds',
+  '-c:a',
+  'aac',
+  '-b:a',
+  '128k',
+  '-ac',
+  '2',
+  '-ar',
+  '44100',
+  '-movflags',
+  '+faststart',
+  out,
+];
+
 /// A cover picture from [seconds] into the video.
 List<String> coverArgs(String video, String out, {double seconds = 0.5}) => [
   '-ss',

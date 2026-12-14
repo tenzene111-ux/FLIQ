@@ -2,7 +2,7 @@ import { z } from "zod";
 import { withAuth, jsonError, jsonOk, checkRateLimit } from "@/lib/api";
 import { createDirectUpload, isStreamEnabled } from "@/lib/video-stream";
 import { isR2Enabled, signImageUpload } from "@/lib/r2";
-import { ALLOWED_IMAGE_TYPES, ALLOWED_VIDEO_TYPES } from "@/lib/storage";
+import { ALLOWED_AUDIO_TYPES, ALLOWED_IMAGE_TYPES, ALLOWED_VIDEO_TYPES } from "@/lib/storage";
 
 // Phase 4: hands out one-time links so the phone or browser can upload
 // straight to Cloudflare (videos → Stream, pictures → R2). The post itself is
@@ -20,6 +20,8 @@ const schema = z.discriminatedUnion("kind", [
   }),
   // A story picture or short video, kept in R2 (stories last 24 hours).
   z.object({ kind: z.literal("story"), contentType: z.string() }),
+  // A sound someone uploads for others to use (then POST /api/sounds).
+  z.object({ kind: z.literal("sound"), contentType: z.string() }),
 ]);
 
 export const POST = withAuth(async (req, { user }) => {
@@ -43,6 +45,13 @@ export const POST = withAuth(async (req, { user }) => {
     }
     const upload = await signImageUpload("stories", user.id, contentType);
     return jsonOk({ ...upload, mediaType: contentType.startsWith("video/") ? "video" : "image" });
+  }
+
+  if (parsed.data.kind === "sound") {
+    const { contentType } = parsed.data;
+    if (!isR2Enabled()) return jsonError("Direct sound uploads are off", 404);
+    if (!ALLOWED_AUDIO_TYPES.includes(contentType)) return jsonError("Unsupported sound type", 415);
+    return jsonOk(await signImageUpload("sounds", user.id, contentType));
   }
 
   const { contentType, count } = parsed.data;

@@ -72,6 +72,15 @@ const EXT: Record<string, string> = {
   "video/quicktime": "mov",
   "video/webm": "webm",
   "video/x-m4v": "m4v",
+  // Sounds people upload (the phone app sends AAC in an .m4a).
+  "audio/mp4": "m4a",
+  "audio/x-m4a": "m4a",
+  "audio/aac": "aac",
+  "audio/mpeg": "mp3",
+  "audio/wav": "wav",
+  "audio/x-wav": "wav",
+  "audio/ogg": "ogg",
+  "audio/webm": "weba",
 };
 
 export type SignedUpload = { uploadUrl: string; publicUrl: string; key: string; contentType: string; expiresIn: number };
