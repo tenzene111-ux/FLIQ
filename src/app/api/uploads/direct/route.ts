@@ -2,7 +2,7 @@ import { z } from "zod";
 import { withAuth, jsonError, jsonOk, checkRateLimit } from "@/lib/api";
 import { createDirectUpload, isStreamEnabled } from "@/lib/video-stream";
 import { isR2Enabled, signImageUpload } from "@/lib/r2";
-import { ALLOWED_IMAGE_TYPES } from "@/lib/storage";
+import { ALLOWED_IMAGE_TYPES, ALLOWED_VIDEO_TYPES } from "@/lib/storage";
 
 // Phase 4: hands out one-time links so the phone or browser can upload
 // straight to Cloudflare (videos → Stream, pictures → R2). The post itself is
@@ -18,6 +18,8 @@ const schema = z.discriminatedUnion("kind", [
     contentType: z.string(),
     count: z.number().int().min(1).max(10).default(1),
   }),
+  // A story picture or short video, kept in R2 (stories last 24 hours).
+  z.object({ kind: z.literal("story"), contentType: z.string() }),
 ]);
 
 export const POST = withAuth(async (req, { user }) => {
@@ -31,6 +33,16 @@ export const POST = withAuth(async (req, { user }) => {
     if (!isStreamEnabled()) return jsonError("Direct video uploads are off", 404);
     const upload = await createDirectUpload(user.id);
     return jsonOk({ ...upload, field: "file", maxBytes: 200 * 1024 * 1024 });
+  }
+
+  if (parsed.data.kind === "story") {
+    const { contentType } = parsed.data;
+    if (!isR2Enabled()) return jsonError("Direct story uploads are off", 404);
+    if (![...ALLOWED_IMAGE_TYPES, ...ALLOWED_VIDEO_TYPES].includes(contentType)) {
+      return jsonError("Unsupported file type", 415);
+    }
+    const upload = await signImageUpload("stories", user.id, contentType);
+    return jsonOk({ ...upload, mediaType: contentType.startsWith("video/") ? "video" : "image" });
   }
 
   const { contentType, count } = parsed.data;

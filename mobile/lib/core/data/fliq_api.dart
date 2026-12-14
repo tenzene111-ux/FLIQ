@@ -6,10 +6,12 @@ import '../models/creator.dart';
 import '../models/inbox.dart';
 import '../models/live.dart';
 import '../models/profile.dart';
+import '../models/story.dart';
 import '../models/video.dart';
 import '../config/app_config.dart';
 import '../../features/create/edit_draft.dart';
 import '../networking/api_client.dart';
+import '../networking/api_exception.dart';
 import '../auth/fliq_user.dart';
 
 typedef FeedTab = String; // 'foryou' | 'following'
@@ -181,6 +183,66 @@ class FliqApi {
         .map((v) => FliqVideo.fromJson((v as Map).cast<String, dynamic>()))
         .toList();
     return (sound, (m['videoCount'] as num?)?.toInt() ?? videos.length, videos);
+  }
+
+  // ---- Stories ----
+
+  Future<List<StoryGroup>> storyFeed() async {
+    final data = await client.get('/stories/feed');
+    return ((data['groups'] as List?) ?? const [])
+        .map((g) => StoryGroup.fromJson((g as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<void> viewStory(String id) => client.post('/stories/$id/view');
+
+  /// Uploads a picture or short video and posts it as a story (24 hours).
+  /// It goes straight to Cloudflare R2 when the server has it, otherwise
+  /// through the website.
+  Future<void> postStory(
+    UploadFile file, {
+    String? text,
+    void Function(double fraction)? onProgress,
+  }) async {
+    final isVideo = file.contentType.startsWith('video/');
+    String? url;
+    try {
+      final slot = await client.post(
+        '/uploads/direct',
+        body: {'kind': 'story', 'contentType': file.contentType},
+      );
+      final status = await client.putToUrl(
+        slot['uploadUrl'] as String,
+        file,
+        onProgress: onProgress,
+      );
+      if (status < 200 || status >= 300) {
+        throw ApiException(
+          status,
+          "The story upload didn't go through. Try again.",
+        );
+      }
+      url = slot['publicUrl'] as String;
+    } on ApiException catch (e) {
+      // 404: direct uploads are off; 422: an older server without stories.
+      if (e.statusCode != 404 && e.statusCode != 422) rethrow;
+    }
+    url ??=
+        (await client.postForm(
+              '/upload/media',
+              fields: const {},
+              file: file,
+              onProgress: onProgress,
+            ))['url']
+            as String;
+    await client.post(
+      '/stories',
+      body: {
+        'mediaUrl': url,
+        'mediaType': isVideo ? 'video' : 'image',
+        if (text != null && text.trim().isNotEmpty) 'text': text.trim(),
+      },
+    );
   }
 
   /// The sound library (most used first), for the camera and editor.

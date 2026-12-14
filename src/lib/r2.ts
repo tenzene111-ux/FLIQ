@@ -62,7 +62,17 @@ export function isOwnR2Upload(url: string, folder: string, userId: string) {
   return url.startsWith(prefix) && !url.slice(prefix.length).includes("/") && !url.includes("..");
 }
 
-const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
+const EXT: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  // Story videos (short clips straight from the phone app).
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
+  "video/webm": "webm",
+  "video/x-m4v": "m4v",
+};
 
 export type SignedUpload = { uploadUrl: string; publicUrl: string; key: string; contentType: string; expiresIn: number };
 

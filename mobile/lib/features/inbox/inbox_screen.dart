@@ -9,6 +9,7 @@ import '../../core/models/inbox.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/realtime/live_updates.dart';
 import '../feed/format.dart';
+import '../stories/story_tray.dart';
 import '../profile/profile_screen.dart';
 import 'chat_screen.dart';
 import '../discover/search_screen.dart';
@@ -239,7 +240,8 @@ class _InboxScreenState extends State<InboxScreen>
         onRefresh: _loadChats,
         child: ListView(
           children: const [
-            SizedBox(height: 80),
+            StoryTray(),
+            SizedBox(height: 40),
             EmptyState(
               icon: Icons.chat_bubble_outline_rounded,
               title: 'No messages yet',
@@ -253,9 +255,10 @@ class _InboxScreenState extends State<InboxScreen>
     return RefreshIndicator(
       onRefresh: _loadChats,
       child: ListView.builder(
-        itemCount: rows.length,
-        itemBuilder: (_, i) {
-          final (c, isRequest) = rows[i];
+        itemCount: rows.length + 1,
+        itemBuilder: (_, index) {
+          if (index == 0) return const StoryTray();
+          final (c, isRequest) = rows[index - 1];
           final unread = c.unreadCount > 0;
           return ListTile(
             key: Key('chat_${c.id}'),
