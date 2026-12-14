@@ -1,4 +1,5 @@
 import 'edit_draft.dart';
+import 'effects.dart';
 import 'filters.dart';
 import 'voice.dart';
 
@@ -210,19 +211,15 @@ List<String> exportArgs(
     d.basePath,
   ];
   final graph = <String>[];
-  var video = '[0:v]';
-  final filter = filterById(d.filterId).ffmpeg;
-  if (filter != null) {
-    graph.add('$video$filter,format=yuv420p[fv]');
-    video = '[fv]';
-  }
+  final video = _looks(d, graph);
   var next = 1;
+  var shown = video;
   if (overlayPng != null) {
     inputs.addAll(['-i', overlayPng]);
-    graph.add('$video[${next++}:v]overlay=0:0:format=auto,format=yuv420p[ov]');
-    video = '[ov]';
+    graph.add('$shown[${next++}:v]overlay=0:0:format=auto,format=yuv420p[ov]');
+    shown = '[ov]';
   }
-  graph.add('${video}null[v]');
+  graph.add('${shown}null[v]');
 
   final effect = voiceEffectById(d.voiceEffect).ffmpeg;
   final fx = effect == null ? '' : ',$effect';
@@ -261,6 +258,59 @@ List<String> exportArgs(
     '[a]',
     '-t',
     _n(d.seconds),
+    ...encodeArgs(videoCodec, out),
+  ];
+}
+
+/// Beauty, then the colour filter, then the effect, on input 0's video.
+/// Adds to [graph] and returns the label of the result.
+String _looks(EditDraft d, List<String> graph) {
+  var video = '[0:v]';
+  final beauty = beautyFilter(d.beauty);
+  if (beauty != null) {
+    graph.add('$video$beauty[bv]');
+    video = '[bv]';
+  }
+  final filter = filterById(d.filterId).ffmpeg;
+  if (filter != null) {
+    graph.add('$video$filter,format=yuv420p[fv]');
+    video = '[fv]';
+  }
+  final effect = videoEffectById(d.effectId).graph(video, '[ev]');
+  if (effect != null) {
+    graph.add(effect);
+    graph.add('[ev]format=yuv420p[ev2]');
+    video = '[ev2]';
+  }
+  return video;
+}
+
+/// A quick, small preview of the look (beauty, filter, effect): the first
+/// [seconds] of the trimmed video at 360x640, without sound.
+List<String> looksPreviewArgs(
+  EditDraft d,
+  String out, {
+  double seconds = 3,
+  String videoCodec = 'mpeg4',
+}) {
+  final graph = <String>[];
+  final video = _looks(d, graph);
+  graph.add('${video}scale=360:640,format=yuv420p[v]');
+  final length = seconds.clamp(0.5, d.seconds);
+  return [
+    '-ss',
+    _n(d.trimStart),
+    '-t',
+    _n(length),
+    '-i',
+    d.basePath,
+    '-filter_complex',
+    graph.join(';'),
+    '-map',
+    '[v]',
+    '-an',
+    '-t',
+    _n(length),
     ...encodeArgs(videoCodec, out),
   ];
 }

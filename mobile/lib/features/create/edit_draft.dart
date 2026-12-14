@@ -185,6 +185,10 @@ class EditDraft {
   double stitchSeconds = 5;
 
   String filterId = 'none';
+
+  /// A video effect id (effects.dart) and beauty level 0..3.
+  String effectId = 'none';
+  int beauty = 0;
   double trimStart = 0;
   double trimEnd;
   final List<TextLayer> texts = [];
