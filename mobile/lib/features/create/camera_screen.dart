@@ -373,6 +373,9 @@ class _CameraScreenState extends State<CameraScreen>
       if (_sound != null) draft.originalVolume = 0.5;
       if (_duet) draft.duetOf = widget.remix;
       if (_stitch) draft.stitchOf = widget.remix;
+      draft
+        ..clips = List.of(clips)
+        ..stitchSeconds = _stitchSeconds;
       final status = await Navigator.of(context).push<String>(
         MaterialPageRoute(builder: (_) => EditorScreen(draft: draft)),
       );
