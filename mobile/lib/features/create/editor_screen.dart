@@ -1454,7 +1454,10 @@ class _LooksPreviewState extends State<_LooksPreview> {
     try {
       final p = VideoPlayerController.file(File(widget.path));
       await p.initialize();
-      if (!mounted) return p.dispose();
+      if (!mounted) {
+        await p.dispose();
+        return;
+      }
       await p.setLooping(true);
       await p.play();
       setState(() => _player = p);
