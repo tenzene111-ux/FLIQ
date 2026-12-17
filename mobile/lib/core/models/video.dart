@@ -31,6 +31,8 @@ class FliqVideo {
     this.soundId,
     this.allowStitch = true,
     this.captions = const [],
+    this.allowDownload = true,
+    this.replyTo,
   });
 
   factory FliqVideo.fromJson(Map<String, dynamic> j) {
@@ -68,6 +70,8 @@ class FliqVideo {
       soundId: sound?['id'] as String?,
       allowStitch: (j['allowStitch'] as bool?) ?? true,
       isReposted: (viewer['isReposted'] as bool?) ?? false,
+      allowDownload: (j['allowDownload'] as bool?) ?? true,
+      replyTo: VideoReplyTo.fromJson(j['replyTo']),
     );
   }
 
@@ -79,6 +83,12 @@ class FliqVideo {
   final bool allowDuet;
   final String? soundId;
   final bool allowStitch;
+
+  /// The creator lets people save this video to their phone.
+  final bool allowDownload;
+
+  /// The comment this video answers ("reply with video"), if any.
+  final VideoReplyTo? replyTo;
 
   /// Auto captions (timed lines), shown over the video while it plays.
   final List<CaptionSegment> captions;
@@ -104,4 +114,29 @@ class FliqVideo {
 
   /// Adaptive stream when Cloudflare has encoded it, otherwise the original file.
   String? get playbackUrl => hlsUrl ?? videoUrl;
+}
+
+/// The comment a video was made to answer.
+class VideoReplyTo {
+  const VideoReplyTo({
+    required this.commentId,
+    required this.text,
+    required this.username,
+  });
+
+  static VideoReplyTo? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final user = raw['user'];
+    final id = raw['commentId'];
+    if (id is! String || user is! Map) return null;
+    return VideoReplyTo(
+      commentId: id,
+      text: (raw['text'] as String?) ?? '',
+      username: (user['username'] as String?) ?? '',
+    );
+  }
+
+  final String commentId;
+  final String text;
+  final String username;
 }

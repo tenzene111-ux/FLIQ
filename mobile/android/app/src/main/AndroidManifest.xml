@@ -6,7 +6,12 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+    <!-- Saving videos to the gallery on Android 10 and older. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
     <application
+        android:requestLegacyExternalStorage="true"
         android:label="FLIQ"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
@@ -30,6 +35,21 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+            <!-- The app reads links itself (app_links), not Flutter's router. -->
+            <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
+            <!-- FLIQ links (videos and profiles) open in the app. The site
+                 proves it with /.well-known/assetlinks.json. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="fliqapp.app" />
+                <data android:host="www.fliqapp.app" />
+                <data android:host="fliq-beta.vercel.app" />
+                <data android:pathPrefix="/video/" />
+                <data android:pathPrefix="/profile/" />
             </intent-filter>
         </activity>
         <!-- Google / Apple sign-in: the website sends the sign-in back to the

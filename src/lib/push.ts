@@ -124,6 +124,7 @@ const NOTIFICATION_TEXT: Record<string, (c: string) => string> = {
   follow_request: () => "wants to follow you.",
   share: () => "shared your video.",
   mention: (c) => `mentioned you: ${c}`,
+  video_reply: () => "replied to your comment with a video.",
   live: () => "is live now.",
   live_guest_invite: () => "invited you to co-host their LIVE.",
 };

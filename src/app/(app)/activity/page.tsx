@@ -129,6 +129,8 @@ export default function ActivityPage() {
         return "shared your video.";
       case "mention":
         return `mentioned you: ${n.commentText ?? ""}`;
+      case "video_reply":
+        return "replied to your comment with a video.";
       case "live":
         return "is live now.";
       case "live_guest_invite":

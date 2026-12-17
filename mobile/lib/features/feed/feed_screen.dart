@@ -7,6 +7,7 @@ import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/fliq_widgets.dart';
+import 'suggested_accounts.dart';
 import 'video_page.dart';
 import 'video_preloader.dart';
 
@@ -141,11 +142,18 @@ class _FeedScreenState extends State<FeedScreen> {
                             selected: _tab == 'foryou',
                             onTap: () => _switchTab('foryou'),
                           ),
-                          const SizedBox(width: 20),
+                          const SizedBox(width: 16),
                           _TabLabel(
                             'Following',
                             selected: _tab == 'following',
                             onTap: () => _switchTab('following'),
+                          ),
+                          const SizedBox(width: 16),
+                          _TabLabel(
+                            'Friends',
+                            key: const Key('tab_friends'),
+                            selected: _tab == 'friends',
+                            onTap: () => _switchTab('friends'),
                           ),
                         ],
                       ),
@@ -170,10 +178,15 @@ class _FeedScreenState extends State<FeedScreen> {
       return _Empty(
         message:
             _error ??
-            (_tab == 'following'
-                ? 'Follow creators to see their videos here.'
-                : 'No videos yet.'),
+            switch (_tab) {
+              'following' => 'Follow creators to see their videos here.',
+              'friends' =>
+                'Friends are people you follow who follow you back. '
+                    'Their videos show up here.',
+              _ => 'No videos yet.',
+            },
         onRetry: () => _load(reset: true),
+        suggestions: _error == null && _tab != 'foryou',
       );
     }
     return RefreshIndicator(
@@ -228,7 +241,12 @@ class _Bell extends StatelessWidget {
 }
 
 class _TabLabel extends StatelessWidget {
-  const _TabLabel(this.label, {required this.selected, required this.onTap});
+  const _TabLabel(
+    this.label, {
+    super.key,
+    required this.selected,
+    required this.onTap,
+  });
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -266,9 +284,16 @@ class _TabLabel extends StatelessWidget {
 }
 
 class _Empty extends StatelessWidget {
-  const _Empty({required this.message, required this.onRetry});
+  const _Empty({
+    required this.message,
+    required this.onRetry,
+    this.suggestions = false,
+  });
   final String message;
   final VoidCallback onRetry;
+
+  /// Also shows suggested accounts to follow.
+  final bool suggestions;
 
   @override
   Widget build(BuildContext context) {
@@ -285,6 +310,10 @@ class _Empty extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             OutlinedButton(onPressed: onRetry, child: const Text('Try again')),
+            if (suggestions) ...[
+              const SizedBox(height: 28),
+              const SuggestedAccounts(),
+            ],
           ],
         ),
       ),

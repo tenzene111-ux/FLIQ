@@ -181,6 +181,18 @@ class RemixSource {
 
 enum RemixKind { duet, stitch }
 
+/// A comment being answered with a video.
+class CommentReply {
+  const CommentReply({
+    required this.commentId,
+    required this.username,
+    required this.text,
+  });
+  final String commentId;
+  final String username;
+  final String text;
+}
+
 /// Everything the editor knows about the video being made.
 class EditDraft {
   EditDraft({
@@ -250,6 +262,9 @@ class EditDraft {
 
   RemixSource? duetOf;
   RemixSource? stitchOf;
+
+  /// The comment this video answers ("reply with video"), if any.
+  CommentReply? replyTo;
 
   double get seconds => (trimEnd - trimStart).clamp(0.1, baseSeconds);
   bool get hasOverlay => texts.isNotEmpty || stickers.isNotEmpty;

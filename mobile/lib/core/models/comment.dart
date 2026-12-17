@@ -7,6 +7,8 @@ class FliqComment {
     required this.user,
     required this.createdAt,
     required this.likeCount,
+    this.isLiked = false,
+    this.isPinned = false,
   });
 
   factory FliqComment.fromJson(Map<String, dynamic> j) => FliqComment(
@@ -16,11 +18,15 @@ class FliqComment {
     createdAt:
         DateTime.tryParse(j['createdAt'] as String? ?? '') ?? DateTime.now(),
     likeCount: (j['likeCount'] as num?)?.toInt() ?? 0,
+    isLiked: (j['isLiked'] as bool?) ?? false,
+    isPinned: (j['isPinned'] as bool?) ?? false,
   );
 
   final String id;
   final String text;
   final FliqUser user;
   final DateTime createdAt;
-  final int likeCount;
+  int likeCount;
+  bool isLiked;
+  bool isPinned;
 }

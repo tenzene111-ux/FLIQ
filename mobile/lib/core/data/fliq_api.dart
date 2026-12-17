@@ -16,7 +16,7 @@ import '../networking/api_client.dart';
 import '../networking/api_exception.dart';
 import '../auth/fliq_user.dart';
 
-typedef FeedTab = String; // 'foryou' | 'following'
+typedef FeedTab = String; // 'foryou' | 'following' | 'friends'
 
 class FeedPage {
   FeedPage(this.videos, this.nextOffset);
@@ -47,6 +47,11 @@ class FliqApi {
         .toList();
     return FeedPage(videos, (data['nextOffset'] as num?)?.toInt());
   }
+
+  /// One video, e.g. from a shared link.
+  Future<FliqVideo> video(String id) async => FliqVideo.fromJson(
+    ((await client.get('/videos/$id'))['video'] as Map).cast<String, dynamic>(),
+  );
 
   Future<void> setLiked(String videoId, bool liked) => liked
       ? client.post('/videos/$videoId/like')
@@ -81,6 +86,23 @@ class FliqApi {
       (data['comment'] as Map).cast<String, dynamic>(),
     );
   }
+
+  Future<void> setCommentLiked(String commentId, bool liked) => liked
+      ? client.post('/comments/$commentId/like')
+      : client.delete('/comments/$commentId/like');
+
+  /// Pins (or unpins) a comment on your own video; returns whether it's pinned.
+  Future<bool> toggleCommentPin(String commentId) async =>
+      ((await client.post('/comments/$commentId/pin'))['pinned'] as bool?) ??
+      false;
+
+  /// People to follow (not followed yet).
+  Future<List<SuggestedUser>> suggestedUsers() async =>
+      (((await client.get('/users/suggested'))['users'] as List?) ?? const [])
+          .map(
+            (u) => SuggestedUser.fromJson((u as Map).cast<String, dynamic>()),
+          )
+          .toList();
 
   Future<FliqProfile> profile(String username) async =>
       FliqProfile.fromJson(await client.get('/users/$username'));

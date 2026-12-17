@@ -5,11 +5,14 @@ import 'package:provider/provider.dart';
 
 import '../../core/auth/auth_state.dart';
 import '../../core/data/fliq_api.dart';
+import '../../core/links/deep_links.dart';
+import '../../core/networking/api_exception.dart';
 import '../../core/networking/api_client.dart';
 import '../../core/push/push_messaging.dart';
 import '../../core/realtime/live_updates.dart';
 import '../create/create_screen.dart';
 import '../feed/feed_screen.dart';
+import '../feed/video_pager_screen.dart';
 import '../inbox/chat_screen.dart';
 import '../inbox/inbox_screen.dart';
 import '../discover/discover_screen.dart';
@@ -54,6 +57,40 @@ class _HomeShellState extends State<_HomeShell> {
   void initState() {
     super.initState();
     _startPush();
+    _startLinks();
+  }
+
+  /// Opens fliqapp.app links (videos, profiles) shared with this person.
+  Future<void> _startLinks() async {
+    final links = context.read<DeepLinks?>();
+    if (links == null) return;
+    _subs.add(links.links.listen(_openLink));
+    try {
+      final first = await links.initial();
+      if (first != null) _openLink(first);
+    } catch (e) {
+      debugPrint('[links] $e');
+    }
+  }
+
+  Future<void> _openLink(Uri uri) async {
+    final target = parseFliqLink(uri);
+    if (target == null || !mounted) return;
+    final nav = Navigator.of(context);
+    switch (target) {
+      case ProfileLink(:final username):
+        nav.push(
+          MaterialPageRoute(builder: (_) => ProfileScreen(username: username)),
+        );
+      case VideoLink(:final videoId):
+        final messenger = ScaffoldMessenger.of(context);
+        try {
+          final video = await context.read<FliqApi>().video(videoId);
+          if (mounted) await openVideoPager(context, [video], 0);
+        } on ApiException catch (e) {
+          messenger.showSnackBar(SnackBar(content: Text(e.message)));
+        }
+    }
   }
 
   @override
