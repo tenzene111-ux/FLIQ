@@ -474,8 +474,12 @@ model Sound {
 model Conversation {
   id        String   @id @default(cuid())
   isGroup   Boolean  @default(false)
+  /// A private "Saved Messages" chat with only its owner in it.
+  isSaved   Boolean  @default(false)
   name      String?
   avatarUrl String?
+  /// The message pinned at the top of the chat.
+  pinnedMessageId String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -491,6 +495,9 @@ model ConversationParticipant {
   muted          Boolean  @default(false)
   lastReadAt     DateTime @default(now())
   isRequest      Boolean  @default(false)
+  /// Set when this person pinned the chat to the top of their inbox.
+  pinnedAt       DateTime?
+  archived       Boolean  @default(false)
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -514,6 +521,8 @@ model Message {
   sharedLiveId    String?
   isDeleted       Boolean  @default(false)
   editedAt        DateTime?
+  /// Who first wrote a forwarded message (their name at forwarding time).
+  forwardedFrom   String?
   createdAt       DateTime @default(now())
 
   conversation  Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)

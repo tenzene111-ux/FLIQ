@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { checkPost, autoReport, blockedMessage } from "@/lib/moderation";
 import { messageInclude, serializeMessage } from "@/lib/serialize";
+import { afterMessageSent } from "@/lib/messaging";
 
 async function requireParticipant(conversationId: string, userId: string) {
   return prisma.conversationParticipant.findUnique({
@@ -77,11 +78,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   if (verdict.verdict === "review") {
     await autoReport({ targetType: "message", messageId: message.id, reportedUserId: user.id, verdict });
   }
-  await prisma.conversation.update({ where: { id: params.id }, data: { updatedAt: new Date() } });
-  await prisma.conversationParticipant.update({
-    where: { conversationId_userId: { conversationId: params.id, userId: user.id } },
-    data: { lastReadAt: new Date() },
-  });
+  await afterMessageSent(params.id, user.id);
 
   return jsonOk({ message: serializeMessage(message) }, 201);
 });

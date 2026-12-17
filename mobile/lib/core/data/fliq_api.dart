@@ -610,6 +610,105 @@ class FliqApi {
     return (slot['publicUrl'] as String, slot['mediaType'] as String);
   }
 
+  /// Pins or unpins a chat at the top of your inbox.
+  Future<void> pinChat(String conversationId, bool pinned) async {
+    await client.post(
+      '/conversations/$conversationId/pin',
+      body: {'pinned': pinned},
+    );
+  }
+
+  /// Moves a chat to or from Archived chats.
+  Future<void> archiveChat(String conversationId, bool archived) async {
+    await client.post(
+      '/conversations/$conversationId/archive',
+      body: {'archived': archived},
+    );
+  }
+
+  /// Pins [messageId] at the top of the chat for everyone (null unpins).
+  Future<void> pinMessage(String conversationId, String? messageId) async {
+    await client.post(
+      '/conversations/$conversationId/pinned-message',
+      body: {'messageId': messageId},
+    );
+  }
+
+  /// Your private "Saved Messages" chat; returns its id.
+  Future<String> savedMessages() async =>
+      (await client.post('/conversations/saved'))['conversationId'] as String;
+
+  /// Forwards a message to chats; returns how many it went to.
+  Future<int> forwardMessage(
+    String messageId,
+    List<String> conversationIds,
+  ) async =>
+      ((await client.post(
+                '/messages/$messageId/forward',
+                body: {'conversationIds': conversationIds},
+              ))['forwarded']
+              as num?)
+          ?.toInt() ??
+      0;
+
+  /// Searches message text in all chats, or one chat.
+  Future<List<MessageSearchHit>> searchMessages(
+    String q, {
+    String? conversationId,
+  }) async {
+    final data = await client.get(
+      '/messages/search',
+      query: {'q': q, 'conversationId': ?conversationId},
+    );
+    return ((data['results'] as List?) ?? const [])
+        .map(
+          (r) => MessageSearchHit.fromJson((r as Map).cast<String, dynamic>()),
+        )
+        .toList();
+  }
+
+  /// Starts a group; returns its chat id.
+  Future<String> createGroup(String name, List<String> usernames) async =>
+      (await client.post(
+            '/conversations/group',
+            body: {'name': name, 'usernames': usernames},
+          ))['conversationId']
+          as String;
+
+  Future<void> addGroupMembers(
+    String conversationId,
+    List<String> usernames,
+  ) async {
+    await client.post(
+      '/conversations/$conversationId/members',
+      body: {'usernames': usernames},
+    );
+  }
+
+  Future<void> removeGroupMember(String conversationId, String userId) async {
+    await client.delete('/conversations/$conversationId/members/$userId');
+  }
+
+  /// The owner makes someone an admin ('admin') or a member again.
+  Future<void> setGroupRole(
+    String conversationId,
+    String userId,
+    String role,
+  ) async {
+    await client.patch(
+      '/conversations/$conversationId/members/$userId',
+      body: {'role': role},
+    );
+  }
+
+  Future<void> renameGroup(String conversationId, String name) async {
+    await client.patch('/conversations/$conversationId', body: {'name': name});
+  }
+
+  Future<void> leaveGroup(String conversationId) async {
+    await client.post('/conversations/$conversationId/leave');
+  }
+
   Future<void> markConversationRead(String conversationId) async {
     await client.post('/conversations/$conversationId/read');
   }

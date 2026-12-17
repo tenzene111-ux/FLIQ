@@ -87,6 +87,12 @@ class FakeFliqServer {
   /// Whether the other person is typing in conv1.
   bool otherTyping = false;
 
+  /// More chats in the list (archived ones show only in Archived).
+  final extraChats = <Map<String, dynamic>>[];
+
+  /// Bodies of POST /conversations/group.
+  final groupsCreated = <Map<String, dynamic>>[];
+
   late final client = MockClient((r) async {
     requests.add(r);
     if (r.url.host == 'r2.test') return http.Response('', 200);
@@ -310,8 +316,16 @@ class FakeFliqServer {
             : {'enabled': false},
       );
     if (path == '/conversations') {
-      if (r.url.queryParameters['tab'] == 'requests')
-        return json({'conversations': []});
+      final tab = r.url.queryParameters['tab'];
+      if (tab == 'requests') return json({'conversations': []});
+      if (tab == 'archived') {
+        return json({
+          'conversations': [
+            for (final c in extraChats)
+              if (c['archived'] == true) c,
+          ],
+        });
+      }
       return json({
         'conversations': [
           {
@@ -326,9 +340,58 @@ class FakeFliqServer {
               'senderId': (chat.last['sender'] as Map)['id'],
             },
             'unreadCount': 1,
+            'pinned': chatDetails['pinned'] ?? false,
           },
+          for (final c in extraChats)
+            if (c['archived'] != true) c,
         ],
       });
+    }
+    if (path == '/conversations/conv1/pin') {
+      chatDetails['pinned'] = (jsonDecode(r.body) as Map)['pinned'];
+      return json({'pinned': chatDetails['pinned']});
+    }
+    if (path.endsWith('/archive')) {
+      final id = path.split('/')[2];
+      final archived = (jsonDecode(r.body) as Map)['archived'];
+      for (final c in extraChats) {
+        if (c['id'] == id) c['archived'] = archived;
+      }
+      return json({'archived': archived});
+    }
+    if (path == '/conversations/conv1/pinned-message') {
+      final id = (jsonDecode(r.body) as Map)['messageId'];
+      chatDetails['pinnedMessage'] = id == null
+          ? null
+          : chat.firstWhere((m) => m['id'] == id);
+      return json({'pinnedMessageId': id});
+    }
+    if (path == '/conversations/saved')
+      return json({'conversationId': 'saved1'});
+    if (path == '/conversations/group') {
+      groupsCreated.add((jsonDecode(r.body) as Map).cast<String, dynamic>());
+      return json({'conversationId': 'group1'}, 201);
+    }
+    if (path == '/messages/search') {
+      final q = (r.url.queryParameters['q'] ?? '').toLowerCase();
+      return json({
+        'results': [
+          for (final m in chat)
+            if (((m['text'] as String?) ?? '').toLowerCase().contains(q))
+              {
+                'messageId': m['id'],
+                'conversationId': 'conv1',
+                'text': m['text'],
+                'createdAt': m['createdAt'],
+                'sender': m['sender'],
+                'chatName': 'Bob',
+              },
+        ],
+      });
+    }
+    if (path.startsWith('/messages/') && path.endsWith('/forward')) {
+      final ids = (jsonDecode(r.body) as Map)['conversationIds'] as List;
+      return json({'forwarded': ids.length});
     }
     if (path == '/conversations/with/bob')
       return json({'conversationId': 'conv1'});
@@ -375,7 +438,7 @@ class FakeFliqServer {
         if (mine >= 0) {
           list.removeAt(mine);
         } else {
-          list.add({'emoji': emoji, 'userId': 'u1'});
+          list.add({'emoji': emoji, 'userId': 'u1', 'user': userJson()});
         }
         m['reactions'] = list;
         return json({'message': m});

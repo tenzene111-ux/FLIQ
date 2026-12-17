@@ -16,6 +16,7 @@ import '../create/voice.dart';
 import '../feed/format.dart';
 import '../profile/profile_screen.dart';
 import 'chat_widgets.dart';
+import 'inbox_organise.dart';
 
 /// One conversation, Telegram style: photos, videos and voice messages,
 /// swipe to reply, reactions, edit and delete, read ticks, "typing…" and
@@ -28,10 +29,16 @@ class ChatScreen extends StatefulWidget {
     required this.title,
     this.username,
     this.avatarUrl,
+    this.isGroup = false,
+    this.isSaved = false,
   });
 
   final String conversationId;
   final String title;
+  final bool isGroup;
+
+  /// Your private "Saved Messages" chat.
+  final bool isSaved;
 
   /// The other person in a one-to-one chat (opens their profile).
   final String? username;
@@ -46,6 +53,11 @@ class _ChatScreenState extends State<ChatScreen> {
   final _scroll = ScrollController();
   List<ChatMessage> _messages = [];
   ChatDetails _details = const ChatDetails();
+  late String _title = widget.title;
+
+  /// A message to flash after jumping to it from search or the pinned bar.
+  String? _highlightId;
+  final _bubbleKeys = <String, GlobalKey>{};
   bool _loading = true;
   bool _sending = false;
   bool _hasMore = false;
@@ -136,7 +148,12 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _loadDetails() async {
     try {
       final d = await _api.chatDetails(widget.conversationId);
-      if (mounted) setState(() => _details = d);
+      if (mounted) {
+        setState(() {
+          _details = d;
+          if (d.isGroup && d.name != null) _title = d.name!;
+        });
+      }
     } catch (_) {}
   }
 
@@ -331,7 +348,13 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _openMenu(ChatMessage m, bool mine) async {
-    final choice = await showMessageMenu(context, message: m, mine: mine);
+    final choice = await showMessageMenu(
+      context,
+      message: m,
+      mine: mine,
+      canPin: _details.canPinMessages,
+      isPinned: _details.pinnedMessage?.id == m.id,
+    );
     if (!mounted || choice == null) return;
     if (choice is String) return _react(m, choice);
     switch (choice as MessageAction) {
@@ -342,6 +365,23 @@ class _ChatScreenState extends State<ChatScreen> {
         });
       case MessageAction.copy:
         await copyMessage(context, m);
+      case MessageAction.forward:
+        await forwardMessage(context, m);
+      case MessageAction.pin:
+      case MessageAction.unpin:
+        final pin = choice == MessageAction.pin;
+        try {
+          await _api.pinMessage(widget.conversationId, pin ? m.id : null);
+          if (!mounted) return;
+          setState(
+            () => _details = pin
+                ? _details.copyWith(pinnedMessage: m)
+                : _details.copyWith(clearPinnedMessage: true),
+          );
+          _toast(pin ? 'Pinned' : 'Unpinned');
+        } on ApiException catch (e) {
+          _toast(e.message);
+        }
       case MessageAction.edit:
         setState(() {
           _editing = m;
@@ -378,26 +418,54 @@ class _ChatScreenState extends State<ChatScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
-              key: const Key('chat_mute'),
-              leading: Icon(
-                _details.muted
-                    ? Icons.notifications_active_outlined
-                    : Icons.notifications_off_outlined,
+              key: const Key('chat_search'),
+              leading: const Icon(Icons.search_rounded),
+              title: const Text('Search in chat'),
+              onTap: () => Navigator.of(sheet).pop('search'),
+            ),
+            if (widget.isGroup)
+              ListTile(
+                key: const Key('chat_group_info'),
+                leading: const Icon(Icons.group_outlined),
+                title: const Text('Group info'),
+                onTap: () => Navigator.of(sheet).pop('group'),
               ),
-              title: Text(_details.muted ? 'Unmute' : 'Mute notifications'),
-              onTap: () => Navigator.of(sheet).pop('mute'),
-            ),
-            ListTile(
-              key: const Key('chat_safety'),
-              leading: const Icon(Icons.shield_outlined),
-              title: const Text('Report or block'),
-              onTap: () => Navigator.of(sheet).pop('safety'),
-            ),
+            if (!widget.isSaved)
+              ListTile(
+                key: const Key('chat_mute'),
+                leading: Icon(
+                  _details.muted
+                      ? Icons.notifications_active_outlined
+                      : Icons.notifications_off_outlined,
+                ),
+                title: Text(_details.muted ? 'Unmute' : 'Mute notifications'),
+                onTap: () => Navigator.of(sheet).pop('mute'),
+              ),
+            if (widget.username != null)
+              ListTile(
+                key: const Key('chat_safety'),
+                leading: const Icon(Icons.shield_outlined),
+                title: const Text('Report or block'),
+                onTap: () => Navigator.of(sheet).pop('safety'),
+              ),
           ],
         ),
       ),
     );
     if (!mounted || choice == null) return;
+    if (choice == 'search') {
+      final id = await Navigator.of(context).push<String>(
+        MaterialPageRoute(
+          builder: (_) => MessageSearchScreen(
+            conversationId: widget.conversationId,
+            chatTitle: _title,
+          ),
+        ),
+      );
+      if (id != null && mounted) _jumpTo(id);
+      return;
+    }
+    if (choice == 'group') return _openGroupInfo();
     if (choice == 'mute') {
       try {
         final muted = await _api.muteChat(
@@ -405,16 +473,7 @@ class _ChatScreenState extends State<ChatScreen> {
           !_details.muted,
         );
         if (!mounted) return;
-        setState(
-          () => _details = ChatDetails(
-            online: _details.online,
-            lastSeenAt: _details.lastSeenAt,
-            otherLastReadAt: _details.otherLastReadAt,
-            muted: muted,
-            isRequest: _details.isRequest,
-            otherUserId: _details.otherUserId,
-          ),
-        );
+        setState(() => _details = _details.copyWith(muted: muted));
         _toast(muted ? 'Muted' : 'Unmuted');
       } on ApiException catch (e) {
         _toast(e.message);
@@ -457,15 +516,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (accept) {
         await _api.acceptChat(widget.conversationId);
         if (!mounted) return;
-        setState(
-          () => _details = ChatDetails(
-            online: _details.online,
-            lastSeenAt: _details.lastSeenAt,
-            otherLastReadAt: _details.otherLastReadAt,
-            muted: _details.muted,
-            otherUserId: _details.otherUserId,
-          ),
-        );
+        setState(() => _details = _details.copyWith(isRequest: false));
       } else {
         await _api.declineChat(widget.conversationId);
         if (mounted) Navigator.of(context).pop();
@@ -476,6 +527,40 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _openGroupInfo() async {
+    final result = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => GroupInfoScreen(conversationId: widget.conversationId),
+      ),
+    );
+    if (!mounted) return;
+    if (result == 'left') {
+      Navigator.of(context).pop();
+      return;
+    }
+    _loadDetails();
+  }
+
+  /// Scrolls to a message (if it's loaded) and flashes it.
+  void _jumpTo(String messageId) {
+    final ctx = _bubbleKeys[messageId]?.currentContext;
+    if (ctx == null) {
+      _toast('Scroll up to find older messages');
+      return;
+    }
+    Scrollable.ensureVisible(
+      ctx,
+      alignment: 0.4,
+      duration: const Duration(milliseconds: 300),
+    );
+    setState(() => _highlightId = messageId);
+    Future.delayed(const Duration(milliseconds: 1500), () {
+      if (mounted && _highlightId == messageId) {
+        setState(() => _highlightId = null);
+      }
+    });
+  }
+
   String get _status {
     if (_typing) return 'typing…';
     return lastSeenText(_details.lastSeenAt, online: _details.online);
@@ -484,14 +569,20 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final myId = context.select<AuthState, String?>((a) => a.user?.id);
-    final status = widget.username == null ? '' : _status;
+    final status = widget.isGroup
+        ? (_details.members.isEmpty ? '' : '${_details.members.length} members')
+        : widget.username == null
+        ? ''
+        : _status;
     return Scaffold(
       backgroundColor: const Color(0xFF07070B),
       appBar: AppBar(
         backgroundColor: const Color(0xFF0B0B12),
         titleSpacing: 0,
         title: InkWell(
-          onTap: widget.username == null
+          onTap: widget.isGroup
+              ? _openGroupInfo
+              : widget.username == null
               ? null
               : () => Navigator.of(context).push(
                   MaterialPageRoute(
@@ -502,7 +593,10 @@ class _ChatScreenState extends State<ChatScreen> {
             children: [
               Stack(
                 children: [
-                  Avatar(url: widget.avatarUrl, name: widget.title, size: 36),
+                  if (widget.isSaved)
+                    const SavedAvatar(size: 36)
+                  else
+                    Avatar(url: widget.avatarUrl, name: _title, size: 36),
                   if (_details.online)
                     Positioned(
                       right: 0,
@@ -533,7 +627,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       children: [
                         Flexible(
                           child: Text(
-                            widget.title,
+                            _title,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 16),
                           ),
@@ -568,22 +662,86 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ),
         actions: [
-          if (widget.username != null)
-            IconButton(
-              key: const Key('chat_more'),
-              tooltip: 'More',
-              icon: const Icon(Icons.more_vert),
-              onPressed: () => _openChatMenu(myId),
-            ),
+          IconButton(
+            key: const Key('chat_more'),
+            tooltip: 'More',
+            icon: const Icon(Icons.more_vert),
+            onPressed: () => _openChatMenu(myId),
+          ),
         ],
       ),
       body: Column(
         children: [
           if (_details.isRequest) _requestBanner(),
+          if (_details.pinnedMessage != null) _pinnedBar(),
           Expanded(child: _list(myId)),
           if (_replyTo != null || _editing != null) _contextBar(),
           _composer(),
         ],
+      ),
+    );
+  }
+
+  Widget _pinnedBar() {
+    final p = _details.pinnedMessage!;
+    return Material(
+      color: const Color(0xFF101018),
+      child: InkWell(
+        key: const Key('pinned_bar'),
+        onTap: () => _jumpTo(p.id),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: FliqColors.border)),
+          ),
+          child: Row(
+            children: [
+              Container(width: 3, height: 34, color: FliqColors.magenta),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Pinned message',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: FliqColors.magenta,
+                      ),
+                    ),
+                    Text(
+                      p.displayText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+              if (_details.canPinMessages)
+                IconButton(
+                  key: const Key('pinned_unpin'),
+                  tooltip: 'Unpin',
+                  icon: const Icon(Icons.close_rounded, size: 18),
+                  onPressed: () async {
+                    try {
+                      await _api.pinMessage(widget.conversationId, null);
+                      if (mounted) {
+                        setState(
+                          () => _details = _details.copyWith(
+                            clearPinnedMessage: true,
+                          ),
+                        );
+                      }
+                    } on ApiException catch (e) {
+                      _toast(e.message);
+                    }
+                  },
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -663,15 +821,29 @@ class _ChatScreenState extends State<ChatScreen> {
             _editing = null;
           }),
           onLongPress: () => _openMenu(m, mine),
-          child: ChatBubble(
-            message: m,
-            mine: mine,
-            myId: myId,
-            seen: readUpTo != null && !m.createdAt.isAfter(readUpTo),
-            onReaction: (e) => _react(m, e),
-            onOpenMedia: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ChatMediaScreen(message: m),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 250),
+            decoration: BoxDecoration(
+              color: _highlightId == m.id
+                  ? const Color(0x33D946EF)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: ChatBubble(
+              key: _bubbleKeys.putIfAbsent(m.id, GlobalKey.new),
+              message: m,
+              mine: mine,
+              showSender: widget.isGroup,
+              myId: myId,
+              seen: readUpTo != null && !m.createdAt.isAfter(readUpTo),
+              onReaction: (e) => _react(m, e),
+              onReplyTap: m.replyToId == null
+                  ? null
+                  : () => _jumpTo(m.replyToId!),
+              onOpenMedia: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ChatMediaScreen(message: m),
+                ),
               ),
             ),
           ),
