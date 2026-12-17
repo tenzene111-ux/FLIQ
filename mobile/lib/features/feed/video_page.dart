@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/auth/auth_state.dart';
-import '../../core/config/app_config.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/models/caption.dart';
 import '../../core/models/comment.dart';
@@ -26,6 +24,7 @@ import '../collections/favorite_folders.dart';
 import 'format.dart';
 import 'poll_sticker.dart';
 import 'save_video.dart';
+import 'share_sheet.dart';
 import 'video_preloader.dart';
 
 /// Sound on or off for every video in the app (the speaker button).
@@ -33,6 +32,10 @@ final feedMuted = ValueNotifier<bool>(false);
 
 /// How fast videos play (chosen in the long-press menu).
 final feedSpeed = ValueNotifier<double>(1);
+
+/// "Clear display": hides buttons, captions and bars so only the video shows.
+/// A tap anywhere brings them back.
+final feedClean = ValueNotifier<bool>(false);
 
 /// One full-screen post: the looping video (or photo carousel) with the
 /// like / comment / share rail and caption on top.
@@ -81,6 +84,7 @@ class _VideoPageState extends State<VideoPage> {
     _api = context.read<FliqApi>();
     feedMuted.addListener(_onSoundChanged);
     feedSpeed.addListener(_onSoundChanged);
+    feedClean.addListener(_onCleanChanged);
     _sync();
   }
 
@@ -95,6 +99,7 @@ class _VideoPageState extends State<VideoPage> {
   void dispose() {
     feedMuted.removeListener(_onSoundChanged);
     feedSpeed.removeListener(_onSoundChanged);
+    feedClean.removeListener(_onCleanChanged);
     _reportView();
     _player?.removeListener(_onTick);
     _player?.dispose();
@@ -180,7 +185,15 @@ class _VideoPageState extends State<VideoPage> {
         .catchError((_) {});
   }
 
+  void _onCleanChanged() {
+    if (mounted) setState(() {});
+  }
+
   void _togglePause() {
+    if (feedClean.value) {
+      feedClean.value = false;
+      return;
+    }
     final p = _player;
     if (p == null) return;
     setState(() => _userPaused = !_userPaused);
@@ -226,17 +239,23 @@ class _VideoPageState extends State<VideoPage> {
     }
   }
 
-  Future<void> _share() async {
-    final link = Uri.parse(AppConfig.siteUrl)
-        .resolve('/video/${v.id}')
-        .toString();
-    await SharePlus.instance.share(
-      ShareParams(
-        text: '${v.caption.isEmpty ? 'Watch this on Fliq' : v.caption}\n$link',
-      ),
-    );
-    if (mounted) context.read<FliqApi>().recordShare(v.id).catchError((_) {});
-  }
+  bool get _canSaveVideo =>
+      v.postType == 'video' &&
+      v.videoUrl != null &&
+      (v.allowDownload || _isOwn);
+
+  void _saveVideo() => saveVideoToPhone(
+    context,
+    videoUrl: v.videoUrl!,
+    username: v.user.username,
+  );
+
+  Future<void> _share() => showVideoShareSheet(
+    context,
+    video: v,
+    onRepost: _toggleRepost,
+    onSaveVideo: _canSaveVideo ? _saveVideo : null,
+  );
 
   Future<void> _toggleSave() async {
     final saved = !v.isSaved;
@@ -297,20 +316,31 @@ class _VideoPageState extends State<VideoPage> {
         const Icon(Icons.speed_rounded, size: 22),
         const SizedBox(width: 12),
         const Text('Speed'),
-        const Spacer(),
-        for (final x in const [0.5, 1.0, 1.5, 2.0])
-          Padding(
-            padding: const EdgeInsets.only(left: 6),
-            child: ChoiceChip(
-              key: Key('speed_$x'),
-              label: Text('${x == x.roundToDouble() ? x.toInt() : x}x'),
-              selected: feedSpeed.value == x,
-              onSelected: (_) {
-                feedSpeed.value = x;
-                Navigator.of(sheet).pop();
-              },
+        const SizedBox(width: 8),
+        // Scrolls sideways on narrow phones instead of overflowing.
+        Expanded(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            reverse: true,
+            child: Row(
+              children: [
+                for (final x in const [0.5, 1.0, 1.5, 2.0])
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: ChoiceChip(
+                      key: Key('speed_$x'),
+                      label: Text('${x == x.roundToDouble() ? x.toInt() : x}x'),
+                      selected: feedSpeed.value == x,
+                      onSelected: (_) {
+                        feedSpeed.value = x;
+                        Navigator.of(sheet).pop();
+                      },
+                    ),
+                  ),
+              ],
             ),
           ),
+        ),
       ],
     ),
   );
@@ -363,22 +393,39 @@ class _VideoPageState extends State<VideoPage> {
                     _remix(RemixKind.stitch);
                   },
                 ),
-              if (v.postType == 'video' &&
-                  v.videoUrl != null &&
-                  (v.allowDownload || _isOwn))
+              if (_canSaveVideo)
                 ListTile(
                   key: const Key('more_save_video'),
                   leading: const Icon(Icons.download_outlined),
                   title: const Text('Save video'),
                   onTap: () {
                     Navigator.of(sheet).pop();
-                    saveVideoToPhone(
-                      context,
-                      videoUrl: v.videoUrl!,
-                      username: v.user.username,
-                    );
+                    _saveVideo();
                   },
                 ),
+              ListTile(
+                key: const Key('more_clear_display'),
+                leading: const Icon(Icons.fullscreen_rounded),
+                title: const Text('Clear display'),
+                subtitle: const Text('Tap the video to bring buttons back'),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  feedClean.value = true;
+                },
+              ),
+              ListTile(
+                key: const Key('more_favorite'),
+                leading: Icon(
+                  v.isSaved ? Icons.bookmark_rounded : Icons.bookmark_border,
+                ),
+                title: Text(
+                  v.isSaved ? 'Remove from Favorites' : 'Add to Favorites',
+                ),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  _toggleSave();
+                },
+              ),
               ListTile(
                 key: const Key('more_add_folder'),
                 leading: const Icon(Icons.folder_outlined),
@@ -548,6 +595,7 @@ class _VideoPageState extends State<VideoPage> {
   Widget build(BuildContext context) {
     // Room for the floating tab bar when the feed draws under it.
     final lift = MediaQuery.paddingOf(context).bottom;
+    final clean = feedClean.value;
     return GestureDetector(
       onTap: _togglePause,
       onDoubleTapDown: (d) => _lastDoubleTap = d.localPosition,
@@ -579,9 +627,11 @@ class _VideoPageState extends State<VideoPage> {
               heart: h,
               onDone: () => setState(() => _hearts.remove(h)),
             ),
-          const _BottomShade(),
-          Positioned(right: 8, bottom: 12 + lift, child: _rail()),
-          if (v.captions.isNotEmpty && _player != null)
+          if (!clean) ...[
+            const _BottomShade(),
+            Positioned(right: 8, bottom: 12 + lift, child: _rail()),
+          ],
+          if (!clean && v.captions.isNotEmpty && _player != null)
             Positioned(
               left: 24,
               right: 80,
@@ -621,7 +671,7 @@ class _VideoPageState extends State<VideoPage> {
                 ),
               ),
             ),
-          if (v.poll != null)
+          if (!clean && v.poll != null)
             Align(
               alignment: const Alignment(0, -0.35),
               child: PollSticker(
@@ -630,15 +680,21 @@ class _VideoPageState extends State<VideoPage> {
                 onAnswer: _openComments,
               ),
             ),
-          Positioned(left: 14, right: 76, bottom: 22 + lift, child: _caption()),
-          if (_player != null)
+          if (!clean)
+            Positioned(
+              left: 14,
+              right: 76,
+              bottom: 22 + lift,
+              child: _caption(),
+            ),
+          if (!clean && _player != null)
             Positioned(
               left: 0,
               right: 0,
               bottom: lift,
               child: VideoProgressBar(player: _player!),
             ),
-          if (!v.isPhoto)
+          if (!clean && !v.isPhoto)
             Positioned(
               left: 4,
               top: MediaQuery.paddingOf(context).top + 52,

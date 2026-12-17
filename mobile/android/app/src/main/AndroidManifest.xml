@@ -84,6 +84,17 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <!-- Share to WhatsApp and Messenger. -->
+        <package android:name="com.whatsapp"/>
+        <package android:name="com.facebook.orca"/>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="whatsapp"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="fb-messenger"/>
+        </intent>
         <!-- Creator tools open cash out and promote on the website. -->
         <intent>
             <action android:name="android.intent.action.VIEW"/>

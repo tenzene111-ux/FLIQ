@@ -247,6 +247,10 @@ class FakeFliqServer {
         ],
       });
     }
+    if (path == '/messages/share') {
+      final to = (jsonDecode(r.body) as Map)['toUsernames'] as List;
+      return json({'sentCount': to.length});
+    }
     if (RegExp(r'^/videos/\w+/(like|view|share)$').hasMatch(path))
       return json({'ok': true});
     if (RegExp(r'^/videos/\w+/comments$').hasMatch(path)) {
