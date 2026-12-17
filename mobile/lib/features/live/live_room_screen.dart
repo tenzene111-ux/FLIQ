@@ -13,6 +13,7 @@ import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
 import 'gift_fx.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/safety.dart';
 
 /// One LIVE room. The host sends their camera (or only their voice in an
 /// audio room); guests the host lets on stage join them; everyone else
@@ -1102,6 +1103,18 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                                 : 'Unmute microphone',
                             onPressed: _toggleMic,
                             icon: Icon(_micOn ? Icons.mic : Icons.mic_off),
+                          ),
+                        if (!widget.isHost)
+                          IconButton(
+                            key: const Key('report_live_button'),
+                            tooltip: 'Report this LIVE',
+                            onPressed: () => showReportSheet(
+                              context,
+                              targetType: 'live',
+                              targetId: widget.room.id,
+                              title: 'Report LIVE',
+                            ),
+                            icon: const Icon(Icons.flag_outlined),
                           ),
                         IconButton(
                           key: const Key('leave_live_button'),

@@ -7,6 +7,8 @@ import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
 import 'format.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/safety.dart';
+import '../../core/auth/auth_state.dart';
 
 /// Bottom sheet listing a post's comments, with a box to add one.
 class CommentsSheet extends StatefulWidget {
@@ -46,6 +48,49 @@ class _CommentsSheetState extends State<CommentsSheet> {
   void dispose() {
     _input.dispose();
     super.dispose();
+  }
+
+  /// Long-press on someone else's comment: report it or block its author.
+  Future<void> _commentSafety(FliqComment c) async {
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const Key('comment_report'),
+              leading: const Icon(Icons.flag_outlined),
+              title: const Text('Report comment'),
+              onTap: () => Navigator.of(sheet).pop('report'),
+            ),
+            ListTile(
+              key: const Key('comment_block'),
+              leading: const Icon(Icons.block, color: Colors.redAccent),
+              title: Text(
+                'Block @${c.user.username}',
+                style: const TextStyle(color: Colors.redAccent),
+              ),
+              onTap: () => Navigator.of(sheet).pop('block'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (pick == 'report') {
+      await showReportSheet(
+        context,
+        targetType: 'comment',
+        targetId: c.id,
+        title: 'Report comment',
+      );
+    } else if (pick == 'block') {
+      if (await confirmBlock(context, c.user.username) && mounted) {
+        setState(() => _comments?.removeWhere((x) => x.user.id == c.user.id));
+      }
+    }
   }
 
   Future<void> _send() async {
@@ -115,6 +160,11 @@ class _CommentsSheetState extends State<CommentsSheet> {
                       itemBuilder: (_, i) {
                         final c = comments[i];
                         return ListTile(
+                          key: Key('comment_${c.id}'),
+                          onLongPress:
+                              context.read<AuthState>().user?.id == c.user.id
+                              ? null
+                              : () => _commentSafety(c),
                           leading: Avatar(
                             url: c.user.avatarUrl,
                             name: c.user.displayName,

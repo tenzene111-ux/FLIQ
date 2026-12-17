@@ -347,13 +347,6 @@ class _EarningsTabState extends State<_EarningsTab> {
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
-          const SizedBox(height: 16),
-          OutlinedButton.icon(
-            key: const Key('promote'),
-            icon: const Icon(Icons.campaign),
-            onPressed: () => openOnWebsite(context, '/settings/promote'),
-            label: const Text('Promote a video'),
-          ),
         ],
       ),
     );

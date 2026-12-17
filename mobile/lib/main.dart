@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'core/auth/auth_repository.dart';
 import 'core/auth/auth_state.dart';
 import 'core/config/app_config.dart';
+import 'core/crash/crash_reports.dart';
 import 'core/data/fliq_api.dart';
 import 'core/data/uploads_api.dart';
 import 'core/networking/api_client.dart';
@@ -15,7 +16,9 @@ import 'core/ui/fliq_widgets.dart';
 import 'features/auth/login_screen.dart';
 import 'features/home/home_screen.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await startCrashReports();
   runApp(
     FliqApp(
       tokenStorage: SecureTokenStorage(),

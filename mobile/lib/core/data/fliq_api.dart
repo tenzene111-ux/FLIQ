@@ -162,6 +162,26 @@ class FliqApi {
   Future<void> unblock(String username) =>
       client.delete('/users/$username/block');
 
+  Future<void> block(String username) => client.post('/users/$username/block');
+
+  /// Sends a report to the moderators. [targetType] is one of video, user,
+  /// comment, message, live or live_comment.
+  Future<void> report({
+    required String targetType,
+    required String targetId,
+    required String reason,
+    String? details,
+  }) => client.post(
+    '/reports',
+    body: {
+      'targetType': targetType,
+      'targetId': targetId,
+      'reason': reason,
+      if (details != null && details.trim().isNotEmpty)
+        'details': details.trim(),
+    },
+  );
+
   Future<List<FliqVideo>> watchHistory() async =>
       _videos(await client.get('/users/me/watch-history'));
 
