@@ -10,19 +10,17 @@ import '../feed/format.dart';
 import 'capsule_screen.dart';
 import 'new_capsule_screen.dart';
 
-/// FLIQ FUTURE: your time capsules, the ones made for you, and public ones.
+/// FLIQ FUTURE: your time capsules, ones you can add to, the ones made for
+/// you, and public ones.
 class FutureScreen extends StatefulWidget {
-  const FutureScreen({super.key, this.pickMedia});
-
-  /// Picks a photo or video for a new capsule (tests pass a fake).
-  final PickCapsuleMedia? pickMedia;
+  const FutureScreen({super.key});
 
   @override
   State<FutureScreen> createState() => _FutureScreenState();
 }
 
 class _FutureScreenState extends State<FutureScreen> {
-  static const _boxes = ['mine', 'received', 'public'];
+  static const _boxes = ['mine', 'shared', 'received', 'public'];
   final Map<String, List<TimeCapsule>?> _lists = {};
   final Map<String, String?> _errors = {};
 
@@ -50,11 +48,7 @@ class _FutureScreenState extends State<FutureScreen> {
 
   Future<void> _create() async {
     final made = await Navigator.of(context).push<TimeCapsule>(
-      MaterialPageRoute(
-        builder: (_) => widget.pickMedia == null
-            ? const NewCapsuleScreen()
-            : NewCapsuleScreen(pickMedia: widget.pickMedia!),
-      ),
+      MaterialPageRoute(builder: (_) => const NewCapsuleScreen()),
     );
     if (made == null || !mounted) return;
     setState(() => _lists['mine'] = [made, ...?_lists['mine']]);
@@ -84,13 +78,14 @@ class _FutureScreenState extends State<FutureScreen> {
   @override
   Widget build(BuildContext context) {
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('FLIQ FUTURE'),
           bottom: const TabBar(
             tabs: [
               Tab(key: Key('future_tab_mine'), text: 'Mine'),
+              Tab(key: Key('future_tab_shared'), text: 'Shared'),
               Tab(key: Key('future_tab_received'), text: 'For me'),
               Tab(key: Key('future_tab_public'), text: 'Public'),
             ],
@@ -132,13 +127,18 @@ class _FutureScreenState extends State<FutureScreen> {
               icon: Icons.hourglass_empty_rounded,
               title: switch (box) {
                 'mine' => 'No capsules yet',
+                'shared' => 'Nothing to add to yet',
                 'received' => 'Nothing for you yet',
                 _ => 'No public capsules yet',
               },
               message: switch (box) {
                 'mine' =>
-                  'Seal a video, photo or note for a date in the future. '
-                      'Nobody can open it until then, not even you.',
+                  'Seal notes, photos, videos or your voice for a date in '
+                      'the future. Nobody can open it until then, not even '
+                      'you.',
+                'shared' =>
+                  'When someone invites you to add to their capsule, it '
+                      'shows up here.',
                 'received' =>
                   'Capsules your friends make for you show up here.',
                 _ => 'Capsules anyone shares with everyone show up here.',
@@ -206,10 +206,17 @@ class CapsuleTile extends StatelessWidget {
                 gradient: sealed ? FliqColors.brandGradient : null,
                 color: sealed ? null : FliqColors.cyan.withValues(alpha: 0.2),
               ),
-              child: Icon(
-                sealed ? Icons.lock_rounded : Icons.lock_open_rounded,
-                color: Colors.white,
-              ),
+              child: c.occasion != null
+                  ? Center(
+                      child: Text(
+                        c.occasion!.emoji,
+                        style: const TextStyle(fontSize: 22),
+                      ),
+                    )
+                  : Icon(
+                      sealed ? Icons.lock_rounded : Icons.lock_open_rounded,
+                      color: Colors.white,
+                    ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -233,6 +240,8 @@ class CapsuleTile extends StatelessWidget {
                           ? 'Opens in ${timeUntil(c.unlockAt)}'
                           : 'Opened ${formatDay(c.unlockAt)}',
                       if (!showOwner) c.audience.label,
+                      if (c.itemCount > 0)
+                        '${c.itemCount} ${c.itemCount == 1 ? 'thing' : 'things'}',
                     ].join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,

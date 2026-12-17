@@ -195,6 +195,7 @@ export function serializeMessage(m: MessageWithRelations) {
     editedAt: m.editedAt && !m.isDeleted ? m.editedAt.toISOString() : null,
     forwardedFrom: m.forwardedFrom ?? null,
     callId: m.callId ?? null,
+    capsuleId: m.capsuleId ?? null,
     createdAt: m.createdAt.toISOString(),
     sender: serializeUserBrief(m.sender),
     reactions: m.reactions.map((r) => ({ emoji: r.emoji, user: serializeUserBrief(r.user) })),

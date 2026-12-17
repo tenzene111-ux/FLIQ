@@ -113,6 +113,7 @@ class ChatMessage {
     this.pending = false,
     this.forwardedFrom,
     this.callId,
+    this.capsuleId,
   }) : reactions = reactions ?? [];
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) {
@@ -141,6 +142,7 @@ class ChatMessage {
       editedAt: j['editedAt'] == null ? null : _date(j['editedAt']),
       forwardedFrom: j['forwardedFrom'] as String?,
       callId: j['callId'] as String?,
+      capsuleId: j['capsuleId'] as String?,
       reactions: [
         for (final r in (j['reactions'] as List?) ?? const [])
           if (r is Map)
@@ -171,6 +173,9 @@ class ChatMessage {
 
   /// The call a "call" message is about.
   final String? callId;
+
+  /// The time capsule a "capsule" message says has opened.
+  final String? capsuleId;
 
   /// Shown straight away while it's still being sent.
   final bool pending;
@@ -430,13 +435,19 @@ class FliqNotification {
   final String? videoThumb;
   final String? liveId;
 
-  /// A FLIQ FUTURE time capsule that just opened.
+  /// The FLIQ FUTURE time capsule this is about (opened, invited, ...).
   final String? capsuleId;
 
   /// "Alex, Maya and 3 others liked your video."
   String get sentence {
     if (type == 'capsule' && actor == null) {
       return 'Your time capsule is open: ${commentText ?? ''}';
+    }
+    if (type == 'capsule_failed') {
+      return "We couldn't deliver your time capsule to ${commentText ?? 'someone'}.";
+    }
+    if (type == 'capsule_cancelled' && actor == null) {
+      return 'A time capsule for you was cancelled: ${commentText ?? ''}';
     }
     final who = StringBuffer(actor?.displayName ?? 'FLIQ');
     if (secondActor != null) {
@@ -459,6 +470,12 @@ class FliqNotification {
       'live' => 'is live now.',
       'live_guest_invite' => 'invited you to co-host their LIVE.',
       'capsule' => 'opened a time capsule for you: ${commentText ?? ''}',
+      'capsule_invite' =>
+        'sealed a time capsule for you: ${commentText ?? ''}. '
+            'It stays locked until its date.',
+      'capsule_collab' =>
+        'invited you to add to a time capsule: ${commentText ?? ''}',
+      'capsule_cancelled' => 'cancelled a time capsule: ${commentText ?? ''}',
       _ => commentText ?? 'sent you an update.',
     };
     return '$who $action';

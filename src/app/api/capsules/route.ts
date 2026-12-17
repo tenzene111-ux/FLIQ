@@ -1,34 +1,35 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { withAuth, jsonError, jsonOk } from "@/lib/api";
-import { r2PublicUrl } from "@/lib/r2";
+import { withAuth, jsonError, jsonOk, checkRateLimit } from "@/lib/api";
 import {
   CAPSULE_AUDIENCES,
   CAPSULE_INCLUDE,
-  CAPSULE_MAX_LEAD_MS,
-  CAPSULE_MAX_RECIPIENTS,
-  CAPSULE_MIN_LEAD_MS,
+  CAPSULE_MAX_ITEMS,
+  CAPSULE_MAX_PEOPLE,
+  CAPSULE_OCCASIONS,
   releaseDueCapsules,
   serializeCapsule,
 } from "@/lib/capsules";
+import { checkUnlockAt, itemSchema, notifyInvited, personSchema, resolvePeople, sealItem } from "@/lib/capsule-routes";
 
 const createSchema = z.object({
   title: z.string().trim().min(1).max(80),
-  note: z.string().trim().max(2000).optional(),
-  mediaUrl: z.string().url().optional(),
-  mediaType: z.enum(["image", "video"]).optional(),
+  occasion: z.enum(CAPSULE_OCCASIONS).nullish(),
   audience: z.enum(CAPSULE_AUDIENCES).default("self"),
-  unlockAt: z.string().datetime(),
-  recipients: z.array(z.string().trim().min(1)).max(CAPSULE_MAX_RECIPIENTS).default([]),
+  unlockAt: z.string().datetime({ offset: true }),
+  items: z.array(itemSchema).min(1).max(CAPSULE_MAX_ITEMS),
+  people: z.array(personSchema).max(CAPSULE_MAX_PEOPLE).default([]),
 });
 
-// GET /api/capsules?box=mine|received|public
-// mine: capsules you made. received: ones made for you (named, or for the
-// followers of someone you follow). public: everyone's public capsules.
+// GET /api/capsules?box=mine|shared|received|public[&user=username]
+// mine: capsules you made. shared: ones you were invited to add to.
+// received: ones made for you (named, or for the followers of someone you
+// follow). public: everyone's public capsules, or one person's with ?user=.
 export const GET = withAuth(async (req, { user }) => {
   // Opens anything due, in case the API's timer hasn't run yet.
   await releaseDueCapsules(20).catch(() => 0);
-  const box = new URL(req.url).searchParams.get("box") ?? "mine";
+  const params = new URL(req.url).searchParams;
+  const box = params.get("box") ?? "mine";
   const blocked = await prisma.blockedUser.findMany({
     where: { OR: [{ blockerId: user.id }, { blockedId: user.id }] },
     select: { blockerId: true, blockedId: true },
@@ -38,6 +39,8 @@ export const GET = withAuth(async (req, { user }) => {
   let where;
   if (box === "mine") {
     where = { ownerId: user.id };
+  } else if (box === "shared") {
+    where = { ownerId: { notIn: hidden }, members: { some: { userId: user.id, role: "contributor" } } };
   } else if (box === "received") {
     const following = await prisma.follow.findMany({
       where: { followerId: user.id, status: "accepted" },
@@ -46,12 +49,19 @@ export const GET = withAuth(async (req, { user }) => {
     where = {
       ownerId: { not: user.id, notIn: hidden },
       OR: [
-        { audience: { in: ["people", "followers"] }, recipients: { some: { userId: user.id } } },
+        { audience: { in: ["people", "followers"] }, members: { some: { userId: user.id, role: "recipient" } } },
         { audience: "followers", ownerId: { in: following.map((f) => f.followingId) } },
       ],
     };
   } else if (box === "public") {
-    where = { audience: "public", ownerId: { notIn: hidden } };
+    const username = params.get("user")?.replace(/^@/, "").toLowerCase();
+    let ownerFilter: { notIn: string[] } | string = { notIn: hidden };
+    if (username) {
+      const owner = await prisma.user.findUnique({ where: { username }, select: { id: true } });
+      if (!owner || hidden.includes(owner.id)) return jsonOk({ capsules: [] });
+      ownerFilter = owner.id;
+    }
+    where = { audience: "public", ownerId: ownerFilter };
   } else {
     return jsonError("Unknown box", 422);
   }
@@ -59,65 +69,50 @@ export const GET = withAuth(async (req, { user }) => {
   const capsules = await prisma.timeCapsule.findMany({
     where,
     include: CAPSULE_INCLUDE,
-    orderBy: box === "mine" ? { createdAt: "desc" } : { unlockAt: "desc" },
+    orderBy: box === "mine" || box === "shared" ? { createdAt: "desc" } : { unlockAt: "desc" },
     take: 100,
   });
   const now = new Date();
   return jsonOk({ capsules: capsules.map((c) => serializeCapsule(c, user.id, now)) });
 });
 
-// POST /api/capsules — seals a new capsule.
+// POST /api/capsules — seals a new capsule and tells the invited people.
 export const POST = withAuth(async (req, { user }) => {
+  if (!(await checkRateLimit(req, `capsule-create:${user.id}`, 30, 60 * 60_000))) {
+    return jsonError("That's a lot of capsules. Try again in a while.", 429);
+  }
   const parsed = createSchema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return jsonError("Check the capsule's title, date and people.", 422);
+  if (!parsed.success) return jsonError("Check the capsule's title, date, contents and people.", 422);
   const data = parsed.data;
 
-  const unlockAt = new Date(data.unlockAt);
-  const lead = unlockAt.getTime() - Date.now();
-  if (lead < CAPSULE_MIN_LEAD_MS) return jsonError("Pick a time at least 1 hour from now.", 422);
-  if (lead > CAPSULE_MAX_LEAD_MS) return jsonError("Pick a date within 25 years.", 422);
+  const unlockAt = checkUnlockAt(data.unlockAt);
+  if (typeof unlockAt === "string") return jsonError(unlockAt, 422);
 
-  if (!data.note && !data.mediaUrl) return jsonError("Add a note, a photo or a video.", 422);
-  if (data.mediaUrl) {
-    // Only files this person uploaded for a capsule (POST /api/uploads/direct).
-    const prefix = r2PublicUrl(`capsules/${user.id}/`);
-    if (!prefix.startsWith("http") || !data.mediaUrl.startsWith(prefix) || !data.mediaType) {
-      return jsonError("Upload the photo or video again.", 422);
-    }
+  const items = [];
+  for (const item of data.items) {
+    const sealed = sealItem(user.id, item);
+    if (typeof sealed === "string") return jsonError(sealed, 422);
+    items.push({ ...sealed, addedById: user.id });
   }
 
-  const usernames = [...new Set(data.recipients.map((u) => u.replace(/^@/, "").toLowerCase()))];
-  if (data.audience === "people" && usernames.length === 0) {
-    return jsonError("Choose at least one person.", 422);
-  }
-  const people = usernames.length
-    ? await prisma.user.findMany({
-        where: {
-          username: { in: usernames, mode: "insensitive" },
-          id: { not: user.id },
-          // Neither has blocked the other.
-          blockedBy: { none: { blockedId: user.id } },
-          blocking: { none: { blockerId: user.id } },
-        },
-        select: { id: true, username: true },
-      })
-    : [];
-  if (data.audience === "people" && people.length === 0) {
-    return jsonError("We couldn't find those people.", 422);
+  const people = await resolvePeople(user.id, data.people);
+  if (data.people.length > 0 && people.length === 0) return jsonError("We couldn't find those people.", 422);
+  if (data.audience === "people" && !people.some((p) => p.role === "recipient")) {
+    return jsonError("Choose at least one person to receive it.", 422);
   }
 
   const capsule = await prisma.timeCapsule.create({
     data: {
       ownerId: user.id,
       title: data.title,
-      note: data.note || null,
-      mediaUrl: data.mediaUrl ?? null,
-      mediaType: data.mediaUrl ? data.mediaType! : null,
+      occasion: data.occasion ?? null,
       audience: data.audience,
       unlockAt,
-      recipients: { create: people.map((p) => ({ userId: p.id })) },
+      items: { create: items.map(({ kind, bodyEnc }) => ({ kind, bodyEnc, addedById: user.id })) },
+      members: { create: people.map((p) => ({ userId: p.userId, role: p.role })) },
     },
     include: CAPSULE_INCLUDE,
   });
+  await notifyInvited(capsule, people).catch(() => {});
   return jsonOk({ capsule: serializeCapsule(capsule, user.id) }, 201);
 });

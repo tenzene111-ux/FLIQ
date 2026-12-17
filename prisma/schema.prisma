@@ -92,7 +92,8 @@ model User {
   promotions         Promotion[]
   pollVotes          PollVote[]
   capsules           TimeCapsule[]             @relation("capsuleOwner")
-  capsulesReceived   CapsuleRecipient[]        @relation("capsuleRecipient")
+  capsuleMemberships CapsuleMember[]           @relation("capsuleMember")
+  capsuleItems       CapsuleItem[]             @relation("capsuleItems")
 
   @@index([username])
 }
@@ -567,6 +568,8 @@ model Message {
   callId          String?
   /// The chat's auto-delete timer was on: the message disappears at this time.
   expiresAt       DateTime?
+  /// A "capsule" message: the time capsule that just opened for this chat.
+  capsuleId       String?
   createdAt       DateTime  @default(now())
 
   conversation  Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
@@ -576,6 +579,7 @@ model Message {
   reactions     MessageReaction[]
   reports       Report[]
   sharedVideo   Video?            @relation("sharedVideoMessages", fields: [sharedVideoId], references: [id], onDelete: SetNull)
+  capsule       TimeCapsule?      @relation(fields: [capsuleId], references: [id], onDelete: SetNull)
   sharedUser    User?             @relation("sharedProfileMessages", fields: [sharedUserId], references: [id], onDelete: SetNull)
   sharedHashtag Hashtag?          @relation(fields: [sharedHashtagId], references: [id], onDelete: SetNull)
   sharedSound   Sound?            @relation(fields: [sharedSoundId], references: [id], onDelete: SetNull)
@@ -605,7 +609,7 @@ model Notification {
   id           String   @id @default(cuid())
   recipientId  String
   actorId      String?
-  type         String // like | comment | follow | follow_request | mention | share | system | live | live_guest_invite | video_reply | capsule
+  type         String // like | comment | follow | follow_request | mention | share | system | live | live_guest_invite | video_reply | capsule | capsule_invite | capsule_collab | capsule_cancelled | capsule_failed
   videoId      String?
   liveStreamId String?
   capsuleId    String?
@@ -1055,37 +1059,65 @@ model PkBattle {
 
 // ---------------------------------------------------------------------------
 // FLIQ FUTURE: time capsules that stay locked until a chosen date.
-// ---------------------------------------------------------------------------
-
+// Notes and file links are stored encrypted (AES-256-GCM, src/lib/capsules.ts).
 model TimeCapsule {
-  id         String    @id @default(cuid())
-  ownerId    String
-  title      String
-  note       String?
-  mediaUrl   String?
-  mediaType  String? // image | video
-  audience   String    @default("self") // self | people | followers | public
-  unlockAt   DateTime
-  unlockedAt DateTime?
-  createdAt  DateTime  @default(now())
+  id             String    @id @default(cuid())
+  ownerId        String
+  title          String
+  /// birthday | anniversary | new_year | graduation | wedding | other
+  occasion       String?
+  audience       String    @default("self") // self | people | followers | public
+  unlockAt       DateTime
+  unlockedAt     DateTime?
+  /// Every invited person has been told (or given up on after 5 tries).
+  deliveryDoneAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
-  owner         User               @relation("capsuleOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  recipients    CapsuleRecipient[]
+  owner         User            @relation("capsuleOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members       CapsuleMember[]
+  items         CapsuleItem[]
   notifications Notification[]
+  messages      Message[]
 
   @@index([ownerId])
   @@index([unlockAt, unlockedAt])
+  @@index([unlockedAt, deliveryDoneAt])
   @@index([audience, unlockAt])
 }
 
-model CapsuleRecipient {
-  capsuleId String
-  userId    String
-  openedAt  DateTime?
+/// Someone invited to a capsule: a recipient sees it when it opens, a
+/// contributor can also add to it until then.
+model CapsuleMember {
+  capsuleId        String
+  userId           String
+  role             String    @default("recipient") // recipient | contributor
+  invitedAt        DateTime  @default(now())
+  openedAt         DateTime?
+  deliveredAt      DateTime?
+  deliveryAttempts Int       @default(0)
+  deliveryError    String?
 
   capsule TimeCapsule @relation(fields: [capsuleId], references: [id], onDelete: Cascade)
-  user    User        @relation("capsuleRecipient", fields: [userId], references: [id], onDelete: Cascade)
+  user    User        @relation("capsuleMember", fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([capsuleId, userId])
   @@index([userId])
+}
+
+/// One note, photo, video or voice/audio clip sealed in a capsule.
+model CapsuleItem {
+  id        String   @id @default(cuid())
+  capsuleId String
+  addedById String
+  kind      String // text | image | video | audio
+  /// The note text or the file's address, encrypted.
+  bodyEnc   String
+  createdAt DateTime @default(now())
+
+  capsule TimeCapsule @relation(fields: [capsuleId], references: [id], onDelete: Cascade)
+  addedBy User        @relation("capsuleItems", fields: [addedById], references: [id], onDelete: Cascade)
+
+  @@index([capsuleId])
+  @@index([addedById])
 }

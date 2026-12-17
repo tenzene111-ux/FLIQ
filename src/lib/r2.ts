@@ -100,6 +100,17 @@ export async function signImageUpload(folder: string, userId: string, contentTyp
   return { uploadUrl: signed.url.toString(), publicUrl: r2PublicUrl(key), key, contentType, expiresIn };
 }
 
+/** Deletes one of our own uploads by its public address. Best effort. */
+export async function deleteR2Upload(url: string) {
+  if (!isR2Enabled()) return;
+  const prefix = `${config().publicUrl}/`;
+  if (!url.startsWith(prefix) || url.includes("..")) return;
+  const key = decodeURIComponent(url.slice(prefix.length));
+  await aws()
+    .fetch(objectUrl(key), { method: "DELETE" })
+    .catch(() => undefined);
+}
+
 /** Server-side upload (avatars, covers and the like). */
 export async function putToR2(buffer: Buffer, opts: { folder: string; ext: string; contentType: string }) {
   const key = `${opts.folder}/${nanoid(12)}.${opts.ext}`;

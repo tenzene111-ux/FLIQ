@@ -128,6 +128,9 @@ const NOTIFICATION_TEXT: Record<string, (c: string) => string> = {
   live: () => "is live now.",
   live_guest_invite: () => "invited you to co-host their LIVE.",
   capsule: (c) => `opened a time capsule for you: ${c}`,
+  capsule_invite: (c) => `sealed a time capsule for you: ${c}. It stays locked until its date.`,
+  capsule_collab: (c) => `invited you to add to a time capsule: ${c}`,
+  capsule_cancelled: (c) => `cancelled a time capsule: ${c}`,
 };
 
 /** Builds and sends the push for a saved notification or message. */
@@ -143,7 +146,11 @@ export async function pushForRow(kind: "notification" | "message", id: string) {
     const body =
       n.type === "capsule" && !n.actor
         ? `Your time capsule is open: ${n.commentText ?? ""}`
-        : text
+        : n.type === "capsule_failed"
+          ? `We couldn't deliver your time capsule to ${n.commentText ?? "someone"}.`
+          : n.type === "capsule_cancelled" && !n.actor
+            ? `A time capsule for you was cancelled: ${n.commentText ?? ""}`
+            : text
           ? `${name} ${text(n.commentText ?? "")}`
           : n.commentText || "You have a new update.";
     return pushToUsers([n.recipientId], {
@@ -167,7 +174,8 @@ export async function pushForRow(kind: "notification" | "message", id: string) {
       },
     },
   });
-  if (!m || m.isDeleted) return null;
+  // An opened capsule's chat message: its notification already pushed.
+  if (!m || m.isDeleted || m.type === "capsule") return null;
   const recipients = m.conversation.participants.filter((p) => p.userId !== m.senderId && !p.muted).map((p) => p.userId);
   const preview =
     m.text?.trim() ||

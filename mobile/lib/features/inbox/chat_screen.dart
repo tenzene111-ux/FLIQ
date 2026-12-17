@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/auth/auth_state.dart';
 import '../../core/data/fliq_api.dart';
+import '../../core/models/capsule.dart';
 import '../../core/models/inbox.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/realtime/live_updates.dart';
@@ -14,6 +15,7 @@ import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/safety.dart';
 import '../create/voice.dart';
 import '../feed/format.dart';
+import '../future/new_capsule_screen.dart';
 import '../profile/profile_screen.dart';
 import '../calls/call_screen.dart';
 import 'chat_widgets.dart';
@@ -681,6 +683,16 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               if (widget.username != null)
                 ListTile(
+                  key: const Key('chat_capsule'),
+                  leading: const Icon(Icons.hourglass_top_rounded),
+                  title: const Text('Send a time capsule'),
+                  subtitle: const Text(
+                    'For a birthday, a new year, or any date to come',
+                  ),
+                  onTap: () => Navigator.of(sheet).pop('capsule'),
+                ),
+              if (widget.username != null)
+                ListTile(
                   key: const Key('chat_safety'),
                   leading: const Icon(Icons.shield_outlined),
                   title: const Text('Report or block'),
@@ -705,6 +717,21 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (choice == 'group') return _openGroupInfo();
+    if (choice == 'capsule') {
+      final made = await Navigator.of(context).push<TimeCapsule>(
+        MaterialPageRoute(
+          builder: (_) => NewCapsuleScreen(
+            people: {widget.username!.toLowerCase(): CapsuleRole.recipient},
+          ),
+        ),
+      );
+      if (made != null && mounted) {
+        _toast(
+          'Sealed. @${widget.username} gets it in ${timeUntil(made.unlockAt)}.',
+        );
+      }
+      return;
+    }
     if (choice == 'timer') return _chooseTimer();
     if (choice == 'mute') {
       try {

@@ -18,6 +18,7 @@ const IMPORTS = [
   [`from "@/lib/social";`, `from "./social.js";`],
   [`from "@/lib/presence";`, `from "./presence.js";`],
   [`from "@/lib/gift-tiers";`, `from "./gift-tiers.js";`],
+  [`from "@/lib/messaging";`, `from "./messaging.js";`],
 ];
 
 const write = process.argv.includes("--write");
