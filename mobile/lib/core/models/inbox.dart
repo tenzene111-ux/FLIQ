@@ -398,6 +398,7 @@ class FliqNotification {
     this.commentText,
     this.videoThumb,
     this.liveId,
+    this.capsuleId,
   });
 
   factory FliqNotification.fromJson(Map<String, dynamic> j) {
@@ -414,6 +415,7 @@ class FliqNotification {
       commentText: j['commentText'] as String?,
       videoThumb: AppConfig.mediaUrl(video?['thumbnailUrl'] as String?),
       liveId: live?['status'] == 'live' ? live!['id'] as String? : null,
+      capsuleId: j['capsuleId'] as String?,
     );
   }
 
@@ -428,8 +430,14 @@ class FliqNotification {
   final String? videoThumb;
   final String? liveId;
 
+  /// A FLIQ FUTURE time capsule that just opened.
+  final String? capsuleId;
+
   /// "Alex, Maya and 3 others liked your video."
   String get sentence {
+    if (type == 'capsule' && actor == null) {
+      return 'Your time capsule is open: ${commentText ?? ''}';
+    }
     final who = StringBuffer(actor?.displayName ?? 'FLIQ');
     if (secondActor != null) {
       who.write(
@@ -450,6 +458,7 @@ class FliqNotification {
       'mention' => 'mentioned you: ${commentText ?? ''}',
       'live' => 'is live now.',
       'live_guest_invite' => 'invited you to co-host their LIVE.',
+      'capsule' => 'opened a time capsule for you: ${commentText ?? ''}',
       _ => commentText ?? 'sent you an update.',
     };
     return '$who $action';

@@ -91,6 +91,8 @@ model User {
   pushDevices        PushDevice[]
   promotions         Promotion[]
   pollVotes          PollVote[]
+  capsules           TimeCapsule[]             @relation("capsuleOwner")
+  capsulesReceived   CapsuleRecipient[]        @relation("capsuleRecipient")
 
   @@index([username])
 }
@@ -472,21 +474,21 @@ model Sound {
 // ---------------------------------------------------------------------------
 
 model Conversation {
-  id        String   @id @default(cuid())
-  isGroup   Boolean  @default(false)
+  id                String   @id @default(cuid())
+  isGroup           Boolean  @default(false)
   /// A private "Saved Messages" chat with only its owner in it.
-  isSaved   Boolean  @default(false)
-  name      String?
-  avatarUrl String?
+  isSaved           Boolean  @default(false)
+  name              String?
+  avatarUrl         String?
   /// The message pinned at the top of the chat.
-  pinnedMessageId String?
+  pinnedMessageId   String?
   /// A channel: a group where only the owner and admins post.
-  isChannel Boolean  @default(false)
-  description String?
+  isChannel         Boolean  @default(false)
+  description       String?
   /// Messages sent from now on disappear after this many seconds (null = off).
   autoDeleteSeconds Int?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   participants ConversationParticipant[]
   messages     Message[]
@@ -499,7 +501,7 @@ model Call {
   id             String    @id @default(cuid())
   conversationId String
   callerId       String
-  type           String    // voice | video
+  type           String // voice | video
   status         String    @default("ringing") // ringing | active | ended | missed | declined
   createdAt      DateTime  @default(now())
   answeredAt     DateTime?
@@ -526,16 +528,16 @@ model ScheduledMessage {
 }
 
 model ConversationParticipant {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   conversationId String
   userId         String
-  role           String   @default("member") // owner | admin | member — group conversations only
-  muted          Boolean  @default(false)
-  lastReadAt     DateTime @default(now())
-  isRequest      Boolean  @default(false)
+  role           String    @default("member") // owner | admin | member — group conversations only
+  muted          Boolean   @default(false)
+  lastReadAt     DateTime  @default(now())
+  isRequest      Boolean   @default(false)
   /// Set when this person pinned the chat to the top of their inbox.
   pinnedAt       DateTime?
-  archived       Boolean  @default(false)
+  archived       Boolean   @default(false)
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -545,10 +547,10 @@ model ConversationParticipant {
 }
 
 model Message {
-  id              String   @id @default(cuid())
+  id              String    @id @default(cuid())
   conversationId  String
   senderId        String
-  type            String   @default("text") // text | image | video | audio | gif | post | profile | hashtag | sound | live
+  type            String    @default("text") // text | image | video | audio | gif | post | profile | hashtag | sound | live
   text            String?
   mediaUrl        String?
   replyToId       String?
@@ -557,7 +559,7 @@ model Message {
   sharedHashtagId String?
   sharedSoundId   String?
   sharedLiveId    String?
-  isDeleted       Boolean  @default(false)
+  isDeleted       Boolean   @default(false)
   editedAt        DateTime?
   /// Who first wrote a forwarded message (their name at forwarding time).
   forwardedFrom   String?
@@ -565,7 +567,7 @@ model Message {
   callId          String?
   /// The chat's auto-delete timer was on: the message disappears at this time.
   expiresAt       DateTime?
-  createdAt       DateTime @default(now())
+  createdAt       DateTime  @default(now())
 
   conversation  Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender        User              @relation("sender", fields: [senderId], references: [id], onDelete: Cascade)
@@ -603,17 +605,19 @@ model Notification {
   id           String   @id @default(cuid())
   recipientId  String
   actorId      String?
-  type         String // like | comment | follow | follow_request | mention | share | system | live | live_guest_invite | video_reply
+  type         String // like | comment | follow | follow_request | mention | share | system | live | live_guest_invite | video_reply | capsule
   videoId      String?
   liveStreamId String?
+  capsuleId    String?
   commentText  String?
   isRead       Boolean  @default(false)
   createdAt    DateTime @default(now())
 
-  recipient  User        @relation("recipient", fields: [recipientId], references: [id], onDelete: Cascade)
-  actor      User?       @relation("actor", fields: [actorId], references: [id], onDelete: Cascade)
-  video      Video?      @relation(fields: [videoId], references: [id], onDelete: Cascade)
-  liveStream LiveStream? @relation(fields: [liveStreamId], references: [id], onDelete: Cascade)
+  capsule    TimeCapsule? @relation(fields: [capsuleId], references: [id], onDelete: Cascade)
+  recipient  User         @relation("recipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor      User?        @relation("actor", fields: [actorId], references: [id], onDelete: Cascade)
+  video      Video?       @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  liveStream LiveStream?  @relation(fields: [liveStreamId], references: [id], onDelete: Cascade)
 
   @@index([recipientId])
 }
@@ -1047,4 +1051,41 @@ model PkBattle {
 
   @@index([roomAId, status])
   @@index([roomBId, status])
+}
+
+// ---------------------------------------------------------------------------
+// FLIQ FUTURE: time capsules that stay locked until a chosen date.
+// ---------------------------------------------------------------------------
+
+model TimeCapsule {
+  id         String    @id @default(cuid())
+  ownerId    String
+  title      String
+  note       String?
+  mediaUrl   String?
+  mediaType  String? // image | video
+  audience   String    @default("self") // self | people | followers | public
+  unlockAt   DateTime
+  unlockedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  owner         User               @relation("capsuleOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  recipients    CapsuleRecipient[]
+  notifications Notification[]
+
+  @@index([ownerId])
+  @@index([unlockAt, unlockedAt])
+  @@index([audience, unlockAt])
+}
+
+model CapsuleRecipient {
+  capsuleId String
+  userId    String
+  openedAt  DateTime?
+
+  capsule TimeCapsule @relation(fields: [capsuleId], references: [id], onDelete: Cascade)
+  user    User        @relation("capsuleRecipient", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([capsuleId, userId])
+  @@index([userId])
 }

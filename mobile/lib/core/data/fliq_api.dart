@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../models/caption.dart';
+import '../models/capsule.dart';
 import '../models/comment.dart';
 import '../models/discover.dart';
 import '../models/creator.dart';
@@ -636,6 +637,65 @@ class FliqApi {
     final status = await client.putToUrl(slot['uploadUrl'] as String, file);
     if (status < 200 || status >= 300) {
       throw ApiException(status, "That didn't send. Try again.");
+    }
+    return (slot['publicUrl'] as String, slot['mediaType'] as String);
+  }
+
+  // ---- FLIQ FUTURE: time capsules ----
+
+  /// [box] is 'mine', 'received' (made for you) or 'public'.
+  Future<List<TimeCapsule>> capsules(String box) async {
+    final data = await client.get('/capsules', query: {'box': box});
+    return ((data['capsules'] as List?) ?? const [])
+        .map((c) => TimeCapsule.fromJson((c as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<TimeCapsule> capsule(String id) async => TimeCapsule.fromJson(
+    ((await client.get('/capsules/$id'))['capsule'] as Map)
+        .cast<String, dynamic>(),
+  );
+
+  /// Seals a capsule. [mediaUrl] comes from [uploadCapsuleMedia].
+  Future<TimeCapsule> createCapsule({
+    required String title,
+    String? note,
+    String? mediaUrl,
+    String? mediaType,
+    required CapsuleAudience audience,
+    required DateTime unlockAt,
+    List<String> recipients = const [],
+  }) async {
+    final data = await client.post(
+      '/capsules',
+      body: {
+        'title': title,
+        if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        'mediaUrl': ?mediaUrl,
+        'mediaType': ?mediaType,
+        'audience': audience.wire,
+        'unlockAt': unlockAt.toUtc().toIso8601String(),
+        'recipients': recipients,
+      },
+    );
+    return TimeCapsule.fromJson(
+      (data['capsule'] as Map).cast<String, dynamic>(),
+    );
+  }
+
+  Future<void> deleteCapsule(String id) async {
+    await client.delete('/capsules/$id');
+  }
+
+  /// Uploads a capsule's photo or video; returns its link and type.
+  Future<(String, String)> uploadCapsuleMedia(UploadFile file) async {
+    final slot = await client.post(
+      '/uploads/direct',
+      body: {'kind': 'capsule', 'contentType': file.contentType},
+    );
+    final status = await client.putToUrl(slot['uploadUrl'] as String, file);
+    if (status < 200 || status >= 300) {
+      throw ApiException(status, "The upload didn't go through. Try again.");
     }
     return (slot['publicUrl'] as String, slot['mediaType'] as String);
   }

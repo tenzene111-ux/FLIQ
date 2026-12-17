@@ -127,6 +127,7 @@ const NOTIFICATION_TEXT: Record<string, (c: string) => string> = {
   video_reply: () => "replied to your comment with a video.",
   live: () => "is live now.",
   live_guest_invite: () => "invited you to co-host their LIVE.",
+  capsule: (c) => `opened a time capsule for you: ${c}`,
 };
 
 /** Builds and sends the push for a saved notification or message. */
@@ -139,11 +140,21 @@ export async function pushForRow(kind: "notification" | "message", id: string) {
     if (!n || n.isRead) return null;
     const text = NOTIFICATION_TEXT[n.type];
     const name = n.actor?.displayName ?? "FLIQ";
-    const body = text ? `${name} ${text(n.commentText ?? "")}` : n.commentText || "You have a new update.";
+    const body =
+      n.type === "capsule" && !n.actor
+        ? `Your time capsule is open: ${n.commentText ?? ""}`
+        : text
+          ? `${name} ${text(n.commentText ?? "")}`
+          : n.commentText || "You have a new update.";
     return pushToUsers([n.recipientId], {
       title: "FLIQ",
       body: clip(body),
-      data: { kind: "notification", type: n.type, ...(n.liveStreamId ? { liveId: n.liveStreamId } : {}) },
+      data: {
+        kind: "notification",
+        type: n.type,
+        ...(n.liveStreamId ? { liveId: n.liveStreamId } : {}),
+        ...(n.capsuleId ? { capsuleId: n.capsuleId } : {}),
+      },
     });
   }
 

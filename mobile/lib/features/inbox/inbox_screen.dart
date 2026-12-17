@@ -1,3 +1,5 @@
+import '../future/capsule_screen.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -397,18 +399,30 @@ class _InboxScreenState extends State<InboxScreen>
           final actor = n.actor;
           return ListTile(
             tileColor: n.isRead ? null : const Color(0x148B5CF6),
-            onTap: actor == null
+            onTap: n.capsuleId != null
+                ? () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => CapsuleScreen(capsuleId: n.capsuleId!),
+                    ),
+                  )
+                : actor == null
                 ? null
                 : () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => ProfileScreen(username: actor.username),
                     ),
                   ),
-            leading: Avatar(
-              url: actor?.avatarUrl,
-              name: actor?.displayName ?? 'Fliq',
-              size: 48,
-            ),
+            leading: n.capsuleId != null && actor == null
+                ? const CircleAvatar(
+                    radius: 24,
+                    backgroundColor: FliqColors.purple,
+                    child: Icon(Icons.lock_open_rounded, color: Colors.white),
+                  )
+                : Avatar(
+                    url: actor?.avatarUrl,
+                    name: actor?.displayName ?? 'Fliq',
+                    size: 48,
+                  ),
             title: Text(
               n.sentence,
               maxLines: 3,

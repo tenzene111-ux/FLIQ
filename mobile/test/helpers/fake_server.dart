@@ -48,6 +48,11 @@ class FakeFliqServer {
 
   /// Replies under a comment id, for "View replies".
   Map<String, List<Map<String, dynamic>>> replies = {};
+
+  /// FLIQ FUTURE capsules on the server, and whether Activity shows one
+  /// that just opened.
+  final capsules = <Map<String, dynamic>>[];
+  bool capsuleNotification = false;
   bool realtimeEnabled = false;
   bool creatorJoined = false;
   final chat = <Map<String, dynamic>>[
@@ -565,6 +570,56 @@ class FakeFliqServer {
       }
     }
     if (path == '/uploads/direct' &&
+        (jsonDecode(r.body) as Map)['kind'] == 'capsule') {
+      final type = (jsonDecode(r.body) as Map)['contentType'] as String;
+      return json({
+        'uploadUrl': 'https://r2.test/put/capsule',
+        'publicUrl': 'https://media.test/capsules/u1/1.jpg',
+        'mediaType': type.startsWith('video') ? 'video' : 'image',
+      });
+    }
+    if (path == '/capsules' && r.method == 'POST') {
+      final b = jsonDecode(r.body) as Map<String, dynamic>;
+      final c = {
+        'id': 'cap${capsules.length + 1}',
+        'title': b['title'],
+        'audience': b['audience'],
+        'unlockAt': b['unlockAt'],
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+        'locked': true,
+        'isMine': true,
+        'recipientCount': (b['recipients'] as List).length,
+        'hasMedia': b['mediaUrl'] != null,
+        'owner': userJson(),
+        'note': null,
+        'mediaUrl': null,
+        'mediaType': null,
+      };
+      capsules.add(c);
+      return json({'capsule': c}, 201);
+    }
+    if (path == '/capsules') {
+      final box = r.url.queryParameters['box'];
+      return json({
+        'capsules': [
+          for (final c in capsules)
+            if ((box == 'mine') == (c['isMine'] == true) &&
+                (box != 'public' || c['audience'] == 'public'))
+              c,
+        ],
+      });
+    }
+    if (path.startsWith('/capsules/')) {
+      final id = path.split('/')[2];
+      final c = capsules.where((c) => c['id'] == id).firstOrNull;
+      if (c == null) return json({'error': 'Capsule not found'}, 404);
+      if (r.method == 'DELETE') {
+        capsules.remove(c);
+        return json({'ok': true});
+      }
+      return json({'capsule': c});
+    }
+    if (path == '/uploads/direct' &&
         (jsonDecode(r.body) as Map)['kind'] == 'chat') {
       final type = (jsonDecode(r.body) as Map)['contentType'] as String;
       return json({
@@ -581,6 +636,20 @@ class FakeFliqServer {
     if (path == '/notifications') {
       return json({
         'notifications': [
+          if (capsuleNotification)
+            {
+              'id': 'n-cap',
+              'type': 'capsule',
+              'isRead': false,
+              'createdAt': '2026-12-12T09:30:00Z',
+              'commentText': 'For 2030',
+              'actor': userJson(id: 'id-bob', username: 'bob'),
+              'secondActor': null,
+              'othersCount': 0,
+              'video': null,
+              'liveStream': null,
+              'capsuleId': 'cap-open',
+            },
           {
             'id': 'n1',
             'type': 'follow',
