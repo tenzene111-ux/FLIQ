@@ -126,78 +126,89 @@ class _FeedScreenState extends State<FeedScreen> {
       fit: StackFit.expand,
       children: [
         Positioned.fill(child: _body()),
-        // Header: logo, Following / For You / Friends, Search; LIVE below.
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x99000000), Colors.transparent],
-              ),
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
-                child: Row(
-                  children: [
-                    const FliqLogo(size: 24, showName: false),
-                    Expanded(
-                      // Shrinks the labels a little on narrow phones.
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _TabLabel(
-                              'Following',
-                              key: const Key('tab_following'),
-                              selected: _tab == 'following',
-                              onTap: () => _switchTab('following'),
+        // Hidden while "Clear display" is on.
+        ValueListenableBuilder<bool>(
+          valueListenable: feedClean,
+          builder: (context, clean, header) =>
+              clean ? const SizedBox.shrink() : header!,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Header: logo, Following / For You / Friends, Search; LIVE below.
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0x99000000), Colors.transparent],
+                    ),
+                  ),
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
+                      child: Row(
+                        children: [
+                          const FliqLogo(size: 24, showName: false),
+                          Expanded(
+                            // Shrinks the labels a little on narrow phones.
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _TabLabel(
+                                    'Following',
+                                    key: const Key('tab_following'),
+                                    selected: _tab == 'following',
+                                    onTap: () => _switchTab('following'),
+                                  ),
+                                  const SizedBox(width: 16),
+                                  _TabLabel(
+                                    'For You',
+                                    key: const Key('tab_foryou'),
+                                    selected: _tab == 'foryou',
+                                    onTap: () => _switchTab('foryou'),
+                                  ),
+                                  const SizedBox(width: 16),
+                                  _TabLabel(
+                                    'Friends',
+                                    key: const Key('tab_friends'),
+                                    selected: _tab == 'friends',
+                                    onTap: () => _switchTab('friends'),
+                                  ),
+                                ],
+                              ),
                             ),
-                            const SizedBox(width: 16),
-                            _TabLabel(
-                              'For You',
-                              key: const Key('tab_foryou'),
-                              selected: _tab == 'foryou',
-                              onTap: () => _switchTab('foryou'),
+                          ),
+                          IconButton(
+                            key: const Key('feed_search'),
+                            tooltip: 'Search',
+                            onPressed: _openSearch,
+                            icon: const FliqIcon(
+                              FliqGlyph.search,
+                              size: 25,
+                              shadow: true,
                             ),
-                            const SizedBox(width: 16),
-                            _TabLabel(
-                              'Friends',
-                              key: const Key('tab_friends'),
-                              selected: _tab == 'friends',
-                              onTap: () => _switchTab('friends'),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
-                    IconButton(
-                      key: const Key('feed_search'),
-                      tooltip: 'Search',
-                      onPressed: _openSearch,
-                      icon: const FliqIcon(
-                        FliqGlyph.search,
-                        size: 25,
-                        shadow: true,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
+              // LIVE, just below Search: tap it or swipe it right-to-left.
+              Positioned(
+                right: 0,
+                top: MediaQuery.paddingOf(context).top + 58,
+                child: _LiveHandle(onOpen: _openLive),
+              ),
+            ],
           ),
-        ),
-        // LIVE, just below Search: tap it or swipe it right-to-left.
-        Positioned(
-          right: 0,
-          top: MediaQuery.paddingOf(context).top + 58,
-          child: _LiveHandle(onOpen: _openLive),
         ),
       ],
     );

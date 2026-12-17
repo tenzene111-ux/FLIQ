@@ -117,8 +117,18 @@ class FliqApi {
     body: {'watchSeconds': watchSeconds, 'completed': completed},
   );
 
-  Future<void> recordShare(String videoId) =>
-      client.post('/videos/$videoId/share', body: {'target': 'external'});
+  /// Records a share; [target] is 'link' (copied) or 'external' (other apps).
+  Future<void> recordShare(String videoId, {String target = 'external'}) =>
+      client.post('/videos/$videoId/share', body: {'target': target});
+
+  /// Sends a post into FLIQ chats with [usernames]; returns how many got it.
+  Future<int> sendVideoToFriends(String videoId, List<String> usernames) async {
+    final data = await client.post(
+      '/messages/share',
+      body: {'kind': 'video', 'id': videoId, 'toUsernames': usernames},
+    );
+    return (data['sentCount'] as num?)?.toInt() ?? 0;
+  }
 
   Future<List<FliqComment>> comments(String videoId, {String? parentId}) async {
     final data = await client.get(

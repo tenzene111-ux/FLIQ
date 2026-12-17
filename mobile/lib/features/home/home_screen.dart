@@ -15,6 +15,7 @@ import '../calls/call_screen.dart';
 import '../create/create_screen.dart';
 import '../links/open_link.dart';
 import '../feed/feed_screen.dart';
+import '../feed/video_page.dart' show feedClean;
 import '../inbox/chat_screen.dart';
 import '../inbox/inbox_screen.dart';
 import '../discover/discover_screen.dart';
@@ -239,12 +240,20 @@ class _HomeShellState extends State<_HomeShell> {
             const SizedBox(),
         ],
       ),
-      bottomNavigationBar: _BottomBar(
-        me: me,
-        selected: _tab,
-        unread: unread + notifications,
-        onTab: (t) => setState(() => _tab = t),
-        onCreate: _openCreate,
+      bottomNavigationBar: ValueListenableBuilder<bool>(
+        valueListenable: feedClean,
+        builder: (context, clean, bar) =>
+            clean && _tab == 0 ? const SizedBox.shrink() : bar!,
+        child: _BottomBar(
+          me: me,
+          selected: _tab,
+          unread: unread + notifications,
+          onTab: (t) {
+            feedClean.value = false;
+            setState(() => _tab = t);
+          },
+          onCreate: _openCreate,
+        ),
       ),
     );
   }
