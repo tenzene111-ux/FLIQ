@@ -127,6 +127,10 @@ const NOTIFICATION_TEXT: Record<string, (c: string) => string> = {
   video_reply: () => "replied to your comment with a video.",
   live: () => "is live now.",
   live_guest_invite: () => "invited you to co-host their LIVE.",
+  capsule: (c) => `opened a time capsule for you: ${c}`,
+  capsule_invite: (c) => `sealed a time capsule for you: ${c}. It stays locked until its date.`,
+  capsule_collab: (c) => `invited you to add to a time capsule: ${c}`,
+  capsule_cancelled: (c) => `cancelled a time capsule: ${c}`,
 };
 
 /** Builds and sends the push for a saved notification or message. */
@@ -139,11 +143,25 @@ export async function pushForRow(kind: "notification" | "message", id: string) {
     if (!n || n.isRead) return null;
     const text = NOTIFICATION_TEXT[n.type];
     const name = n.actor?.displayName ?? "FLIQ";
-    const body = text ? `${name} ${text(n.commentText ?? "")}` : n.commentText || "You have a new update.";
+    const body =
+      n.type === "capsule" && !n.actor
+        ? `Your time capsule is open: ${n.commentText ?? ""}`
+        : n.type === "capsule_failed"
+          ? `We couldn't deliver your time capsule to ${n.commentText ?? "someone"}.`
+          : n.type === "capsule_cancelled" && !n.actor
+            ? `A time capsule for you was cancelled: ${n.commentText ?? ""}`
+            : text
+          ? `${name} ${text(n.commentText ?? "")}`
+          : n.commentText || "You have a new update.";
     return pushToUsers([n.recipientId], {
       title: "FLIQ",
       body: clip(body),
-      data: { kind: "notification", type: n.type, ...(n.liveStreamId ? { liveId: n.liveStreamId } : {}) },
+      data: {
+        kind: "notification",
+        type: n.type,
+        ...(n.liveStreamId ? { liveId: n.liveStreamId } : {}),
+        ...(n.capsuleId ? { capsuleId: n.capsuleId } : {}),
+      },
     });
   }
 
@@ -156,7 +174,8 @@ export async function pushForRow(kind: "notification" | "message", id: string) {
       },
     },
   });
-  if (!m || m.isDeleted) return null;
+  // An opened capsule's chat message: its notification already pushed.
+  if (!m || m.isDeleted || m.type === "capsule") return null;
   const recipients = m.conversation.participants.filter((p) => p.userId !== m.senderId && !p.muted).map((p) => p.userId);
   const preview =
     m.text?.trim() ||

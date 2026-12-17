@@ -15,6 +15,7 @@ import '../calls/call_screen.dart';
 import '../create/create_screen.dart';
 import '../links/open_link.dart';
 import '../feed/feed_screen.dart';
+import '../future/capsule_screen.dart';
 import '../feed/video_page.dart' show feedClean;
 import '../inbox/chat_screen.dart';
 import '../inbox/inbox_screen.dart';
@@ -166,6 +167,13 @@ class _HomeShellState extends State<_HomeShell> {
     final callId = tap.callId;
     if (callId != null) {
       _ring(callId, name: tap.title);
+      return;
+    }
+    final capsuleId = tap.capsuleId;
+    if (capsuleId != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => CapsuleScreen(capsuleId: capsuleId)),
+      );
       return;
     }
     final conversationId = tap.conversationId;

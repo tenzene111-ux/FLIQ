@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import '../models/caption.dart';
+import '../models/capsule.dart';
 import '../models/comment.dart';
 import '../models/discover.dart';
 import '../models/creator.dart';
@@ -636,6 +637,118 @@ class FliqApi {
     final status = await client.putToUrl(slot['uploadUrl'] as String, file);
     if (status < 200 || status >= 300) {
       throw ApiException(status, "That didn't send. Try again.");
+    }
+    return (slot['publicUrl'] as String, slot['mediaType'] as String);
+  }
+
+  // ---- FLIQ FUTURE: time capsules ----
+
+  /// [box] is 'mine', 'shared' (you can add to it), 'received' (made for
+  /// you) or 'public'; [user] narrows public capsules to one profile.
+  Future<List<TimeCapsule>> capsules(String box, {String? user}) async {
+    final data = await client.get(
+      '/capsules',
+      query: {'box': box, 'user': ?user},
+    );
+    return ((data['capsules'] as List?) ?? const [])
+        .map((c) => TimeCapsule.fromJson((c as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  TimeCapsule _capsuleFrom(Map<String, dynamic> data) =>
+      TimeCapsule.fromJson((data['capsule'] as Map).cast<String, dynamic>());
+
+  Future<TimeCapsule> capsule(String id) async =>
+      _capsuleFrom(await client.get('/capsules/$id'));
+
+  /// Seals a capsule. [items] are notes ({kind: text, text}) and files
+  /// ({kind, url} from [uploadCapsuleMedia]); [people] maps usernames to
+  /// their part.
+  Future<TimeCapsule> createCapsule({
+    required String title,
+    CapsuleOccasion? occasion,
+    required List<Map<String, String>> items,
+    required CapsuleAudience audience,
+    required DateTime unlockAt,
+    Map<String, CapsuleRole> people = const {},
+  }) async {
+    final data = await client.post(
+      '/capsules',
+      body: {
+        'title': title,
+        'occasion': ?occasion?.wire,
+        'items': items,
+        'audience': audience.wire,
+        'unlockAt': unlockAt.toUtc().toIso8601String(),
+        'people': [
+          for (final e in people.entries)
+            {'username': e.key, 'role': e.value.wire},
+        ],
+      },
+    );
+    return _capsuleFrom(data);
+  }
+
+  /// The owner changes a sealed capsule.
+  Future<TimeCapsule> updateCapsule(
+    String id, {
+    DateTime? unlockAt,
+    CapsuleAudience? audience,
+    Map<String, CapsuleRole> addPeople = const {},
+    List<String> removePeople = const [],
+    Map<String, CapsuleRole> setRoles = const {},
+  }) async {
+    final data = await client.patch(
+      '/capsules/$id',
+      body: {
+        if (unlockAt != null) 'unlockAt': unlockAt.toUtc().toIso8601String(),
+        'audience': ?audience?.wire,
+        if (addPeople.isNotEmpty)
+          'addPeople': [
+            for (final e in addPeople.entries)
+              {'username': e.key, 'role': e.value.wire},
+          ],
+        if (removePeople.isNotEmpty) 'removePeople': removePeople,
+        if (setRoles.isNotEmpty)
+          'setRoles': [
+            for (final e in setRoles.entries)
+              {'username': e.key, 'role': e.value.wire},
+          ],
+      },
+    );
+    return _capsuleFrom(data);
+  }
+
+  /// Adds a note or file to a sealed capsule (owner or contributor).
+  Future<TimeCapsule> addCapsuleItem(
+    String id,
+    Map<String, String> item,
+  ) async => _capsuleFrom(await client.post('/capsules/$id/items', body: item));
+
+  /// Takes something back out of a sealed capsule.
+  Future<TimeCapsule> removeCapsuleItem(String id, String itemId) async =>
+      _capsuleFrom(await client.delete('/capsules/$id/items/$itemId'));
+
+  /// Cancels a sealed capsule (its people are told) or deletes an open one.
+  Future<void> deleteCapsule(String id) async {
+    await client.delete('/capsules/$id');
+  }
+
+  /// Takes yourself off a capsule someone invited you to.
+  Future<void> leaveCapsule(String id) async {
+    await client.post('/capsules/$id/leave', body: const {});
+  }
+
+  /// Uploads a capsule's photo, video or audio clip; returns its link and
+  /// kind (image, video or audio).
+  Future<(String, String)> uploadCapsuleMedia(UploadFile file) async {
+    final slot = await client.post(
+      '/uploads/direct',
+      body: {'kind': 'capsule', 'contentType': file.contentType},
+    );
+    final status = await client.putToUrl(slot['uploadUrl'] as String, file);
+    if (status < 200 || status >= 300) {
+      throw ApiException(status, "The upload didn't go through. Try again.");
     }
     return (slot['publicUrl'] as String, slot['mediaType'] as String);
   }

@@ -1,3 +1,5 @@
+import '../future/future_screen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -142,6 +144,19 @@ class CreateScreen extends StatelessWidget {
                   subtitle: 'Keep editing videos you saved',
                   cta: 'Open',
                   onTap: () => _drafts(context),
+                ),
+                _Option(
+                  key: const Key('create_future'),
+                  icon: Icons.hourglass_top_rounded,
+                  title: 'Time capsule',
+                  subtitle:
+                      'Seal a video, photo or note to open on a future date',
+                  cta: 'Open',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const FutureScreen(),
+                    ),
+                  ),
                 ),
                 _Option(
                   key: const Key('create_live'),

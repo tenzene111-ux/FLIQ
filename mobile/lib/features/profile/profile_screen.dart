@@ -16,6 +16,7 @@ import '../inbox/chat_screen.dart';
 import '../feed/video_grid.dart';
 import '../feed/video_pager_screen.dart';
 import '../creator/creator_screen.dart';
+import '../future/profile_capsules.dart';
 import '../settings/edit_profile_screen.dart';
 import '../settings/settings_screen.dart';
 import '../../core/ui/fliq_widgets.dart';
@@ -382,6 +383,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       style: const TextStyle(fontSize: 15, height: 1.35),
                     ),
                   ),
+                ProfileCapsulesChip(username: p.user.username),
               ],
             ),
           ),

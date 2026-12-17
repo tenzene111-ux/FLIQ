@@ -13,6 +13,9 @@ class PushTap {
   String? get conversationId =>
       data['kind'] == 'message' ? data['conversationId'] as String? : null;
 
+  /// Set when a FLIQ FUTURE time capsule just opened.
+  String? get capsuleId => data['capsuleId'] as String?;
+
   /// Set when the push is a call ringing.
   String? get callId => data['callId'] as String?;
 }

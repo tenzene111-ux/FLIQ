@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { isValidUsername } from "@/lib/utils";
+import { beforeAccountDeleted } from "@/lib/capsule-routes";
 import { PUBLIC_USER_SELECT, clearSession } from "@/lib/auth";
 import { deleteAuthUser, softly } from "@/lib/supabase-auth";
 
@@ -63,6 +64,9 @@ export const PATCH = withAuth(async (req: NextRequest, { user }) => {
 
 export const DELETE = withAuth(async (_req, { user }) => {
   const { authUserId } = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, select: { authUserId: true } });
+  // Time capsules: sealed ones are cancelled (their people are told) and
+  // their stored files removed before the account's rows go.
+  await softly("tidy time capsules", () => beforeAccountDeleted(user.id));
   await prisma.user.delete({ where: { id: user.id } });
   // The sign-in goes too, so the deleted account can't be used from the app.
   await softly("delete sign-in", () => deleteAuthUser(authUserId));

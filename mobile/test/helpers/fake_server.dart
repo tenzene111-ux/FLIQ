@@ -48,6 +48,11 @@ class FakeFliqServer {
 
   /// Replies under a comment id, for "View replies".
   Map<String, List<Map<String, dynamic>>> replies = {};
+
+  /// FLIQ FUTURE capsules on the server, and whether Activity shows one
+  /// that just opened.
+  final capsules = <Map<String, dynamic>>[];
+  bool capsuleNotification = false;
   bool realtimeEnabled = false;
   bool creatorJoined = false;
   final chat = <Map<String, dynamic>>[
@@ -565,6 +570,135 @@ class FakeFliqServer {
       }
     }
     if (path == '/uploads/direct' &&
+        (jsonDecode(r.body) as Map)['kind'] == 'capsule') {
+      final type = (jsonDecode(r.body) as Map)['contentType'] as String;
+      final n = hits('POST', '/uploads/direct').length;
+      return json({
+        'uploadUrl': 'https://r2.test/put/capsule',
+        'publicUrl': 'https://media.test/capsules/u1/$n',
+        'mediaType': type.startsWith('video')
+            ? 'video'
+            : type.startsWith('audio')
+            ? 'audio'
+            : 'image',
+      });
+    }
+    Map<String, dynamic> capsuleItem(Map item, String id) => {
+      'id': id,
+      'kind': item['kind'],
+      'text': item['text'],
+      'url': item['url'],
+      'addedBy': userJson(),
+      'mine': true,
+    };
+    if (path == '/capsules' && r.method == 'POST') {
+      final b = jsonDecode(r.body) as Map<String, dynamic>;
+      final people = (b['people'] as List).cast<Map>();
+      final items = (b['items'] as List).cast<Map>();
+      final c = <String, dynamic>{
+        'id': 'cap${capsules.length + 1}',
+        'title': b['title'],
+        'occasion': b['occasion'],
+        'audience': b['audience'],
+        'unlockAt': b['unlockAt'],
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+        'locked': true,
+        'isMine': true,
+        'myRole': 'owner',
+        'canAdd': true,
+        'itemCount': items.length,
+        'items': [
+          for (var i = 0; i < items.length; i++) capsuleItem(items[i], 'i$i'),
+        ],
+        'people': [
+          for (final p in people)
+            {
+              'user': userJson(
+                id: 'id-${p['username']}',
+                username: p['username'],
+              ),
+              'role': p['role'],
+            },
+        ],
+        'owner': userJson(),
+      };
+      capsules.add(c);
+      return json({'capsule': c}, 201);
+    }
+    if (path == '/capsules') {
+      final box = r.url.queryParameters['box'];
+      final user = r.url.queryParameters['user'];
+      return json({
+        'capsules': [
+          for (final c in capsules)
+            if (switch (box) {
+              'mine' => c['isMine'] == true,
+              'shared' => c['myRole'] == 'contributor',
+              'received' => c['isMine'] != true && c['myRole'] != 'contributor',
+              _ =>
+                c['audience'] == 'public' &&
+                    (user == null || (c['owner'] as Map)['username'] == user),
+            })
+              c,
+        ],
+      });
+    }
+    if (path.startsWith('/capsules/')) {
+      final parts = path.split('/');
+      final id = parts[2];
+      final c = capsules.where((c) => c['id'] == id).firstOrNull;
+      if (c == null) return json({'error': 'Capsule not found'}, 404);
+      final items = (c['items'] as List?) ?? [];
+      if (parts.length == 4 && parts[3] == 'leave') {
+        capsules.remove(c);
+        return json({'ok': true});
+      }
+      if (parts.length >= 4 && parts[3] == 'items') {
+        if (r.method == 'POST') {
+          final item = jsonDecode(r.body) as Map;
+          items.add(capsuleItem(item, 'i${items.length + 10}'));
+        } else {
+          items.removeWhere((i) => (i as Map)['id'] == parts[4]);
+        }
+        c['items'] = items;
+        c['itemCount'] = items.length;
+        return json({'capsule': c}, r.method == 'POST' ? 201 : 200);
+      }
+      if (r.method == 'PATCH') {
+        final b = jsonDecode(r.body) as Map<String, dynamic>;
+        if (b['unlockAt'] != null) c['unlockAt'] = b['unlockAt'];
+        if (b['audience'] != null) c['audience'] = b['audience'];
+        final people = ((c['people'] as List?) ?? []).cast<Map>().toList();
+        for (final p in ((b['addPeople'] as List?) ?? []).cast<Map>()) {
+          people.add({
+            'user': userJson(
+              id: 'id-${p['username']}',
+              username: p['username'],
+            ),
+            'role': p['role'],
+          });
+        }
+        final removed = ((b['removePeople'] as List?) ?? []).cast<String>();
+        people.removeWhere(
+          (p) => removed.contains((p['user'] as Map)['username']),
+        );
+        for (final s in ((b['setRoles'] as List?) ?? []).cast<Map>()) {
+          for (final p in people) {
+            if ((p['user'] as Map)['username'] == s['username']) {
+              p['role'] = s['role'];
+            }
+          }
+        }
+        c['people'] = people;
+        return json({'capsule': c});
+      }
+      if (r.method == 'DELETE') {
+        capsules.remove(c);
+        return json({'ok': true, 'cancelled': c['locked'] == true});
+      }
+      return json({'capsule': c});
+    }
+    if (path == '/uploads/direct' &&
         (jsonDecode(r.body) as Map)['kind'] == 'chat') {
       final type = (jsonDecode(r.body) as Map)['contentType'] as String;
       return json({
@@ -581,6 +715,20 @@ class FakeFliqServer {
     if (path == '/notifications') {
       return json({
         'notifications': [
+          if (capsuleNotification)
+            {
+              'id': 'n-cap',
+              'type': 'capsule',
+              'isRead': false,
+              'createdAt': '2026-12-12T09:30:00Z',
+              'commentText': 'For 2030',
+              'actor': userJson(id: 'id-bob', username: 'bob'),
+              'secondActor': null,
+              'othersCount': 0,
+              'video': null,
+              'liveStream': null,
+              'capsuleId': 'cap-open',
+            },
           {
             'id': 'n1',
             'type': 'follow',

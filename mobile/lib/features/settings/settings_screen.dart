@@ -32,7 +32,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         title: const Text('Delete your account?'),
         content: const Text(
           'This permanently deletes your profile, videos, comments, messages '
-          'and coins. It can\'t be undone.',
+          'and coins. Time capsules you made are deleted too, even ones that '
+          "haven't opened yet (the people they were for are told). It can't "
+          'be undone.',
         ),
         actions: [
           TextButton(

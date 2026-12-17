@@ -24,6 +24,8 @@ const schema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("sound"), contentType: z.string() }),
   // A photo, video or voice message sent in a chat (then POST the message).
   z.object({ kind: z.literal("chat"), contentType: z.string() }),
+  // A photo, video or audio clip sealed in a FLIQ FUTURE time capsule.
+  z.object({ kind: z.literal("capsule"), contentType: z.string() }),
 ]);
 
 export const POST = withAuth(async (req, { user }) => {
@@ -62,6 +64,17 @@ export const POST = withAuth(async (req, { user }) => {
         : contentType === "image/gif"
           ? "gif"
           : "image";
+    return jsonOk({ ...upload, mediaType });
+  }
+
+  if (parsed.data.kind === "capsule") {
+    const { contentType } = parsed.data;
+    if (!isR2Enabled()) return jsonError("Direct capsule uploads are off", 404);
+    if (![...ALLOWED_IMAGE_TYPES, ...ALLOWED_VIDEO_TYPES, ...ALLOWED_AUDIO_TYPES].includes(contentType)) {
+      return jsonError("Unsupported file type", 415);
+    }
+    const upload = await signImageUpload("capsules", user.id, contentType);
+    const mediaType = contentType.startsWith("video/") ? "video" : contentType.startsWith("audio/") ? "audio" : "image";
     return jsonOk({ ...upload, mediaType });
   }
 

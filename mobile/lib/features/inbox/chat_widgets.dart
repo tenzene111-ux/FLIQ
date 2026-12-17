@@ -11,6 +11,7 @@ import 'package:video_player/video_player.dart';
 import '../../core/models/inbox.dart';
 import '../../core/networking/api_client.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../future/capsule_screen.dart';
 
 /// Quick reactions shown above a long-pressed message.
 const chatReactions = ['❤️', '😂', '👍', '😮', '😢', '🔥'];
@@ -139,6 +140,9 @@ class ChatBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final m = message;
     final maxWidth = MediaQuery.sizeOf(context).width * 0.76;
+    if (m.type == 'capsule' && !m.isDeleted) {
+      return CapsuleMessageCard(message: m, mine: mine, maxWidth: maxWidth);
+    }
     final photo = m.isMedia && (m.type == 'image' || m.type == 'gif');
     final video = m.isMedia && m.type == 'video';
     final voice = m.isMedia && m.type == 'audio';
@@ -394,6 +398,76 @@ class ChatBubble extends StatelessWidget {
                       ),
                   ],
                 ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// "A time capsule opened": a FLIQ FUTURE capsule delivered into the chat.
+class CapsuleMessageCard extends StatelessWidget {
+  const CapsuleMessageCard({
+    super.key,
+    required this.message,
+    required this.mine,
+    required this.maxWidth,
+  });
+
+  final ChatMessage message;
+  final bool mine;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = message.capsuleId;
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        key: Key('capsule_message_${message.id}'),
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          gradient: FliqColors.brandGradient,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_open_rounded, color: Colors.white, size: 18),
+                SizedBox(width: 6),
+                Text(
+                  'A time capsule opened',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message.text ?? '',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 8),
+            if (id != null)
+              FilledButton.tonal(
+                key: Key('capsule_message_open_${message.id}'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => CapsuleScreen(capsuleId: id),
+                  ),
+                ),
+                child: Text(mine ? 'See it' : 'Open it'),
+              )
+            else
+              const Text(
+                'This capsule was deleted.',
+                style: TextStyle(color: Colors.white70),
               ),
           ],
         ),
