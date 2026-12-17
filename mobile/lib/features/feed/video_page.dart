@@ -10,6 +10,7 @@ import '../../core/models/caption.dart';
 import '../../core/models/comment.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
+import '../../core/ui/fliq_icons.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/safety.dart';
 import '../create/create_screen.dart' show startRemix;
@@ -477,6 +478,8 @@ class _VideoPageState extends State<VideoPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Room for the floating tab bar when the feed draws under it.
+    final lift = MediaQuery.paddingOf(context).bottom;
     return GestureDetector(
       onTap: _togglePause,
       onDoubleTapDown: (d) => _lastDoubleTap = d.localPosition,
@@ -508,12 +511,12 @@ class _VideoPageState extends State<VideoPage> {
               onDone: () => setState(() => _hearts.remove(h)),
             ),
           const _BottomShade(),
-          Positioned(right: 10, bottom: 20, child: _rail()),
+          Positioned(right: 8, bottom: 12 + lift, child: _rail()),
           if (v.captions.isNotEmpty && _player != null)
             Positioned(
               left: 24,
               right: 80,
-              bottom: 170,
+              bottom: 170 + lift,
               child: IgnorePointer(
                 child: ValueListenableBuilder<VideoPlayerValue>(
                   valueListenable: _player!,
@@ -558,7 +561,7 @@ class _VideoPageState extends State<VideoPage> {
                 onAnswer: _openComments,
               ),
             ),
-          Positioned(left: 12, right: 72, bottom: 20, child: _caption()),
+          Positioned(left: 14, right: 76, bottom: 22 + lift, child: _caption()),
         ],
       ),
     );
@@ -641,8 +644,10 @@ class _VideoPageState extends State<VideoPage> {
                       height: 22,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: FliqColors.magenta,
-                        border: Border.all(color: Colors.black, width: 2),
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFFA855F7), FliqColors.pink],
+                        ),
+                        border: Border.all(color: Colors.white, width: 1.5),
                       ),
                       child: const Icon(
                         Icons.add,
@@ -657,8 +662,9 @@ class _VideoPageState extends State<VideoPage> {
         ),
         const SizedBox(height: 22),
         _RailButton(
-          icon: v.isLiked ? Icons.favorite : Icons.favorite_border,
-          color: v.isLiked ? FliqColors.danger : Colors.white,
+          glyph: FliqGlyph.heart,
+          filled: v.isLiked,
+          gradient: v.isLiked ? _likeGradient : null,
           count: v.likes,
           label: v.isLiked ? 'Unlike' : 'Like',
           onTap: _toggleLike,
@@ -666,32 +672,33 @@ class _VideoPageState extends State<VideoPage> {
         ),
         if (v.allowComments)
           _RailButton(
-            icon: Icons.chat_bubble_outline_rounded,
+            glyph: FliqGlyph.comment,
             count: v.comments,
             label: 'Comments',
             onTap: _openComments,
           ),
         _RailButton(
-          icon: Icons.repeat_rounded,
+          glyph: FliqGlyph.repost,
           color: v.isReposted ? FliqColors.cyan : Colors.white,
           count: v.reposts,
           label: v.isReposted ? 'Remove repost' : 'Repost',
           onTap: _toggleRepost,
         ),
         _RailButton(
-          icon: Icons.share_outlined,
+          glyph: FliqGlyph.share,
           count: v.shares,
           label: 'Share',
           onTap: _share,
         ),
         _RailButton(
-          icon: v.isSaved ? Icons.bookmark : Icons.bookmark_border,
+          glyph: FliqGlyph.bookmark,
+          filled: v.isSaved,
           color: v.isSaved ? FliqColors.warning : Colors.white,
           count: v.saves,
           label: v.isSaved ? 'Unsave' : 'Save',
           onTap: _toggleSave,
         ),
-        _RailButton(icon: Icons.more_horiz, label: 'More', onTap: _openMore),
+        _RailButton(glyph: FliqGlyph.more, label: 'More', onTap: _openMore),
       ],
     );
   }
@@ -732,10 +739,13 @@ class _VideoPageState extends State<VideoPage> {
                   ),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(FliqSizes.pill),
+                    color: v.isFollowingAuthor
+                        ? Colors.transparent
+                        : const Color(0x29FFFFFF),
                     border: Border.all(
                       color: v.isFollowingAuthor
                           ? Colors.white30
-                          : Colors.white,
+                          : const Color(0x38FFFFFF),
                     ),
                   ),
                   child: Text(
@@ -826,28 +836,40 @@ class _VideoPageState extends State<VideoPage> {
   }
 }
 
-/// A round, see-through button with an optional count under it.
+/// A side button in the Glass look: a thin icon with a soft shadow (no
+/// circle behind it) and the count under it.
 class _RailButton extends StatelessWidget {
   const _RailButton({
-    required this.icon,
+    required this.glyph,
     required this.label,
     required this.onTap,
     this.count,
     this.color = Colors.white,
+    this.filled = false,
+    this.gradient,
     this.popKey,
   });
-  final IconData icon;
+  final FliqGlyph glyph;
   final String label;
   final VoidCallback onTap;
   final int? count;
   final Color color;
+  final bool filled;
+  final Gradient? gradient;
 
   /// When this changes to true the icon pops (used for likes).
   final bool? popKey;
 
   @override
   Widget build(BuildContext context) {
-    Widget i = Icon(icon, size: 26, color: color);
+    Widget i = FliqIcon(
+      glyph,
+      size: 31,
+      color: color,
+      filled: filled,
+      gradient: gradient,
+      shadow: true,
+    );
     if (popKey == true) {
       i = TweenAnimationBuilder<double>(
         key: const ValueKey('liked'),
@@ -860,44 +882,45 @@ class _RailButton extends StatelessWidget {
     }
     final n = count ?? 0;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: 14),
       child: Semantics(
         button: true,
         label: label,
         child: GestureDetector(
           onTap: onTap,
           behavior: HitTestBehavior.opaque,
-          child: Column(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: Color(0x40000000),
-                ),
-                alignment: Alignment.center,
-                child: i,
-              ),
-              if (n > 0) ...[
-                const SizedBox(height: 4),
-                Text(
-                  formatCount(n),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    shadows: [Shadow(blurRadius: 4, color: Colors.black54)],
+          child: SizedBox(
+            width: 52,
+            child: Column(
+              children: [
+                SizedBox(height: 38, child: Center(child: i)),
+                if (n > 0) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    formatCount(n),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      shadows: [Shadow(blurRadius: 6, color: Colors.black54)],
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 }
+
+/// A liked heart: FLIQ's pink-to-purple.
+const _likeGradient = LinearGradient(
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+  colors: [Color(0xFFFF4D8D), Color(0xFFD946EF)],
+);
 
 class _BottomShade extends StatelessWidget {
   const _BottomShade();
