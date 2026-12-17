@@ -15,8 +15,12 @@ abstract class TokenStorage {
   Future<void> saveSupabaseSession(SupabaseSession? session);
   Future<SupabaseSession?> readSupabaseSession();
 
-  /// Signs out: removes both.
+  /// Signs out: removes both (the saved accounts list stays).
   Future<void> clear();
+
+  /// Accounts signed in on this phone, for switching (JSON).
+  Future<String?> readAccounts();
+  Future<void> saveAccounts(String json);
 }
 
 class SecureTokenStorage implements TokenStorage {
@@ -26,6 +30,14 @@ class SecureTokenStorage implements TokenStorage {
   final FlutterSecureStorage _storage;
   static const _key = 'fliq_session_token';
   static const _supabaseKey = 'fliq_supabase_session';
+  static const _accountsKey = 'fliq_saved_accounts';
+
+  @override
+  Future<String?> readAccounts() => _storage.read(key: _accountsKey);
+
+  @override
+  Future<void> saveAccounts(String json) =>
+      _storage.write(key: _accountsKey, value: json);
 
   @override
   Future<void> saveToken(String token) =>

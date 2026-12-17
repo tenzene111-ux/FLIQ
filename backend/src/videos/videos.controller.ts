@@ -5,6 +5,7 @@ import { prisma } from '../prisma/client.js';
 import { apiError, currentUser, requireUser } from '../auth/session.js';
 import { checkRateLimit, extractMentions, queryParam } from '../common/http.js';
 import { checkPost, autoReport, blockedMessage } from '../core/moderation.js';
+import { commentMatchesFilter, parseKeywordList } from '../core/ranking.js';
 import { commentInclude, serializeComment } from '../core/serialize.js';
 
 // Ports of the website's /api/videos/[id]/{like,view,share,comments} routes,
@@ -116,7 +117,15 @@ export class VideosController {
       const restricted = await prisma.restrictedUser.findMany({ where: { userId: video.userId }, select: { restrictedId: true } });
       hiddenAuthorIds = new Set(restricted.map((r) => r.restrictedId).filter((rid) => rid !== viewer?.id));
     }
-    const visible = comments.filter((c) => !hiddenAuthorIds.has(c.userId));
+    // The creator's comment filters (same as the website).
+    let filters: string[] = [];
+    if (video && viewer?.id !== video.userId) {
+      const s = await prisma.userSettings.findUnique({ where: { userId: video.userId }, select: { commentFilters: true } });
+      filters = parseKeywordList(s?.commentFilters);
+    }
+    const visible = comments.filter(
+      (c) => !hiddenAuthorIds.has(c.userId) && (c.userId === viewer?.id || !commentMatchesFilter(c.text, filters)),
+    );
     return { comments: visible.map(serializeComment) };
   }
 

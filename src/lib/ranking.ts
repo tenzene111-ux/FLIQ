@@ -88,6 +88,25 @@ export function matchesKeywordFilter(caption: string, hashtags: string[], filter
   });
 }
 
+/** Parses a JSON list of keywords from settings; bad data means none. */
+export function parseKeywordList(raw: string | null | undefined): string[] {
+  try {
+    const list = JSON.parse(raw || "[]");
+    return Array.isArray(list) ? list.filter((k): k is string => typeof k === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A comment containing one of a creator's filtered words (case-insensitive). */
+export function commentMatchesFilter(text: string, filters: string[]): boolean {
+  const lower = text.toLowerCase();
+  return filters.some((raw) => {
+    const kw = raw.trim().toLowerCase();
+    return kw.length > 0 && lower.includes(kw);
+  });
+}
+
 /**
  * Round-robins a scored page by author so the same creator doesn't appear
  * twice in a row. Only reorders within the given items — never changes

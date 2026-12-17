@@ -19,6 +19,7 @@ import 'draft_json.dart';
 import 'drafts.dart';
 import 'edit_commands.dart';
 import 'edit_draft.dart';
+import '../feed/poll_sticker.dart';
 import 'effects.dart';
 import 'filters.dart';
 import 'live_look.dart';
@@ -1254,6 +1255,40 @@ class _EditorScreenState extends State<EditorScreen> {
     return '$m:$sec';
   }
 
+  /// Adds, edits or removes the poll / question sticker.
+  Future<void> _pollTool() async {
+    if (d.poll != null) {
+      final pick = await showModalBottomSheet<String>(
+        context: context,
+        builder: (sheet) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Edit poll'),
+                onTap: () => Navigator.of(sheet).pop('edit'),
+              ),
+              ListTile(
+                key: const Key('poll_remove'),
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('Remove poll'),
+                onTap: () => Navigator.of(sheet).pop('remove'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (pick == 'remove') {
+        setState(() => d.poll = null);
+        return;
+      }
+      if (pick != 'edit' || !mounted) return;
+    }
+    final poll = await showPollEditor(context, current: d.poll);
+    if (poll != null && mounted) setState(() => d.poll = poll);
+  }
+
   @override
   Widget build(BuildContext context) {
     final filter = filterById(d.filterId);
@@ -1273,8 +1308,24 @@ class _EditorScreenState extends State<EditorScreen> {
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(14),
                           child: LayoutBuilder(
-                            builder: (context, box) =>
+                            builder: (context, box) => Stack(
+                              fit: StackFit.expand,
+                              children: [
                                 _canvas(box.biggest, filter),
+                                // Viewers will see the poll here (not
+                                // burned into the video; they can tap it).
+                                if (d.poll != null)
+                                  Align(
+                                    alignment: const Alignment(0, -0.4),
+                                    child: GestureDetector(
+                                      onTap: _pollTool,
+                                      child: FittedBox(
+                                        child: PollSticker(poll: d.poll!),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -1464,6 +1515,13 @@ class _EditorScreenState extends State<EditorScreen> {
                           icon: Icons.person_outline,
                           label: 'Green screen',
                           onTap: _greenScreen,
+                        ),
+                        ToolButton(
+                          key: const Key('tool_poll'),
+                          icon: Icons.poll_outlined,
+                          label: 'Poll',
+                          active: d.poll != null,
+                          onTap: _pollTool,
                         ),
                       ],
                     ),

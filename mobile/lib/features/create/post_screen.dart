@@ -98,6 +98,7 @@ class _PostScreenState extends State<PostScreen> {
         duetOfId: d?.duetOf?.videoId,
         stitchOfId: d?.stitchOf?.videoId,
         replyToCommentId: d?.replyTo?.commentId,
+        poll: d?.poll?.toJson(),
         captions: d?.finalCaptions ?? const [],
         coverDataUrl: widget.coverPath == null
             ? null

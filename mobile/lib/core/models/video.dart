@@ -33,6 +33,7 @@ class FliqVideo {
     this.captions = const [],
     this.allowDownload = true,
     this.replyTo,
+    this.poll,
   });
 
   factory FliqVideo.fromJson(Map<String, dynamic> j) {
@@ -72,6 +73,7 @@ class FliqVideo {
       isReposted: (viewer['isReposted'] as bool?) ?? false,
       allowDownload: (j['allowDownload'] as bool?) ?? true,
       replyTo: VideoReplyTo.fromJson(j['replyTo']),
+      poll: VideoPoll.fromJson(j['poll']),
     );
   }
 
@@ -89,6 +91,9 @@ class FliqVideo {
 
   /// The comment this video answers ("reply with video"), if any.
   final VideoReplyTo? replyTo;
+
+  /// A poll or question sticker shown over the video.
+  final VideoPoll? poll;
 
   /// Auto captions (timed lines), shown over the video while it plays.
   final List<CaptionSegment> captions;
@@ -139,4 +144,50 @@ class VideoReplyTo {
   final String commentId;
   final String text;
   final String username;
+}
+
+/// A poll (2-4 options, live results) or a question (answers are comments).
+class VideoPoll {
+  VideoPoll({
+    required this.kind,
+    required this.question,
+    this.options = const [],
+    List<int>? counts,
+    this.myVote,
+  }) : counts = counts ?? List.filled(options.length, 0);
+
+  static VideoPoll? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final question = raw['question'];
+    if (question is! String) return null;
+    final options = [
+      for (final o in (raw['options'] as List?) ?? const []) '$o',
+    ];
+    final counts = [
+      for (final c in (raw['counts'] as List?) ?? const [])
+        (c as num?)?.toInt() ?? 0,
+    ];
+    return VideoPoll(
+      kind: raw['kind'] == 'question' ? 'question' : 'poll',
+      question: question,
+      options: options,
+      counts: counts.length == options.length ? counts : null,
+      myVote: (raw['myVote'] as num?)?.toInt(),
+    );
+  }
+
+  final String kind;
+  final String question;
+  final List<String> options;
+  List<int> counts;
+  int? myVote;
+
+  bool get isQuestion => kind == 'question';
+  int get total => counts.fold(0, (a, b) => a + b);
+
+  Map<String, dynamic> toJson() => {
+    'kind': kind,
+    'question': question,
+    if (!isQuestion) 'options': options,
+  };
 }

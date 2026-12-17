@@ -848,3 +848,87 @@ class _Header extends StatelessWidget {
     ),
   );
 }
+
+/// Comments on your videos with these words are hidden from everyone but the
+/// person who wrote them (like TikTok's "Filter keywords" for comments).
+class CommentFiltersScreen extends StatefulWidget {
+  const CommentFiltersScreen({super.key});
+  @override
+  State<CommentFiltersScreen> createState() => _CommentFiltersState();
+}
+
+class _CommentFiltersState extends _SettingsPageState<CommentFiltersScreen> {
+  final _word = TextEditingController();
+
+  @override
+  void dispose() {
+    _word.dispose();
+    super.dispose();
+  }
+
+  List<String> get _words {
+    final raw = settings?['commentFilters'];
+    try {
+      final list = raw is String ? jsonDecode(raw) : raw;
+      return [for (final k in (list is List ? list : const [])) '$k'];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => page('Comment Filters', () {
+    final words = _words;
+    return [
+      const Padding(
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+        child: Text(
+          'Comments on your videos that contain these words are hidden. '
+          'The person who wrote one still sees it, so they won\'t know.',
+          style: TextStyle(color: FliqColors.muted2, fontSize: 13),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+        child: TextField(
+          key: const Key('comment_filter_input'),
+          controller: _word,
+          maxLength: 60,
+          decoration: InputDecoration(
+            hintText: 'Add a word',
+            suffixIcon: IconButton(
+              key: const Key('comment_filter_add'),
+              icon: const Icon(Icons.add),
+              onPressed: () {
+                final w = _word.text.trim();
+                _word.clear();
+                if (w.isEmpty || words.contains(w) || words.length >= 50) {
+                  return;
+                }
+                update({
+                  'commentFilters': [...words, w],
+                });
+              },
+            ),
+          ),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final w in words)
+              InputChip(
+                label: Text(w),
+                onDeleted: () => update({
+                  'commentFilters': words.where((x) => x != w).toList(),
+                }),
+              ),
+          ],
+        ),
+      ),
+    ];
+  });
+}

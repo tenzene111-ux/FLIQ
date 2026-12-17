@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../networking/api_exception.dart';
 import 'auth_repository.dart';
 import 'fliq_user.dart';
+import 'saved_accounts.dart';
 
 enum AuthStatus { unknown, authenticated, unauthenticated }
 
@@ -27,11 +28,73 @@ class AuthState extends ChangeNotifier {
   /// screen uses it to stop pushes to this phone).
   Future<void> Function()? beforeLogout;
 
+  /// Other accounts signed in on this phone (switch without a password).
+  List<SavedAccount> accounts = const [];
+
+  /// Saved accounts other than the signed-in one.
+  List<SavedAccount> get otherAccounts =>
+      accounts.where((a) => a.userId != user?.id).toList();
+
   Future<void> bootstrap() async {
     user = await repository.fetchCurrentUser();
     status = user != null
         ? AuthStatus.authenticated
         : AuthStatus.unauthenticated;
+    await _remember();
+    notifyListeners();
+  }
+
+  Future<void> _remember() async {
+    try {
+      if (user != null) await repository.rememberCurrent(user!);
+      accounts = await repository.savedAccounts();
+    } catch (_) {
+      // Switching accounts is a convenience; never block sign-in on it.
+    }
+  }
+
+  Future<void> _leaveCurrent() async {
+    final hook = beforeLogout;
+    beforeLogout = null;
+    if (hook != null) {
+      try {
+        await hook().timeout(const Duration(seconds: 5));
+      } catch (_) {}
+    }
+    await _remember();
+  }
+
+  /// Signs in as another saved account. False (and [error]) if that
+  /// account's session has ended; it is then removed from the list.
+  Future<bool> switchTo(SavedAccount account) async {
+    if (account.userId == user?.id) return true;
+    if (status == AuthStatus.authenticated) await _leaveCurrent();
+    status = AuthStatus.unknown;
+    notifyListeners();
+    await repository.useAccount(account);
+    user = await repository.fetchCurrentUser();
+    if (user == null) {
+      await repository.logout();
+      await repository.forget(account.userId);
+      accounts = await repository.savedAccounts();
+      error = 'That session ended. Sign in to @${account.username} again.';
+      status = AuthStatus.unauthenticated;
+      notifyListeners();
+      return false;
+    }
+    error = null;
+    status = AuthStatus.authenticated;
+    await _remember();
+    notifyListeners();
+    return true;
+  }
+
+  /// Keeps this account saved and shows the sign-in screen for another.
+  Future<void> addAccount() async {
+    await _leaveCurrent();
+    await repository.logout();
+    user = null;
+    status = AuthStatus.unauthenticated;
     notifyListeners();
   }
 
@@ -67,6 +130,7 @@ class AuthState extends ChangeNotifier {
       if (signedIn == null) return false; // closed the sign-in page
       user = signedIn;
       status = AuthStatus.authenticated;
+      await _remember();
       return true;
     } on ApiException catch (e) {
       error = e.message;
@@ -96,7 +160,15 @@ class AuthState extends ChangeNotifier {
         // Signing out must work offline too.
       }
     }
+    final leaving = user?.id;
     await repository.logout();
+    // Signing out removes this account from the switch list too.
+    if (leaving != null) {
+      try {
+        await repository.forget(leaving);
+        accounts = await repository.savedAccounts();
+      } catch (_) {}
+    }
     user = null;
     status = AuthStatus.unauthenticated;
     notifyListeners();
@@ -109,6 +181,7 @@ class AuthState extends ChangeNotifier {
     try {
       user = await action();
       status = AuthStatus.authenticated;
+      await _remember();
       return true;
     } on ApiException catch (e) {
       error = e.message;

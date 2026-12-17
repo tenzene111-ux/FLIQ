@@ -5,6 +5,7 @@ import { jsonError, jsonOk, withErrorHandling, withAuth, checkRateLimit } from "
 import { checkPost, autoReport, blockedMessage } from "@/lib/moderation";
 import { commentInclude, serializeComment } from "@/lib/serialize";
 import { extractMentions } from "@/lib/utils";
+import { commentMatchesFilter, parseKeywordList } from "@/lib/ranking";
 
 export const GET = withErrorHandling<{ id: string }>(async (req, { params }) => {
   const viewer = await getCurrentUser();
@@ -28,7 +29,16 @@ export const GET = withErrorHandling<{ id: string }>(async (req, { params }) => 
     hiddenAuthorIds = new Set(restricted.map((r) => r.restrictedId).filter((id) => id !== viewer?.id));
   }
 
-  const visible = comments.filter((c) => !hiddenAuthorIds.has(c.userId));
+  // The creator's comment filters hide matching comments from everyone but
+  // the person who wrote them (and the creator, who can still see them).
+  let filters: string[] = [];
+  if (video && viewer?.id !== video.userId) {
+    const s = await prisma.userSettings.findUnique({ where: { userId: video.userId }, select: { commentFilters: true } });
+    filters = parseKeywordList(s?.commentFilters);
+  }
+  const visible = comments.filter(
+    (c) => !hiddenAuthorIds.has(c.userId) && (c.userId === viewer?.id || !commentMatchesFilter(c.text, filters))
+  );
   return jsonOk({ comments: visible.map(serializeComment) });
 });
 

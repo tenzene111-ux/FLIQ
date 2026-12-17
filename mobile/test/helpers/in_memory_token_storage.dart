@@ -7,6 +7,13 @@ class InMemoryTokenStorage implements TokenStorage {
   InMemoryTokenStorage([this._token, this.supabase]);
   String? _token;
   SupabaseSession? supabase;
+  String? accounts;
+
+  @override
+  Future<String?> readAccounts() async => accounts;
+
+  @override
+  Future<void> saveAccounts(String json) async => accounts = json;
 
   @override
   Future<void> saveToken(String token) async => _token = token;
