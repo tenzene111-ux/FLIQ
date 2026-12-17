@@ -480,11 +480,49 @@ model Conversation {
   avatarUrl String?
   /// The message pinned at the top of the chat.
   pinnedMessageId String?
+  /// A channel: a group where only the owner and admins post.
+  isChannel Boolean  @default(false)
+  description String?
+  /// Messages sent from now on disappear after this many seconds (null = off).
+  autoDeleteSeconds Int?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   participants ConversationParticipant[]
   messages     Message[]
+  calls        Call[]
+  scheduled    ScheduledMessage[]
+}
+
+/// A voice or video call in a one-to-one chat (carried by Agora).
+model Call {
+  id             String    @id @default(cuid())
+  conversationId String
+  callerId       String
+  type           String    // voice | video
+  status         String    @default("ringing") // ringing | active | ended | missed | declined
+  createdAt      DateTime  @default(now())
+  answeredAt     DateTime?
+  endedAt        DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+}
+
+/// A message waiting to be sent at a chosen time.
+model ScheduledMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  text           String
+  sendAt         DateTime
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([sendAt])
+  @@index([conversationId, senderId])
 }
 
 model ConversationParticipant {
@@ -523,6 +561,10 @@ model Message {
   editedAt        DateTime?
   /// Who first wrote a forwarded message (their name at forwarding time).
   forwardedFrom   String?
+  /// The call a "call" message is about.
+  callId          String?
+  /// The chat's auto-delete timer was on: the message disappears at this time.
+  expiresAt       DateTime?
   createdAt       DateTime @default(now())
 
   conversation  Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)

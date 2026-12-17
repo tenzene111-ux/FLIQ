@@ -11,6 +11,7 @@ import '../../core/links/deep_links.dart';
 import '../../core/networking/api_client.dart';
 import '../../core/push/push_messaging.dart';
 import '../../core/realtime/live_updates.dart';
+import '../calls/call_screen.dart';
 import '../create/create_screen.dart';
 import '../links/open_link.dart';
 import '../feed/feed_screen.dart';
@@ -60,6 +61,7 @@ class _HomeShellState extends State<_HomeShell> {
     super.initState();
     _startPush();
     _startLinks();
+    _listenForCalls();
     _screenTime = context.read<ScreenTime>()
       ..onAlert = (alert) {
         if (mounted) showScreenTimeAlert(context, alert);
@@ -117,8 +119,54 @@ class _HomeShellState extends State<_HomeShell> {
     }
   }
 
+  /// Calls already shown, so a live signal and a push don't ring twice.
+  final _shownCalls = <String>{};
+
+  /// Rings this phone when someone calls (while the app is open).
+  void _listenForCalls() {
+    final live = context.read<LiveUpdates>();
+    _subs.add(
+      live.signals.listen((s) {
+        if (s.event != 'call' || s.payload['status'] != 'ringing') return;
+        final myId = context.read<AuthState>().user?.id;
+        if (s.payload['callerId'] == myId) return;
+        final callId = s.payload['callId'] as String?;
+        if (callId != null) _ring(callId);
+      }),
+    );
+  }
+
+  Future<void> _ring(String callId, {String? name}) async {
+    if (!_shownCalls.add(callId) || !mounted) return;
+    var peerName = name ?? 'Someone';
+    String? avatar;
+    try {
+      final call = await context.read<FliqApi>().call(callId);
+      if (!mounted) return;
+      final chats = await context.read<FliqApi>().conversations();
+      for (final c in chats) {
+        if (c.id == call.conversationId) {
+          peerName = c.title;
+          avatar = c.avatarUrl;
+        }
+      }
+    } catch (_) {}
+    if (!mounted) return;
+    await showIncomingCall(
+      context,
+      callId: callId,
+      peerName: peerName,
+      peerAvatar: avatar,
+    );
+  }
+
   void _openTap(PushTap tap) {
     if (!mounted) return;
+    final callId = tap.callId;
+    if (callId != null) {
+      _ring(callId, name: tap.title);
+      return;
+    }
     final conversationId = tap.conversationId;
     if (conversationId != null) {
       Navigator.of(context).push(

@@ -5,6 +5,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module.js';
 import { websiteProxy } from './proxy/website-proxy.js';
+import { deliverDueScheduled, wipeExpiredMessages } from './core/messaging.js';
 
 export async function createApp() {
   const websiteUrl = process.env.WEBSITE_URL;
@@ -35,4 +36,12 @@ if (process.env.NODE_ENV !== 'test') {
   app.enableShutdownHooks();
   await app.listen(process.env.PORT ?? 4000, '0.0.0.0');
   console.log(`FLIQ API listening on ${process.env.PORT ?? 4000}, passing other routes to ${process.env.WEBSITE_URL}`);
+
+  // Every 30 seconds: send scheduled messages that are due, and wipe
+  // messages whose auto-delete time has passed.
+  setInterval(() => {
+    Promise.all([deliverDueScheduled(), wipeExpiredMessages()]).catch((err) =>
+      console.warn('Message timers failed:', err instanceof Error ? err.message : err),
+    );
+  }, 30_000).unref();
 }

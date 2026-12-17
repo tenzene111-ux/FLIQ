@@ -27,6 +27,7 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
     pinnedMessage: pinned ? serializeMessage(pinned) : null,
     pinned: participant.pinnedAt != null,
     archived: participant.archived,
+    autoDeleteSeconds: conversation.autoDeleteSeconds,
   };
 
   if (conversation.isSaved) {
@@ -40,6 +41,8 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
       conversation: {
         id: conversation.id,
         isGroup: true,
+        isChannel: conversation.isChannel,
+        description: conversation.description,
         name: conversation.name,
         avatarUrl: conversation.avatarUrl,
         isRequest: false,

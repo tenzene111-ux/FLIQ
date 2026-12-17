@@ -163,6 +163,18 @@ class _InboxScreenState extends State<InboxScreen>
               onTap: () => Navigator.of(sheet).pop('group'),
             ),
             ListTile(
+              key: const Key('new_channel'),
+              leading: const Icon(Icons.campaign_outlined),
+              title: const Text('New channel'),
+              onTap: () => Navigator.of(sheet).pop('channel'),
+            ),
+            ListTile(
+              key: const Key('find_channels'),
+              leading: const Icon(Icons.travel_explore_rounded),
+              title: const Text('Find channels'),
+              onTap: () => Navigator.of(sheet).pop('find'),
+            ),
+            ListTile(
               key: const Key('open_saved'),
               leading: const Icon(Icons.bookmark_outline_rounded),
               title: const Text('Saved Messages'),
@@ -178,6 +190,10 @@ class _InboxScreenState extends State<InboxScreen>
         await _push(const SearchScreen());
       case 'group':
         await _push(const NewGroupScreen());
+      case 'channel':
+        await _push(const NewChannelScreen());
+      case 'find':
+        await _push(const ChannelSearchScreen());
       case 'saved':
         await openSavedMessages(context);
         if (mounted) _loadChats();

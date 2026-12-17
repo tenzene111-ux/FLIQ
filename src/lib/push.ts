@@ -166,7 +166,8 @@ export async function pushForRow(kind: "notification" | "message", id: string) {
   return pushToUsers(recipients, {
     title,
     body: clip(preview),
-    data: { kind: "message", conversationId: m.conversationId },
+    // A call message rings: tapping it opens the incoming call.
+    data: { kind: "message", conversationId: m.conversationId, ...(m.type === "call" && m.callId ? { callId: m.callId } : {}) },
   });
 }
 

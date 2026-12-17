@@ -129,7 +129,12 @@ export async function listConversations<S extends Record<string, boolean>>(userI
       conversation: {
         include: {
           participants: { include: { user: { select: userSelect } } },
-          messages: { orderBy: { createdAt: "desc" }, take: 1, include: { sender: { select: { username: true } } } },
+          messages: {
+            where: notExpired(),
+            orderBy: { createdAt: "desc" },
+            take: 1,
+            include: { sender: { select: { username: true } } },
+          },
         },
       },
     },
@@ -152,12 +157,13 @@ export async function listConversations<S extends Record<string, boolean>>(userI
       const unreadCount = c.isSaved
         ? 0
         : await prisma.message.count({
-            where: { conversationId: p.conversationId, senderId: { not: userId }, createdAt: { gt: p.lastReadAt }, isDeleted: false },
+            where: { conversationId: p.conversationId, senderId: { not: userId }, createdAt: { gt: p.lastReadAt }, isDeleted: false, ...notExpired() },
           });
       return {
         id: p.conversationId,
         isGroup: c.isGroup,
         isSaved: c.isSaved,
+        isChannel: c.isChannel,
         name: c.isGroup ? c.name : c.isSaved ? "Saved Messages" : null,
         avatarUrl: c.isGroup ? c.avatarUrl : null,
         memberCount: c.isGroup ? c.participants.length : null,
@@ -210,4 +216,65 @@ export async function getOrCreateSavedConversation(userId: string): Promise<stri
     data: { isSaved: true, participants: { create: [{ userId, role: "owner" }] } },
   });
   return created.id;
+}
+
+/**
+ * Who may post and when a new message should disappear. In channels only
+ * the owner and admins post; a chat's auto-delete timer sets expiresAt.
+ */
+export async function sendRules(conversationId: string, role: string): Promise<{ error: string | null; expiresAt: Date | null }> {
+  const c = await prisma.conversation.findUnique({
+    where: { id: conversationId },
+    select: { isChannel: true, autoDeleteSeconds: true },
+  });
+  if (c?.isChannel && role === "member") return { error: "Only the channel's admins can post here", expiresAt: null };
+  const expiresAt = c?.autoDeleteSeconds ? new Date(Date.now() + c.autoDeleteSeconds * 1000) : null;
+  return { error: null, expiresAt };
+}
+
+/** Messages that haven't disappeared yet (auto-delete timer). */
+export function notExpired(now = new Date()) {
+  return { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] };
+}
+
+/**
+ * Wipes messages whose auto-delete time has passed (text and media are
+ * removed for good; the rows stay so replies to them still work).
+ */
+export async function wipeExpiredMessages(conversationId?: string) {
+  const res = await prisma.message.updateMany({
+    where: { ...(conversationId ? { conversationId } : {}), expiresAt: { lte: new Date() }, isDeleted: false },
+    data: { isDeleted: true, text: null, mediaUrl: null },
+  });
+  return res.count;
+}
+
+/**
+ * Sends scheduled messages whose time has come. The AWS API runs this every
+ * 30 seconds; opening a chat runs it for that chat too.
+ */
+export async function deliverDueScheduled(conversationId?: string) {
+  const due = await prisma.scheduledMessage.findMany({
+    where: { ...(conversationId ? { conversationId } : {}), sendAt: { lte: new Date() } },
+    orderBy: { sendAt: "asc" },
+    take: 100,
+  });
+  let sent = 0;
+  for (const s of due) {
+    // Claim it first so two servers never send the same message twice.
+    const claimed = await prisma.scheduledMessage.deleteMany({ where: { id: s.id } });
+    if (claimed.count === 0) continue;
+    const member = await prisma.conversationParticipant.findUnique({
+      where: { conversationId_userId: { conversationId: s.conversationId, userId: s.senderId } },
+    });
+    if (!member) continue;
+    const rules = await sendRules(s.conversationId, member.role);
+    if (rules.error) continue;
+    await prisma.message.create({
+      data: { conversationId: s.conversationId, senderId: s.senderId, type: "text", text: s.text, expiresAt: rules.expiresAt },
+    });
+    await afterMessageSent(s.conversationId, s.senderId);
+    sent++;
+  }
+  return sent;
 }
