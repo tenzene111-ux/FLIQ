@@ -204,11 +204,16 @@ const toCancel = await call(owner, "POST", "/capsules", {
   people: [{ username: friend.user.username }],
   unlockAt: inHours(5),
 });
+const cancelStarted = new Date(Date.now() - 1000);
 const cancelled = await call(owner, "DELETE", `/capsules/${toCancel.data.capsule?.id}`);
 check(cancelled.status === 200 && cancelled.data.cancelled === true, "the owner cancels a sealed capsule");
+const cancelNotes = await db.notification.findMany({
+  where: { recipientId: friend.user.id, type: "capsule_cancelled", createdAt: { gte: cancelStarted } },
+  select: { commentText: true, actorId: true },
+});
 check(
-  (await db.notification.count({ where: { recipientId: friend.user.id, type: "capsule_cancelled", commentText: "Changed my mind" } })) === 1,
-  "its people are told it was cancelled",
+  cancelNotes.length === 1 && cancelNotes[0].commentText === "Changed my mind" && cancelNotes[0].actorId === owner.user.id,
+  `its people are told it was cancelled (got ${JSON.stringify(cancelNotes)})`,
 );
 
 // A public capsule shows on its owner's profile, still sealed.
