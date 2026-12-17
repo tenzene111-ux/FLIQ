@@ -12,10 +12,11 @@ import '../feed/format.dart';
 import '../feed/video_grid.dart';
 import '../feed/video_pager_screen.dart';
 import '../profile/profile_screen.dart';
+import '../sounds/sound_screen.dart';
 import 'discover_screen.dart' show HashtagTile;
 import 'video_list_screen.dart';
 
-/// Search people, hashtags and videos, as on the website's search page.
+/// Search people, sounds, hashtags and videos, as on the website's search page.
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
@@ -107,8 +108,9 @@ class _SearchScreenState extends State<SearchScreen> {
           : r == null
           ? const EmptyState(
               icon: Icons.search_rounded,
-              title: 'Find people and videos',
-              message: 'Try a name, a #hashtag or a word from a caption.',
+              title: 'Find people, sounds and videos',
+              message:
+                  'Try a name, a song, a #hashtag or a word from a caption.',
             )
           : r.isEmpty
           ? const EmptyState(
@@ -139,6 +141,50 @@ class _SearchScreenState extends State<SearchScreen> {
                         ),
                         subtitle: Text(
                           '@${c.user.username} · ${formatCount(c.followerCount)} followers',
+                          style: const TextStyle(color: FliqColors.muted2),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+                if (r.sounds.isNotEmpty) ...[
+                  const _Heading('Sounds'),
+                  SliverList.builder(
+                    itemCount: r.sounds.length > 4 ? 4 : r.sounds.length,
+                    itemBuilder: (_, i) {
+                      final s = r.sounds[i];
+                      return ListTile(
+                        key: Key('sound_${s.id}'),
+                        onTap: () => _push(SoundScreen(soundId: s.id)),
+                        leading: ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: s.coverUrl == null || s.coverUrl!.isEmpty
+                                ? const ColoredBox(
+                                    color: FliqColors.surface2,
+                                    child: Icon(Icons.music_note_rounded),
+                                  )
+                                : Image.network(
+                                    s.coverUrl!,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) =>
+                                        const Icon(Icons.music_note_rounded),
+                                  ),
+                          ),
+                        ),
+                        title: Text(
+                          s.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          [
+                            if (s.artist.isNotEmpty) s.artist,
+                            '${formatCount(s.videoCount)} videos',
+                          ].join(' · '),
                           style: const TextStyle(color: FliqColors.muted2),
                         ),
                       );

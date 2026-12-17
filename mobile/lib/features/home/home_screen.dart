@@ -223,14 +223,7 @@ class _HomeShellState extends State<_HomeShell> {
         index: _tab,
         sizing: StackFit.expand,
         children: [
-          FeedScreen(
-            isVisible: _tab == 0,
-            notifications: notifications,
-            onBell: () => setState(() {
-              _activityRequests++;
-              _tab = 2;
-            }),
-          ),
+          FeedScreen(isVisible: _tab == 0),
           DiscoverScreen(isVisible: _tab == 1),
           InboxScreen(
             isVisible: _tab == 2,
@@ -249,7 +242,7 @@ class _HomeShellState extends State<_HomeShell> {
       bottomNavigationBar: _BottomBar(
         me: me,
         selected: _tab,
-        unread: unread,
+        unread: unread + notifications,
         onTab: (t) => setState(() => _tab = t),
         onCreate: _openCreate,
       ),

@@ -303,7 +303,20 @@ class FakeFliqServer {
         'videos': q.contains('bob') ? [videoJson('v1')] : [],
         'photos': [],
         'hashtags': [],
-        'sounds': [],
+        'sounds': q.contains('song')
+            ? [
+                {
+                  'id': 's9',
+                  'title': 'Summer song',
+                  'artist': 'Bob',
+                  'coverUrl': '',
+                  'audioUrl': '',
+                  'duration': 30,
+                  'isOriginal': false,
+                  'videoCount': 12,
+                },
+              ]
+            : [],
         'live': [],
       });
     }

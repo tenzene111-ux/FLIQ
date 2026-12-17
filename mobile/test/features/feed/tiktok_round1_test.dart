@@ -201,11 +201,12 @@ void main() {
       await tester.tap(find.byKey(const Key('comment_like_c1')));
       await _settle(tester);
       expect(server.hits('POST', '/comments/c1/like'), hasLength(1));
-      expect(find.text('4'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('comment_like_c1')));
+      final like = find.byKey(const Key('comment_like_c1'));
+      expect(find.descendant(of: like, matching: find.text('4')), findsOne);
+      await tester.tap(like);
       await _settle(tester);
       expect(server.hits('DELETE', '/comments/c1/like'), hasLength(1));
-      expect(find.text('3'), findsOneWidget);
+      expect(find.descendant(of: like, matching: find.text('3')), findsOne);
     });
 
     testWidgets('the creator can pin a comment and reply with a video', (

@@ -70,18 +70,11 @@ void main() {
     await tester.pumpWidget(_app(server, storage));
     await _settle(tester);
 
-    // Like the website: unread chats on Inbox, notifications on the bell.
+    // Inbox's badge counts unread chats (1) and activity (2).
     expect(
       find.descendant(
         of: find.byKey(const Key('inbox_tab')),
-        matching: find.text('1'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('feed_bell')),
-        matching: find.text('2'),
+        matching: find.text('3'),
       ),
       findsOneWidget,
     );
@@ -109,17 +102,6 @@ void main() {
     await _settle(tester);
     expect(find.text('Bob started following you.'), findsOneWidget);
     expect(server.hits('POST', '/notifications/read-all'), hasLength(1));
-  });
-
-  testWidgets('the bell on the feed opens Activity', (tester) async {
-    final server = FakeFliqServer();
-    final storage = InMemoryTokenStorage('tok-1');
-    await tester.pumpWidget(_app(server, storage));
-    await _settle(tester);
-    await tester.tap(find.byKey(const Key('feed_bell')));
-    await _settle(tester);
-    expect(find.text('Bob started following you.'), findsOneWidget);
-    expect(server.hits('POST', '/notifications/read-all'), isNotEmpty);
   });
 
   testWidgets('Message button on a profile opens the chat', (tester) async {
