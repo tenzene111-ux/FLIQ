@@ -7,16 +7,19 @@ import '../../core/auth/auth_state.dart';
 import '../../core/config/app_config.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/models/caption.dart';
+import '../../core/models/comment.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/safety.dart';
 import '../create/create_screen.dart' show startRemix;
-import '../create/edit_draft.dart' show RemixKind;
+import '../create/camera_screen.dart';
+import '../create/edit_draft.dart' show CommentReply, RemixKind;
 import '../profile/profile_screen.dart';
 import '../sounds/sound_screen.dart';
 import 'comments_sheet.dart';
 import 'format.dart';
+import 'save_video.dart';
 import 'video_preloader.dart';
 
 /// One full-screen post: the looping video (or photo carousel) with the
@@ -244,84 +247,106 @@ class _VideoPageState extends State<VideoPage> {
   void _openMore() {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.share_outlined),
-              title: const Text('Share'),
-              onTap: () {
-                Navigator.of(sheet).pop();
-                _share();
-              },
-            ),
-            if (v.postType == 'video' && v.videoUrl != null && v.allowDuet)
+        // Scrolls on short phones, where the menu doesn't fit.
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               ListTile(
-                key: const Key('more_duet'),
-                leading: const Icon(Icons.view_column_outlined),
-                title: const Text('Duet'),
+                leading: const Icon(Icons.share_outlined),
+                title: const Text('Share'),
                 onTap: () {
                   Navigator.of(sheet).pop();
-                  _remix(RemixKind.duet);
+                  _share();
                 },
               ),
-            if (v.postType == 'video' && v.videoUrl != null && v.allowStitch)
+              if (v.postType == 'video' && v.videoUrl != null && v.allowDuet)
+                ListTile(
+                  key: const Key('more_duet'),
+                  leading: const Icon(Icons.view_column_outlined),
+                  title: const Text('Duet'),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    _remix(RemixKind.duet);
+                  },
+                ),
+              if (v.postType == 'video' && v.videoUrl != null && v.allowStitch)
+                ListTile(
+                  key: const Key('more_stitch'),
+                  leading: const Icon(Icons.content_cut),
+                  title: const Text('Stitch'),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    _remix(RemixKind.stitch);
+                  },
+                ),
+              if (v.postType == 'video' &&
+                  v.videoUrl != null &&
+                  (v.allowDownload || _isOwn))
+                ListTile(
+                  key: const Key('more_save_video'),
+                  leading: const Icon(Icons.download_outlined),
+                  title: const Text('Save video'),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    saveVideoToPhone(
+                      context,
+                      videoUrl: v.videoUrl!,
+                      username: v.user.username,
+                    );
+                  },
+                ),
               ListTile(
-                key: const Key('more_stitch'),
-                leading: const Icon(Icons.content_cut),
-                title: const Text('Stitch'),
+                leading: const Icon(Icons.heart_broken_outlined),
+                title: const Text('Not interested'),
                 onTap: () {
                   Navigator.of(sheet).pop();
-                  _remix(RemixKind.stitch);
-                },
-              ),
-            ListTile(
-              leading: const Icon(Icons.heart_broken_outlined),
-              title: const Text('Not interested'),
-              onTap: () {
-                Navigator.of(sheet).pop();
-                context
-                    .read<FliqApi>()
-                    .notInterested(v.id)
-                    .catchError((Object _) {});
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text("Got it. You'll see fewer posts like this."),
-                  ),
-                );
-              },
-            ),
-            if (!_isOwn) ...[
-              ListTile(
-                key: const Key('more_report'),
-                leading: const Icon(Icons.flag_outlined),
-                title: const Text('Report'),
-                onTap: () {
-                  Navigator.of(sheet).pop();
-                  showReportSheet(
-                    context,
-                    targetType: 'video',
-                    targetId: v.id,
-                    title: 'Report video',
+                  context
+                      .read<FliqApi>()
+                      .notInterested(v.id)
+                      .catchError((Object _) {});
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        "Got it. You'll see fewer posts like this.",
+                      ),
+                    ),
                   );
                 },
               ),
-              ListTile(
-                key: const Key('more_block'),
-                leading: const Icon(Icons.block, color: Colors.redAccent),
-                title: Text(
-                  'Block @${v.user.username}',
-                  style: const TextStyle(color: Colors.redAccent),
+              if (!_isOwn) ...[
+                ListTile(
+                  key: const Key('more_report'),
+                  leading: const Icon(Icons.flag_outlined),
+                  title: const Text('Report'),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    showReportSheet(
+                      context,
+                      targetType: 'video',
+                      targetId: v.id,
+                      title: 'Report video',
+                    );
+                  },
                 ),
-                onTap: () {
-                  Navigator.of(sheet).pop();
-                  confirmBlock(context, v.user.username);
-                },
-              ),
+                ListTile(
+                  key: const Key('more_block'),
+                  leading: const Icon(Icons.block, color: Colors.redAccent),
+                  title: Text(
+                    'Block @${v.user.username}',
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    confirmBlock(context, v.user.username);
+                  },
+                ),
+              ],
+              const SizedBox(height: 8),
             ],
-            const SizedBox(height: 8),
-          ],
+          ),
         ),
       ),
     );
@@ -356,6 +381,33 @@ class _VideoPageState extends State<VideoPage> {
       builder: (_) => CommentsSheet(
         video: v,
         onAdded: () => setState(() => v.comments += 1),
+        onReplyWithVideo: _replyWithVideo,
+      ),
+    );
+  }
+
+  /// Opens the camera to answer [c] with a video (creator only).
+  Future<void> _replyWithVideo(FliqComment c) async {
+    _player?.pause();
+    final messenger = ScaffoldMessenger.of(context);
+    final status = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => CameraScreen(
+          replyTo: CommentReply(
+            commentId: c.id,
+            username: c.user.username,
+            text: c.text,
+          ),
+        ),
+      ),
+    );
+    if (status == null) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          status == 'draft' ? 'Saved to your drafts.' : 'Reply posted!',
+        ),
       ),
     );
   }
@@ -589,6 +641,10 @@ class _VideoPageState extends State<VideoPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (v.replyTo != null) ...[
+          _ReplyToBubble(replyTo: v.replyTo!),
+          const SizedBox(height: 8),
+        ],
         Row(
           children: [
             GestureDetector(
@@ -930,4 +986,46 @@ class _SoundDiscState extends State<_SoundDisc>
       ),
     );
   }
+}
+
+/// "Reply to @name's comment" card over a video made to answer a comment.
+class _ReplyToBubble extends StatelessWidget {
+  const _ReplyToBubble({required this.replyTo});
+  final VideoReplyTo replyTo;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const Key('video_reply_to'),
+    constraints: const BoxConstraints(maxWidth: 260),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          "Reply to @${replyTo.username}'s comment",
+          style: const TextStyle(
+            color: Colors.black54,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          replyTo.text,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Colors.black,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
+  );
 }

@@ -33,3 +33,16 @@ class FliqProfile {
   final bool isOwn;
   final String? liveId;
 }
+
+/// An account suggested to follow.
+class SuggestedUser {
+  const SuggestedUser({required this.user, required this.followerCount});
+
+  factory SuggestedUser.fromJson(Map<String, dynamic> j) => SuggestedUser(
+    user: FliqUser.fromJson(j),
+    followerCount: (j['followerCount'] as num?)?.toInt() ?? 0,
+  );
+
+  final FliqUser user;
+  final int followerCount;
+}

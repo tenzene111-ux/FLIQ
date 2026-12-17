@@ -18,6 +18,7 @@ class PostOptions {
     this.soundId,
     this.duetOfId,
     this.stitchOfId,
+    this.replyToCommentId,
     this.coverDataUrl,
     this.captions = const [],
   });
@@ -32,6 +33,7 @@ class PostOptions {
   final String? soundId;
   final String? duetOfId;
   final String? stitchOfId;
+  final String? replyToCommentId;
 
   /// A small JPEG cover as a data: URL (used when the server stores the
   /// file itself; Cloudflare makes its own cover).
@@ -51,6 +53,7 @@ class PostOptions {
     if (soundId != null) 'soundId': soundId!,
     if (duetOfId != null) 'duetOfId': duetOfId!,
     if (stitchOfId != null) 'stitchOfId': stitchOfId!,
+    if (replyToCommentId != null) 'replyToCommentId': replyToCommentId!,
     if (captions.isNotEmpty)
       'captions': jsonEncode([for (final c in captions) c.toJson()]),
   };

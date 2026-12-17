@@ -206,35 +206,36 @@ model BlockedUser {
 // ---------------------------------------------------------------------------
 
 model Video {
-  id              String    @id @default(cuid())
-  userId          String
-  caption         String    @default("")
-  postType        String    @default("video") // video | photo
-  videoUrl        String?
-  thumbnailUrl    String
-  duration        Int       @default(15) // seconds
-  aspectRatio     String    @default("9:16")
-  privacy         String    @default("everyone") // everyone | followers | onlyMe
-  allowComments   Boolean   @default(true)
-  allowDuet       Boolean   @default(true)
-  allowStitch     Boolean   @default(true)
-  allowDownload   Boolean   @default(true)
-  allowSoundReuse Boolean   @default(true)
-  allowReuse      Boolean   @default(true)
-  streamUid       String?   @unique // Cloudflare Stream video id, set once the upload is handed off for adaptive (HLS) encoding
-  hlsUrl          String? // adaptive stream playlist, set when Cloudflare Stream finishes encoding; players fall back to videoUrl until then
-  publishOnReady  String? // direct uploads: status to switch to once Cloudflare Stream has encoded the video (status is "processing" until then)
-  captions        String? // JSON array of {start,end,text} segments from speech-to-text, null if not generated
-  location        String?
-  soundId         String?
-  status          String    @default("published") // published | processing | removed | draft
-  isRepostOfId    String?
-  duetOfId        String?
-  stitchOfId      String?
-  isPinned        Boolean   @default(false)
-  pinnedAt        DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id               String    @id @default(cuid())
+  userId           String
+  caption          String    @default("")
+  postType         String    @default("video") // video | photo
+  videoUrl         String?
+  thumbnailUrl     String
+  duration         Int       @default(15) // seconds
+  aspectRatio      String    @default("9:16")
+  privacy          String    @default("everyone") // everyone | followers | onlyMe
+  allowComments    Boolean   @default(true)
+  allowDuet        Boolean   @default(true)
+  allowStitch      Boolean   @default(true)
+  allowDownload    Boolean   @default(true)
+  allowSoundReuse  Boolean   @default(true)
+  allowReuse       Boolean   @default(true)
+  streamUid        String?   @unique // Cloudflare Stream video id, set once the upload is handed off for adaptive (HLS) encoding
+  hlsUrl           String? // adaptive stream playlist, set when Cloudflare Stream finishes encoding; players fall back to videoUrl until then
+  publishOnReady   String? // direct uploads: status to switch to once Cloudflare Stream has encoded the video (status is "processing" until then)
+  captions         String? // JSON array of {start,end,text} segments from speech-to-text, null if not generated
+  location         String?
+  soundId          String?
+  status           String    @default("published") // published | processing | removed | draft
+  isRepostOfId     String?
+  duetOfId         String?
+  stitchOfId       String?
+  replyToCommentId String? // a video made to answer a comment
+  isPinned         Boolean   @default(false)
+  pinnedAt         DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   sound            Sound?           @relation(fields: [soundId], references: [id])
@@ -242,6 +243,7 @@ model Video {
   duets            Video[]          @relation("VideoDuets")
   stitchOf         Video?           @relation("VideoStitches", fields: [stitchOfId], references: [id], onDelete: SetNull)
   stitches         Video[]          @relation("VideoStitches")
+  replyToComment   Comment?         @relation("CommentVideoReplies", fields: [replyToCommentId], references: [id], onDelete: SetNull)
   photos           PostPhoto[]
   hashtags         VideoHashtag[]
   views            VideoView[]
@@ -261,6 +263,7 @@ model Video {
   @@index([userId])
   @@index([createdAt])
   @@index([status, createdAt])
+  @@index([replyToCommentId])
 }
 
 model NotInterested {
@@ -326,12 +329,13 @@ model Comment {
   isHidden  Boolean  @default(false) // hidden by safety checks or repeated reports, pending review
   createdAt DateTime @default(now())
 
-  video   Video         @relation(fields: [videoId], references: [id], onDelete: Cascade)
-  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  parent  Comment?      @relation("replies", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  replies Comment[]     @relation("replies")
-  likes   CommentLike[]
-  reports Report[]
+  video        Video         @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent       Comment?      @relation("replies", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  replies      Comment[]     @relation("replies")
+  videoReplies Video[]       @relation("CommentVideoReplies")
+  likes        CommentLike[]
+  reports      Report[]
 
   @@index([videoId])
   @@index([parentId])
@@ -515,7 +519,7 @@ model Notification {
   id           String   @id @default(cuid())
   recipientId  String
   actorId      String?
-  type         String // like | comment | follow | follow_request | mention | share | system | live | live_guest_invite
+  type         String // like | comment | follow | follow_request | mention | share | system | live | live_guest_invite | video_reply
   videoId      String?
   liveStreamId String?
   commentText  String?

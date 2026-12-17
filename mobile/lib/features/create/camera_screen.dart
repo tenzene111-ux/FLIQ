@@ -37,12 +37,16 @@ class CameraScreen extends StatefulWidget {
     this.sound,
     this.remix,
     this.remixKind,
+    this.replyTo,
   });
 
   final PickVideo pickVideo;
   final PickedSound? sound;
   final RemixSource? remix;
   final RemixKind? remixKind;
+
+  /// Answering a comment with a video: shows the comment as a sticker.
+  final CommentReply? replyTo;
 
   @override
   State<CameraScreen> createState() => _CameraScreenState();
@@ -507,6 +511,22 @@ class _CameraScreenState extends State<CameraScreen>
       if (_sound != null) draft.originalVolume = 0.5;
       if (_duet) draft.duetOf = widget.remix;
       if (_stitch) draft.stitchOf = widget.remix;
+      final reply = widget.replyTo;
+      if (reply != null) {
+        draft.replyTo = reply;
+        // Like TikTok: the comment shows on the video, and can be moved.
+        draft.texts.add(
+          TextLayer(
+            id: 'reply',
+            text: "Reply to @${reply.username}'s comment\n${reply.text}",
+            y: 0.25,
+            // A white card with dark text.
+            color: const Color(0xFFFFFFFF),
+            background: true,
+            scale: 0.8,
+          ),
+        );
+      }
       draft
         ..clips = List.of(clips)
         ..stitchSeconds = _stitchSeconds;

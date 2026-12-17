@@ -43,6 +43,7 @@ export function videoInclude(viewerId?: string | null) {
     analytics: true,
     duetOf: { select: { id: true, user: { select: publicUserSelect } } },
     stitchOf: { select: { id: true, user: { select: publicUserSelect } } },
+    replyToComment: { select: { id: true, text: true, isDeleted: true, user: { select: publicUserSelect } } },
     photos: { orderBy: { order: "asc" } },
     _count: { select: { likes: true, comments: true, shares: true, saves: true, reposts: true } },
     likes: viewerId ? { where: { userId: viewerId }, select: { id: true } } : false,
@@ -86,6 +87,10 @@ export function serializeVideo(v: VideoWithRelations, followingIds?: Set<string>
     user: serializeUserBrief(v.user),
     duetOf: v.duetOf ? { id: v.duetOf.id, user: serializeUserBrief(v.duetOf.user) } : null,
     stitchOf: v.stitchOf ? { id: v.stitchOf.id, user: serializeUserBrief(v.stitchOf.user) } : null,
+    replyTo:
+      v.replyToComment && !v.replyToComment.isDeleted
+        ? { commentId: v.replyToComment.id, text: v.replyToComment.text, user: serializeUserBrief(v.replyToComment.user) }
+        : null,
     sound: v.sound ? serializeSound(v.sound) : null,
     hashtags: v.hashtags.map((h) => h.hashtag.tag),
     counts: {

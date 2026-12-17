@@ -7,6 +7,7 @@ import 'core/config/app_config.dart';
 import 'core/crash/crash_reports.dart';
 import 'core/data/fliq_api.dart';
 import 'core/data/uploads_api.dart';
+import 'core/links/deep_links.dart';
 import 'core/networking/api_client.dart';
 import 'core/push/push_messaging.dart';
 import 'core/realtime/live_updates.dart';
@@ -23,6 +24,7 @@ Future<void> main() async {
     FliqApp(
       tokenStorage: SecureTokenStorage(),
       push: FirebasePushMessaging.ifConfigured(),
+      deepLinks: AppDeepLinks(),
     ),
   );
 }
@@ -34,6 +36,7 @@ class FliqApp extends StatelessWidget {
     this.apiClient,
     this.realtimeConnector,
     this.push,
+    this.deepLinks,
   });
 
   final TokenStorage tokenStorage;
@@ -48,6 +51,9 @@ class FliqApp extends StatelessWidget {
   /// Firebase when the build has its settings.
   final PushMessaging? push;
 
+  /// fliqapp.app links that open the app; null in tests.
+  final DeepLinks? deepLinks;
+
   @override
   Widget build(BuildContext context) {
     final client =
@@ -58,6 +64,7 @@ class FliqApp extends StatelessWidget {
         Provider<ApiClient>.value(value: client),
         Provider<RealtimeConnector?>.value(value: realtimeConnector),
         Provider<PushMessaging?>.value(value: push),
+        Provider<DeepLinks?>.value(value: deepLinks),
         Provider<FliqApi>(create: (_) => FliqApi(client)),
         Provider<UploadsApi>(create: (_) => UploadsApi(client)),
         Provider<AuthRepository>(

@@ -19,7 +19,8 @@ const CANDIDATE_POOL_SIZE = 300;
 export class FeedController {
   @Get('feed')
   async feed(@Req() req: Request) {
-    const tab = queryParam(req, 'tab') === 'following' ? 'following' : 'foryou';
+    const requestedTab = queryParam(req, 'tab');
+    const tab = requestedTab === 'following' || requestedTab === 'friends' ? requestedTab : 'foryou';
     const offset = Math.max(0, parseInt(queryParam(req, 'offset') || '0', 10) || 0);
 
     const viewer = await currentUser(req);
@@ -30,11 +31,20 @@ export class FeedController {
     ]);
     const excludedAuthorIds = [...blockedRows.map((b) => b.blockedId), ...mutedRows.map((m) => m.mutedId)];
 
-    if (tab === 'following') {
+    if (tab === 'following' || tab === 'friends') {
       if (!viewer || followingIds.size === 0) {
         return { videos: [], nextOffset: null, empty: true };
       }
-      const authorIds = [...followingIds].filter((id) => !excludedAuthorIds.includes(id));
+      let authorIds = [...followingIds].filter((id) => !excludedAuthorIds.includes(id));
+      if (tab === 'friends') {
+        // Friends = people you follow who follow you back.
+        const back = await prisma.follow.findMany({
+          where: { followingId: viewer.id, followerId: { in: authorIds } },
+          select: { followerId: true },
+        });
+        authorIds = back.map((f) => f.followerId);
+        if (authorIds.length === 0) return { videos: [], nextOffset: null, empty: true };
+      }
       const videos = await prisma.video.findMany({
         where: { userId: { in: authorIds }, status: 'published' },
         include: videoInclude(viewer?.id),

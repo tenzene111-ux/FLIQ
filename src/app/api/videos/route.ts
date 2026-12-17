@@ -50,6 +50,22 @@ export const POST = withAuth(async (req, { user }) => {
     }
   }
 
+  // "Reply with video": only the creator of the commented video can answer a
+  // comment this way, like TikTok.
+  let replyToCommentId: string | undefined;
+  let replyToCommenterId: string | undefined;
+  const requestedReplyId = form.get("replyToCommentId") ? String(form.get("replyToCommentId")) : null;
+  if (requestedReplyId) {
+    const comment = await prisma.comment.findUnique({
+      where: { id: requestedReplyId },
+      select: { id: true, userId: true, isDeleted: true, isHidden: true, video: { select: { userId: true } } },
+    });
+    if (comment && !comment.isDeleted && !comment.isHidden && comment.video.userId === user.id) {
+      replyToCommentId = comment.id;
+      replyToCommenterId = comment.userId;
+    }
+  }
+
   const captionVerdict = caption ? await checkPost(caption, user) : { verdict: "allow" as const };
   if (captionVerdict.verdict === "block") return jsonError(blockedMessage(captionVerdict), 422);
 
@@ -146,6 +162,7 @@ export const POST = withAuth(async (req, { user }) => {
       ...(streamVideo ? { streamUid: streamVideo.uid, publishOnReady: status } : {}),
       duetOfId,
       stitchOfId,
+      replyToCommentId,
       analytics: { create: {} },
       photos: photoUrls.length ? { create: photoUrls.map((url, order) => ({ url, order })) } : undefined,
       hashtags: {
@@ -184,6 +201,12 @@ export const POST = withAuth(async (req, { user }) => {
   if (status === "published" && !streamVideo) after(() => moderateNewPost(video.id));
   if (captionVerdict.verdict === "review") {
     after(() => autoReport({ targetType: "video", videoId: video.id, reportedUserId: user.id, verdict: captionVerdict }));
+  }
+
+  if (replyToCommenterId && replyToCommenterId !== user.id && status === "published") {
+    await prisma.notification
+      .create({ data: { recipientId: replyToCommenterId, actorId: user.id, type: "video_reply", videoId: video.id } })
+      .catch(() => {});
   }
 
   const followingIds = await getFollowingIdSet(user.id);

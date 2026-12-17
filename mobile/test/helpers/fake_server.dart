@@ -56,6 +56,12 @@ class FakeFliqServer {
   ];
   String? validToken = 'tok-1';
 
+  /// Who posted the feed's videos (alice = the signed-in person).
+  String feedAuthor = 'bob';
+
+  /// Comments every video returns.
+  List<Map<String, dynamic>> comments = [];
+
   late final client = MockClient((r) async {
     requests.add(r);
     final path = r.url.path.replaceFirst('/api', '');
@@ -90,10 +96,30 @@ class FakeFliqServer {
     if (!authed) return json({'error': 'Not signed in'}, 401);
     if (path == '/videos/feed') {
       final offset = int.parse(r.url.queryParameters['offset'] ?? '0');
-      if (offset > 0) return json({'videos': [], 'nextOffset': null});
+      if (offset > 0 || r.url.queryParameters['tab'] == 'friends') {
+        return json({'videos': [], 'nextOffset': null, 'empty': true});
+      }
       return json({
-        'videos': [videoJson('v1'), videoJson('v2'), videoJson('v3')],
+        'videos': [
+          for (final id in ['v1', 'v2', 'v3'])
+            videoJson(id, author: feedAuthor),
+        ],
         'nextOffset': 3,
+      });
+    }
+    final oneVideo = RegExp(r'^/videos/(v\d+)$').firstMatch(path);
+    if (oneVideo != null && r.method == 'GET') {
+      return json({'video': videoJson(oneVideo.group(1)!)});
+    }
+    if (RegExp(r'^/comments/\w+/like$').hasMatch(path))
+      return json({'liked': r.method == 'POST'});
+    if (RegExp(r'^/comments/\w+/pin$').hasMatch(path))
+      return json({'pinned': true});
+    if (path == '/users/suggested') {
+      return json({
+        'users': [
+          {...userJson(id: 'id-carol', username: 'carol'), 'followerCount': 42},
+        ],
       });
     }
     if (RegExp(r'^/videos/\w+/(like|view|share)$').hasMatch(path))
@@ -110,7 +136,7 @@ class FakeFliqServer {
           },
         });
       }
-      return json({'comments': []});
+      return json({'comments': comments});
     }
     final profile = RegExp(r'^/users/(\w+)$').firstMatch(path);
     if (profile != null) {

@@ -12,9 +12,17 @@ import '../../core/auth/auth_state.dart';
 
 /// Bottom sheet listing a post's comments, with a box to add one.
 class CommentsSheet extends StatefulWidget {
-  const CommentsSheet({super.key, required this.video, required this.onAdded});
+  const CommentsSheet({
+    super.key,
+    required this.video,
+    required this.onAdded,
+    this.onReplyWithVideo,
+  });
   final FliqVideo video;
   final VoidCallback onAdded;
+
+  /// The creator answers [comment] with a new video (the sheet closes first).
+  final void Function(FliqComment comment)? onReplyWithVideo;
 
   @override
   State<CommentsSheet> createState() => _CommentsSheetState();
@@ -50,45 +58,119 @@ class _CommentsSheetState extends State<CommentsSheet> {
     super.dispose();
   }
 
-  /// Long-press on someone else's comment: report it or block its author.
-  Future<void> _commentSafety(FliqComment c) async {
+  bool get _myVideo =>
+      context.read<AuthState>().user?.username == widget.video.user.username;
+
+  /// Long-press on a comment. The video's creator can pin it or answer it
+  /// with a video; anyone can report someone else's comment or block them.
+  Future<void> _commentMenu(FliqComment c) async {
+    final mine = context.read<AuthState>().user?.username == c.user.username;
+    final myVideo = _myVideo;
+    if (mine && !myVideo) return;
     final pick = await showModalBottomSheet<String>(
       context: context,
       builder: (sheet) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ListTile(
-              key: const Key('comment_report'),
-              leading: const Icon(Icons.flag_outlined),
-              title: const Text('Report comment'),
-              onTap: () => Navigator.of(sheet).pop('report'),
-            ),
-            ListTile(
-              key: const Key('comment_block'),
-              leading: const Icon(Icons.block, color: Colors.redAccent),
-              title: Text(
-                'Block @${c.user.username}',
-                style: const TextStyle(color: Colors.redAccent),
+            if (myVideo) ...[
+              ListTile(
+                key: const Key('comment_pin'),
+                leading: const Icon(Icons.push_pin_outlined),
+                title: Text(c.isPinned ? 'Unpin comment' : 'Pin comment'),
+                onTap: () => Navigator.of(sheet).pop('pin'),
               ),
-              onTap: () => Navigator.of(sheet).pop('block'),
-            ),
+              if (!mine && widget.onReplyWithVideo != null)
+                ListTile(
+                  key: const Key('comment_reply_video'),
+                  leading: const Icon(Icons.videocam_outlined),
+                  title: const Text('Reply with video'),
+                  onTap: () => Navigator.of(sheet).pop('video'),
+                ),
+            ],
+            if (!mine) ...[
+              ListTile(
+                key: const Key('comment_report'),
+                leading: const Icon(Icons.flag_outlined),
+                title: const Text('Report comment'),
+                onTap: () => Navigator.of(sheet).pop('report'),
+              ),
+              ListTile(
+                key: const Key('comment_block'),
+                leading: const Icon(Icons.block, color: Colors.redAccent),
+                title: Text(
+                  'Block @${c.user.username}',
+                  style: const TextStyle(color: Colors.redAccent),
+                ),
+                onTap: () => Navigator.of(sheet).pop('block'),
+              ),
+            ],
             const SizedBox(height: 8),
           ],
         ),
       ),
     );
     if (!mounted) return;
-    if (pick == 'report') {
-      await showReportSheet(
-        context,
-        targetType: 'comment',
-        targetId: c.id,
-        title: 'Report comment',
-      );
-    } else if (pick == 'block') {
-      if (await confirmBlock(context, c.user.username) && mounted) {
-        setState(() => _comments?.removeWhere((x) => x.user.id == c.user.id));
+    switch (pick) {
+      case 'pin':
+        await _togglePin(c);
+      case 'video':
+        Navigator.of(context).pop();
+        widget.onReplyWithVideo?.call(c);
+      case 'report':
+        await showReportSheet(
+          context,
+          targetType: 'comment',
+          targetId: c.id,
+          title: 'Report comment',
+        );
+      case 'block':
+        if (await confirmBlock(context, c.user.username) && mounted) {
+          setState(() => _comments?.removeWhere((x) => x.user.id == c.user.id));
+        }
+    }
+  }
+
+  Future<void> _togglePin(FliqComment c) async {
+    try {
+      final pinned = await context.read<FliqApi>().toggleCommentPin(c.id);
+      if (!mounted) return;
+      setState(() {
+        final list = _comments;
+        if (list == null) return;
+        for (final x in list) {
+          x.isPinned = false;
+        }
+        c.isPinned = pinned;
+        // A pinned comment goes to the top, like on the website.
+        if (pinned) {
+          list
+            ..remove(c)
+            ..insert(0, c);
+        }
+      });
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+
+  Future<void> _toggleLike(FliqComment c) async {
+    final like = !c.isLiked;
+    setState(() {
+      c.isLiked = like;
+      c.likeCount = (c.likeCount + (like ? 1 : -1)).clamp(0, 1 << 30);
+    });
+    try {
+      await context.read<FliqApi>().setCommentLiked(c.id, like);
+    } on ApiException {
+      if (mounted) {
+        setState(() {
+          c.isLiked = !like;
+          c.likeCount = (c.likeCount + (like ? -1 : 1)).clamp(0, 1 << 30);
+        });
       }
     }
   }
@@ -161,27 +243,69 @@ class _CommentsSheetState extends State<CommentsSheet> {
                         final c = comments[i];
                         return ListTile(
                           key: Key('comment_${c.id}'),
-                          onLongPress:
-                              context.read<AuthState>().user?.id == c.user.id
-                              ? null
-                              : () => _commentSafety(c),
+                          onLongPress: () => _commentMenu(c),
                           leading: Avatar(
                             url: c.user.avatarUrl,
                             name: c.user.displayName,
                             size: 36,
                           ),
-                          title: Text(
-                            '${c.user.username} · ${timeAgo(c.createdAt)}',
-                            style: const TextStyle(
-                              color: Colors.white54,
-                              fontSize: 12,
-                            ),
+                          title: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  '${c.user.username} · ${timeAgo(c.createdAt)}',
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                              if (c.isPinned) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Pinned',
+                                  key: Key('comment_pinned_${c.id}'),
+                                  style: const TextStyle(
+                                    color: FliqColors.magenta,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                           subtitle: Text(
                             c.text,
                             style: const TextStyle(
                               color: Colors.white,
                               fontSize: 14,
+                            ),
+                          ),
+                          trailing: InkResponse(
+                            key: Key('comment_like_${c.id}'),
+                            onTap: () => _toggleLike(c),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  c.isLiked
+                                      ? Icons.favorite
+                                      : Icons.favorite_border,
+                                  size: 18,
+                                  color: c.isLiked
+                                      ? FliqColors.pink
+                                      : Colors.white54,
+                                ),
+                                if (c.likeCount > 0)
+                                  Text(
+                                    formatCount(c.likeCount),
+                                    style: const TextStyle(
+                                      color: Colors.white54,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         );
