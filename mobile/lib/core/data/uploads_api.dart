@@ -22,9 +22,13 @@ class PostOptions {
     this.poll,
     this.coverDataUrl,
     this.captions = const [],
+    this.location,
   });
 
   final String caption;
+
+  /// A place name shown under the post (tapping it lists videos from there).
+  final String? location;
   final String privacy;
   final bool allowComments;
   final bool allowDuet;
@@ -55,6 +59,8 @@ class PostOptions {
     'allowDownload': '$allowDownload',
     'status': draft ? 'draft' : 'published',
     if (soundId != null) 'soundId': soundId!,
+    if (location != null && location!.trim().isNotEmpty)
+      'location': location!.trim(),
     if (duetOfId != null) 'duetOfId': duetOfId!,
     if (stitchOfId != null) 'stitchOfId': stitchOfId!,
     if (replyToCommentId != null) 'replyToCommentId': replyToCommentId!,

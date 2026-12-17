@@ -7,6 +7,7 @@ class FliqVideo {
   FliqVideo({
     required this.id,
     required this.caption,
+    this.location,
     required this.postType,
     required this.thumbnailUrl,
     required this.duration,
@@ -43,6 +44,7 @@ class FliqVideo {
     return FliqVideo(
       id: j['id'] as String,
       caption: (j['caption'] as String?) ?? '',
+      location: (j['location'] as String?)?.trim(),
       postType: (j['postType'] as String?) ?? 'video',
       videoUrl: AppConfig.mediaUrl(j['videoUrl'] as String?),
       hlsUrl: AppConfig.mediaUrl(j['hlsUrl'] as String?),
@@ -79,6 +81,9 @@ class FliqVideo {
 
   final String id;
   final String caption;
+
+  /// Place the creator tagged, if any.
+  final String? location;
   final String postType;
   final String? videoUrl;
   final String? hlsUrl;

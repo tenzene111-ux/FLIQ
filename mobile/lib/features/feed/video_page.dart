@@ -20,6 +20,8 @@ import '../create/edit_draft.dart' show CommentReply, RemixKind;
 import '../profile/profile_screen.dart';
 import '../sounds/sound_screen.dart';
 import 'comments_sheet.dart';
+import 'caption_text.dart';
+import '../discover/video_list_screen.dart';
 import '../collections/favorite_folders.dart';
 import 'format.dart';
 import 'poll_sticker.dart';
@@ -57,6 +59,7 @@ class VideoPage extends StatefulWidget {
 class _VideoPageState extends State<VideoPage> {
   VideoPlayerController? _player;
   late final FliqApi _api;
+  String? _originalSoundId;
   bool _failed = false;
   bool _userPaused = false;
   final List<_Heart> _hearts = [];
@@ -818,7 +821,7 @@ class _VideoPageState extends State<VideoPage> {
         ),
         _RailButton(glyph: FliqGlyph.more, label: 'More', onTap: _openMore),
         // The spinning record: opens the sound's page.
-        if (!v.isPhoto || v.soundId != null)
+        if (!v.isPhoto)
           Semantics(
             button: true,
             label: 'Sound',
@@ -841,17 +844,44 @@ class _VideoPageState extends State<VideoPage> {
     );
   }
 
-  void _openSound() {
-    final id = v.soundId;
+  void _push(Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
+  void _openHashtag(String tag) => _push(
+    VideoListScreen(title: '#$tag', load: (api) => api.hashtagVideos(tag)),
+  );
+
+  void _openMention(String username) =>
+      _push(ProfileScreen(username: username));
+
+  void _openLocation() {
+    final place = v.location!;
+    _push(
+      VideoListScreen(title: place, load: (api) => api.locationVideos(place)),
+    );
+  }
+
+  /// Opens the sound's page. A video with its own audio gets an
+  /// "Original sound" page made the first time someone taps it.
+  Future<void> _openSound() async {
+    var id = v.soundId ?? _originalSoundId;
     if (id == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This video uses its original sound.')),
-      );
-      return;
+      try {
+        id = await _api.originalSound(v.id);
+        _originalSoundId = id;
+      } on ApiException catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(e.message)));
+        }
+        return;
+      }
     }
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => SoundScreen(soundId: id)));
+    if (!mounted) return;
+    final soundId = id;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => SoundScreen(soundId: soundId)),
+    );
   }
 
   Widget _caption() {
@@ -934,10 +964,10 @@ class _VideoPageState extends State<VideoPage> {
         ),
         if (v.caption.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text(
+          CaptionText(
             v.caption,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
+            onHashtag: _openHashtag,
+            onMention: _openMention,
             style: const TextStyle(
               color: Colors.white,
               fontSize: 14,
@@ -946,20 +976,55 @@ class _VideoPageState extends State<VideoPage> {
             ),
           ),
         ],
+        if (v.location != null && v.location!.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          GestureDetector(
+            key: const Key('caption_location'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _openLocation,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.place, size: 14, color: Colors.white),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      v.location!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         if (v.soundTitle != null) ...[
           const SizedBox(height: 8),
           GestureDetector(
             key: const Key('caption_sound'),
             behavior: HitTestBehavior.opaque,
-            onTap: v.soundId == null ? null : _openSound,
+            onTap: _openSound,
             child: Row(
               children: [
-                _SoundDisc(
-                  avatarUrl: v.user.avatarUrl,
-                  name: v.user.displayName,
-                  spinning: _wasPlaying,
+                const Icon(
+                  Icons.music_note_rounded,
+                  size: 15,
+                  color: Colors.white,
+                  shadows: shadow,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 4),
                 Flexible(
                   child: Text(
                     v.soundTitle!,

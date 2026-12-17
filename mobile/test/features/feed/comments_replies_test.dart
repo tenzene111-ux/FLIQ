@@ -118,11 +118,8 @@ void main() {
     final disc = find.byKey(const Key('rail_sound')).hitTestable().first;
     await tester.tap(disc);
     await _settle(tester);
-    // The fake feed's videos have no sound id: a short note shows instead.
-    expect(
-      find.text('This video uses its original sound.').evaluate().isNotEmpty ||
-          find.byType(SoundScreen).evaluate().isNotEmpty,
-      isTrue,
-    );
+    // The fake feed's videos use their own audio: the original sound opens.
+    expect(server.hits('POST', '/original-sound'), hasLength(1));
+    expect(find.byType(SoundScreen), findsOneWidget);
   });
 }
