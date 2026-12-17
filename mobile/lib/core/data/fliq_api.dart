@@ -120,22 +120,33 @@ class FliqApi {
   Future<void> recordShare(String videoId) =>
       client.post('/videos/$videoId/share', body: {'target': 'external'});
 
-  Future<List<FliqComment>> comments(String videoId) async {
-    final data = await client.get('/videos/$videoId/comments');
+  Future<List<FliqComment>> comments(String videoId, {String? parentId}) async {
+    final data = await client.get(
+      '/videos/$videoId/comments',
+      query: parentId == null ? null : {'parentId': parentId},
+    );
     return ((data['comments'] as List?) ?? const [])
         .map((c) => FliqComment.fromJson((c as Map).cast<String, dynamic>()))
         .toList();
   }
 
-  Future<FliqComment> addComment(String videoId, String text) async {
+  Future<FliqComment> addComment(
+    String videoId,
+    String text, {
+    String? parentId,
+  }) async {
     final data = await client.post(
       '/videos/$videoId/comments',
-      body: {'text': text},
+      body: {'text': text, 'parentId': ?parentId},
     );
     return FliqComment.fromJson(
       (data['comment'] as Map).cast<String, dynamic>(),
     );
   }
+
+  /// Deletes your comment (or any comment on your own video).
+  Future<void> deleteComment(String commentId) =>
+      client.delete('/comments/$commentId');
 
   Future<void> setCommentLiked(String commentId, bool liked) => liked
       ? client.post('/comments/$commentId/like')
