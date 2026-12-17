@@ -9,6 +9,7 @@ import '../networking/api_client.dart';
 import '../networking/api_exception.dart';
 import '../storage/token_storage.dart';
 import 'fliq_user.dart';
+import 'saved_accounts.dart';
 import 'supabase_session.dart';
 
 typedef OpenSignInBrowser = Future<String> Function(String url);
@@ -142,6 +143,42 @@ class AuthRepository {
   }
 
   Future<void> logout() => tokenStorage.clear();
+
+  Future<List<SavedAccount>> savedAccounts() async =>
+      SavedAccount.listFrom(await tokenStorage.readAccounts());
+
+  /// Keeps the signed-in account (with its current session) for switching.
+  Future<void> rememberCurrent(FliqUser user) async {
+    final token = await tokenStorage.readToken();
+    if (token == null) return;
+    final account = SavedAccount(
+      userId: user.id,
+      username: user.username,
+      displayName: user.displayName,
+      avatarUrl: user.avatarUrl,
+      token: token,
+      supabase: await tokenStorage.readSupabaseSession(),
+    );
+    final list = (await savedAccounts())
+        .where((a) => a.userId != user.id)
+        .toList();
+    await tokenStorage.saveAccounts(
+      SavedAccount.encode([account, ...list].take(maxSavedAccounts).toList()),
+    );
+  }
+
+  Future<void> forget(String userId) async {
+    final list = await savedAccounts();
+    await tokenStorage.saveAccounts(
+      SavedAccount.encode(list.where((a) => a.userId != userId).toList()),
+    );
+  }
+
+  /// Makes [account] the signed-in one (its session becomes current).
+  Future<void> useAccount(SavedAccount account) async {
+    await tokenStorage.saveToken(account.token);
+    await tokenStorage.saveSupabaseSession(account.supabase);
+  }
 
   Future<FliqUser> _saveSession(Map<String, dynamic> result) async {
     final token = result['token'];

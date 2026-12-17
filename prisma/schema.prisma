@@ -90,6 +90,7 @@ model User {
   ledgerEntries      LedgerEntry[]
   pushDevices        PushDevice[]
   promotions         Promotion[]
+  pollVotes          PollVote[]
 
   @@index([username])
 }
@@ -117,6 +118,7 @@ model UserSettings {
   reducedMotion      Boolean @default(false)
   theme              String  @default("dark")
   keywordFilters     String  @default("[]") // JSON array of blocked keywords/hashtags
+  commentFilters     String  @default("[]") // JSON array: comments on your videos with these words are hidden
 }
 
 // ---------------------------------------------------------------------------
@@ -174,6 +176,35 @@ model Collection {
   items CollectionItem[]
 
   @@index([userId])
+}
+
+// A poll or question sticker on a video (TikTok-style). A poll has 2-4
+// options and keeps a running count per option; a question has none (answers
+// arrive as comments).
+model VideoPoll {
+  id        String   @id @default(cuid())
+  videoId   String   @unique
+  kind      String   @default("poll") // poll | question
+  question  String
+  options   String[]
+  counts    Int[]
+  createdAt DateTime @default(now())
+
+  video Video      @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  votes PollVote[]
+}
+
+model PollVote {
+  id        String   @id @default(cuid())
+  pollId    String
+  userId    String
+  option    Int
+  createdAt DateTime @default(now())
+
+  poll VideoPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, userId])
 }
 
 model CollectionItem {
@@ -245,6 +276,7 @@ model Video {
   stitches         Video[]          @relation("VideoStitches")
   replyToComment   Comment?         @relation("CommentVideoReplies", fields: [replyToCommentId], references: [id], onDelete: SetNull)
   photos           PostPhoto[]
+  poll             VideoPoll?
   hashtags         VideoHashtag[]
   views            VideoView[]
   likes            Like[]

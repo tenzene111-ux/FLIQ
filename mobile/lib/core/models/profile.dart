@@ -1,4 +1,5 @@
 import '../auth/fliq_user.dart';
+import '../config/app_config.dart';
 
 class FliqProfile {
   FliqProfile({
@@ -45,4 +46,26 @@ class SuggestedUser {
 
   final FliqUser user;
   final int followerCount;
+}
+
+/// A favorites folder (the website calls them collections).
+class FavoriteFolder {
+  const FavoriteFolder({
+    required this.id,
+    required this.name,
+    this.count = 0,
+    this.coverUrl,
+  });
+
+  factory FavoriteFolder.fromJson(Map<String, dynamic> j) => FavoriteFolder(
+    id: j['id'] as String,
+    name: (j['name'] as String?) ?? '',
+    count: (j['count'] as num?)?.toInt() ?? 0,
+    coverUrl: AppConfig.mediaUrl(j['coverUrl'] as String?),
+  );
+
+  final String id;
+  final String name;
+  final int count;
+  final String? coverUrl;
 }

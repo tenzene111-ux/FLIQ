@@ -3,16 +3,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../settings/screen_time.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/links/deep_links.dart';
-import '../../core/networking/api_exception.dart';
 import '../../core/networking/api_client.dart';
 import '../../core/push/push_messaging.dart';
 import '../../core/realtime/live_updates.dart';
 import '../create/create_screen.dart';
+import '../links/open_link.dart';
 import '../feed/feed_screen.dart';
-import '../feed/video_pager_screen.dart';
 import '../inbox/chat_screen.dart';
 import '../inbox/inbox_screen.dart';
 import '../discover/discover_screen.dart';
@@ -58,6 +58,21 @@ class _HomeShellState extends State<_HomeShell> {
     super.initState();
     _startPush();
     _startLinks();
+    _screenTime = context.read<ScreenTime>()
+      ..onAlert = (alert) {
+        if (mounted) showScreenTimeAlert(context, alert);
+      };
+  }
+
+  ScreenTime? _screenTime;
+
+  @override
+  void dispose() {
+    if (_screenTime?.onAlert != null) _screenTime!.onAlert = null;
+    for (final s in _subs) {
+      s.cancel();
+    }
+    super.dispose();
   }
 
   /// Opens fliqapp.app links (videos, profiles) shared with this person.
@@ -74,31 +89,7 @@ class _HomeShellState extends State<_HomeShell> {
   }
 
   Future<void> _openLink(Uri uri) async {
-    final target = parseFliqLink(uri);
-    if (target == null || !mounted) return;
-    final nav = Navigator.of(context);
-    switch (target) {
-      case ProfileLink(:final username):
-        nav.push(
-          MaterialPageRoute(builder: (_) => ProfileScreen(username: username)),
-        );
-      case VideoLink(:final videoId):
-        final messenger = ScaffoldMessenger.of(context);
-        try {
-          final video = await context.read<FliqApi>().video(videoId);
-          if (mounted) await openVideoPager(context, [video], 0);
-        } on ApiException catch (e) {
-          messenger.showSnackBar(SnackBar(content: Text(e.message)));
-        }
-    }
-  }
-
-  @override
-  void dispose() {
-    for (final s in _subs) {
-      s.cancel();
-    }
-    super.dispose();
+    if (mounted) await openFliqLink(context, uri);
   }
 
   /// Registers this phone for push notifications and opens what's tapped.

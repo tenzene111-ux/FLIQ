@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { after } from "next/server";
 import { prisma } from "@/lib/db";
 import { finishDirectUpload, isStreamEnabled, ownStreamVideo, sendToStream } from "@/lib/video-stream";
@@ -64,6 +65,13 @@ export const POST = withAuth(async (req, { user }) => {
       replyToCommentId = comment.id;
       replyToCommenterId = comment.userId;
     }
+  }
+
+  // Poll or question sticker: { kind, question, options }.
+  const poll = parsePoll(form.get("poll"));
+  if (poll) {
+    const pollVerdict = await checkPost([poll.question, ...poll.options].join("\n"), user);
+    if (pollVerdict.verdict === "block") return jsonError(blockedMessage(pollVerdict), 422);
   }
 
   const captionVerdict = caption ? await checkPost(caption, user) : { verdict: "allow" as const };
@@ -163,6 +171,7 @@ export const POST = withAuth(async (req, { user }) => {
       duetOfId,
       stitchOfId,
       replyToCommentId,
+      poll: poll ? { create: { ...poll, counts: poll.options.map(() => 0) } } : undefined,
       analytics: { create: {} },
       photos: photoUrls.length ? { create: photoUrls.map((url, order) => ({ url, order })) } : undefined,
       hashtags: {
@@ -212,3 +221,23 @@ export const POST = withAuth(async (req, { user }) => {
   const followingIds = await getFollowingIdSet(user.id);
   return jsonOk({ video: serializeVideo(finalVideo, followingIds) }, 201);
 });
+
+const pollSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("poll"),
+    question: z.string().trim().min(1).max(100),
+    options: z.array(z.string().trim().min(1).max(40)).min(2).max(4),
+  }),
+  z.object({ kind: z.literal("question"), question: z.string().trim().min(1).max(100) }),
+]);
+
+function parsePoll(raw: FormDataEntryValue | null): { kind: string; question: string; options: string[] } | null {
+  if (typeof raw !== "string" || !raw) return null;
+  try {
+    const parsed = pollSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) return null;
+    return parsed.data.kind === "poll" ? parsed.data : { ...parsed.data, options: [] };
+  } catch {
+    return null;
+  }
+}

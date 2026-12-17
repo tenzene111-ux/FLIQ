@@ -18,7 +18,9 @@ import '../create/edit_draft.dart' show CommentReply, RemixKind;
 import '../profile/profile_screen.dart';
 import '../sounds/sound_screen.dart';
 import 'comments_sheet.dart';
+import '../collections/favorite_folders.dart';
 import 'format.dart';
+import 'poll_sticker.dart';
 import 'save_video.dart';
 import 'video_preloader.dart';
 
@@ -211,8 +213,20 @@ class _VideoPageState extends State<VideoPage> {
       v.isSaved = saved;
       v.saves += saved ? 1 : -1;
     });
+    final messenger = ScaffoldMessenger.of(context);
     try {
       await context.read<FliqApi>().setSaved(v.id, saved);
+      if (saved && mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: const Text('Saved to Favorites'),
+            action: SnackBarAction(
+              label: 'Add to folder',
+              onPressed: () => showAddToFolder(context, v.id),
+            ),
+          ),
+        );
+      }
     } on ApiException {
       if (!mounted) return;
       setState(() {
@@ -299,6 +313,15 @@ class _VideoPageState extends State<VideoPage> {
                   },
                 ),
               ListTile(
+                key: const Key('more_add_folder'),
+                leading: const Icon(Icons.folder_outlined),
+                title: const Text('Add to favorites folder'),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  showAddToFolder(context, v.id);
+                },
+              ),
+              ListTile(
                 leading: const Icon(Icons.heart_broken_outlined),
                 title: const Text('Not interested'),
                 onTap: () {
@@ -368,6 +391,35 @@ class _VideoPageState extends State<VideoPage> {
         ),
       ),
     );
+  }
+
+  /// Votes in the poll; results show right away and the server's counts
+  /// replace them when they arrive.
+  Future<void> _vote(int option) async {
+    final poll = v.poll;
+    if (poll == null || poll.myVote != null) return;
+    setState(() {
+      poll.myVote = option;
+      poll.counts = [
+        for (var i = 0; i < poll.counts.length; i++)
+          poll.counts[i] + (i == option ? 1 : 0),
+      ];
+    });
+    try {
+      final (counts, mine) = await context.read<FliqApi>().votePoll(
+        v.id,
+        option,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (counts.length == poll.options.length) poll.counts = counts;
+        poll.myVote = mine;
+      });
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   bool get _isOwn =>
@@ -495,6 +547,15 @@ class _VideoPageState extends State<VideoPage> {
                     );
                   },
                 ),
+              ),
+            ),
+          if (v.poll != null)
+            Align(
+              alignment: const Alignment(0, -0.35),
+              child: PollSticker(
+                poll: v.poll!,
+                onVote: _vote,
+                onAnswer: _openComments,
               ),
             ),
           Positioned(left: 12, right: 72, bottom: 20, child: _caption()),

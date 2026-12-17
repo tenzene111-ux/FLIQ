@@ -48,6 +48,56 @@ class FliqApi {
     return FeedPage(videos, (data['nextOffset'] as num?)?.toInt());
   }
 
+  /// Your favorites folders.
+  Future<List<FavoriteFolder>> collections() async =>
+      (((await client.get('/collections'))['collections'] as List?) ?? const [])
+          .map(
+            (c) => FavoriteFolder.fromJson((c as Map).cast<String, dynamic>()),
+          )
+          .toList();
+
+  Future<FavoriteFolder> createCollection(String name) async =>
+      FavoriteFolder.fromJson(
+        ((await client.post('/collections', body: {'name': name}))['collection']
+                as Map)
+            .cast<String, dynamic>(),
+      );
+
+  Future<void> deleteCollection(String id) => client.delete('/collections/$id');
+
+  Future<List<FliqVideo>> collectionVideos(String id) async =>
+      (((await client.get('/collections/$id'))['videos'] as List?) ?? const [])
+          .map((v) => FliqVideo.fromJson((v as Map).cast<String, dynamic>()))
+          .toList();
+
+  /// Which of your folders hold [videoId].
+  Future<Set<String>> videoCollectionIds(String videoId) async => {
+    for (final id
+        in ((await client.get('/videos/$videoId/collections'))['collectionIds']
+                as List?) ??
+            const [])
+      '$id',
+  };
+
+  Future<void> setInCollection(String id, String videoId, bool inside) => inside
+      ? client.post('/collections/$id/items', body: {'videoId': videoId})
+      : client.deleteWithBody('/collections/$id/items', {'videoId': videoId});
+
+  /// Votes in a video's poll; returns the new counts and your vote.
+  Future<(List<int>, int)> votePoll(String videoId, int option) async {
+    final data = await client.post(
+      '/videos/$videoId/poll',
+      body: {'option': option},
+    );
+    return (
+      [
+        for (final c in (data['counts'] as List?) ?? const [])
+          (c as num).toInt(),
+      ],
+      (data['myVote'] as num?)?.toInt() ?? option,
+    );
+  }
+
   /// One video, e.g. from a shared link.
   Future<FliqVideo> video(String id) async => FliqVideo.fromJson(
     ((await client.get('/videos/$id'))['video'] as Map).cast<String, dynamic>(),

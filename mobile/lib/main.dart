@@ -1,3 +1,5 @@
+import 'features/settings/screen_time.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -71,6 +73,9 @@ class FliqApp extends StatelessWidget {
           create: (_) =>
               AuthRepository(apiClient: client, tokenStorage: tokenStorage),
         ),
+        ChangeNotifierProvider<ScreenTime>(
+          create: (_) => ScreenTime()..start(),
+        ),
         ChangeNotifierProvider<AuthState>(
           create: (c) =>
               AuthState(repository: c.read<AuthRepository>())..bootstrap(),
@@ -91,10 +96,11 @@ class AuthGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = context.watch<AuthState>().status;
-    return switch (status) {
+    final auth = context.watch<AuthState>();
+    return switch (auth.status) {
       AuthStatus.unknown => const Scaffold(body: Center(child: FliqLogo())),
-      AuthStatus.authenticated => const HomeScreen(),
+      // A fresh home per account, so switching accounts starts clean.
+      AuthStatus.authenticated => HomeScreen(key: ValueKey(auth.user?.id)),
       AuthStatus.unauthenticated => const LoginScreen(),
     };
   }

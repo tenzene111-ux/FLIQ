@@ -5,6 +5,7 @@ import '../../core/auth/auth_state.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/fliq_widgets.dart';
 import '../creator/creator_screen.dart' show openOnWebsite;
+import '../accounts/account_switcher.dart';
 import 'auth_backdrop.dart';
 import 'register_screen.dart';
 import 'social_buttons.dart';
@@ -60,6 +61,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             'Log in to continue watching, creating, sharing.',
                       ),
                       const SizedBox(height: 36),
+                      const SavedAccountsList(),
                       if (auth.error != null) ...[
                         Container(
                           padding: const EdgeInsets.all(12),

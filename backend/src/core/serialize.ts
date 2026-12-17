@@ -44,6 +44,9 @@ export function videoInclude(viewerId?: string | null) {
     duetOf: { select: { id: true, user: { select: publicUserSelect } } },
     stitchOf: { select: { id: true, user: { select: publicUserSelect } } },
     replyToComment: { select: { id: true, text: true, isDeleted: true, user: { select: publicUserSelect } } },
+    poll: {
+      include: { votes: viewerId ? { where: { userId: viewerId }, select: { option: true } } : false },
+    },
     photos: { orderBy: { order: "asc" } },
     _count: { select: { likes: true, comments: true, shares: true, saves: true, reposts: true } },
     likes: viewerId ? { where: { userId: viewerId }, select: { id: true } } : false,
@@ -91,6 +94,16 @@ export function serializeVideo(v: VideoWithRelations, followingIds?: Set<string>
       v.replyToComment && !v.replyToComment.isDeleted
         ? { commentId: v.replyToComment.id, text: v.replyToComment.text, user: serializeUserBrief(v.replyToComment.user) }
         : null,
+    poll: v.poll
+      ? {
+          id: v.poll.id,
+          kind: v.poll.kind,
+          question: v.poll.question,
+          options: v.poll.options,
+          counts: v.poll.options.map((_, i) => v.poll!.counts[i] ?? 0),
+          myVote: v.poll.votes && v.poll.votes.length ? v.poll.votes[0].option : null,
+        }
+      : null,
     sound: v.sound ? serializeSound(v.sound) : null,
     hashtags: v.hashtags.map((h) => h.hashtag.tag),
     counts: {

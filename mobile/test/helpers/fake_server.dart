@@ -56,16 +56,29 @@ class FakeFliqServer {
   ];
   String? validToken = 'tok-1';
 
+  /// Extra signed-in accounts: session token -> user.
+  final otherAccounts = <String, Map<String, dynamic>>{};
+
   /// Who posted the feed's videos (alice = the signed-in person).
   String feedAuthor = 'bob';
 
   /// Comments every video returns.
   List<Map<String, dynamic>> comments = [];
 
+  /// A poll added to every feed video (null = none).
+  Map<String, dynamic>? poll;
+
+  /// Favorite folders: id -> {name, videos}.
+  final folders = <String, ({String name, Set<String> videos})>{};
+
+  /// Account settings (GET/PATCH /settings).
+  Map<String, dynamic> settings = {'commentFilters': '[]'};
+
   late final client = MockClient((r) async {
     requests.add(r);
     final path = r.url.path.replaceFirst('/api', '');
-    final authed = r.headers['Authorization'] == 'Bearer $validToken';
+    final bearer = r.headers['Authorization']?.replaceFirst('Bearer ', '');
+    final authed = bearer == validToken || otherAccounts.containsKey(bearer);
     http.Response json(Object body, [int status = 200]) => http.Response.bytes(
       utf8.encode(jsonEncode(body)),
       status,
@@ -92,7 +105,9 @@ class FakeFliqServer {
       return json({'user': userJson(), 'token': validToken, 'isNew': false});
     }
     if (path == '/auth/me')
-      return authed ? json({'user': userJson()}) : json({'user': null});
+      return authed
+          ? json({'user': otherAccounts[bearer] ?? userJson()})
+          : json({'user': null});
     if (!authed) return json({'error': 'Not signed in'}, 401);
     if (path == '/videos/feed') {
       final offset = int.parse(r.url.queryParameters['offset'] ?? '0');
@@ -102,7 +117,7 @@ class FakeFliqServer {
       return json({
         'videos': [
           for (final id in ['v1', 'v2', 'v3'])
-            videoJson(id, author: feedAuthor),
+            {...videoJson(id, author: feedAuthor), 'poll': ?poll},
         ],
         'nextOffset': 3,
       });
@@ -115,6 +130,69 @@ class FakeFliqServer {
       return json({'liked': r.method == 'POST'});
     if (RegExp(r'^/comments/\w+/pin$').hasMatch(path))
       return json({'pinned': true});
+    final pollVote = RegExp(r'^/videos/(v\d+)/poll$').firstMatch(path);
+    if (pollVote != null && poll != null) {
+      final option = (jsonDecode(r.body) as Map)['option'] as int;
+      final counts = [...(poll!['counts'] as List).cast<int>()];
+      counts[option] += 1;
+      poll = {...poll!, 'counts': counts, 'myVote': option};
+      return json({'counts': counts, 'myVote': option});
+    }
+    if (path == '/collections' && r.method == 'GET') {
+      return json({
+        'collections': [
+          for (final e in folders.entries)
+            {'id': e.key, 'name': e.value.name, 'count': e.value.videos.length},
+        ],
+      });
+    }
+    if (path == '/collections' && r.method == 'POST') {
+      final name = (jsonDecode(r.body) as Map)['name'] as String;
+      final id = 'f${folders.length + 1}';
+      folders[id] = (name: name, videos: <String>{});
+      return json({
+        'collection': {'id': id, 'name': name, 'count': 0},
+      }, 201);
+    }
+    final folderItems = RegExp(r'^/collections/(\w+)/items$').firstMatch(path);
+    if (folderItems != null) {
+      final f = folders[folderItems.group(1)]!;
+      final videoId = (jsonDecode(r.body) as Map)['videoId'] as String;
+      r.method == 'POST' ? f.videos.add(videoId) : f.videos.remove(videoId);
+      return json({'ok': true});
+    }
+    final folder = RegExp(r'^/collections/(\w+)$').firstMatch(path);
+    if (folder != null) {
+      if (r.method == 'DELETE') {
+        folders.remove(folder.group(1));
+        return json({'ok': true});
+      }
+      final f = folders[folder.group(1)]!;
+      return json({
+        'collection': {'id': folder.group(1), 'name': f.name},
+        'videos': [for (final v in f.videos) videoJson(v)],
+      });
+    }
+    final inFolders = RegExp(r'^/videos/(v\d+)/collections$').firstMatch(path);
+    if (inFolders != null) {
+      return json({
+        'collectionIds': [
+          for (final e in folders.entries)
+            if (e.value.videos.contains(inFolders.group(1))) e.key,
+        ],
+      });
+    }
+    if (path == '/settings') {
+      if (r.method == 'PATCH') {
+        final patch = (jsonDecode(r.body) as Map).cast<String, dynamic>();
+        settings = {
+          ...settings,
+          for (final e in patch.entries)
+            e.key: e.value is List ? jsonEncode(e.value) : e.value,
+        };
+      }
+      return json({'settings': settings});
+    }
     if (path == '/users/suggested') {
       return json({
         'users': [

@@ -1,6 +1,7 @@
 import 'dart:ui' show Color;
 
 import '../../core/models/caption.dart';
+import '../../core/models/video.dart' show VideoPoll;
 
 /// One piece of video recorded with the camera (or picked from the gallery).
 class RecordedClip {
@@ -265,6 +266,9 @@ class EditDraft {
 
   /// The comment this video answers ("reply with video"), if any.
   CommentReply? replyTo;
+
+  /// A poll or question sticker for viewers to answer.
+  VideoPoll? poll;
 
   double get seconds => (trimEnd - trimStart).clamp(0.1, baseSeconds);
   bool get hasOverlay => texts.isNotEmpty || stickers.isNotEmpty;

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../accounts/account_switcher.dart';
+
 import '../../core/auth/auth_state.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/networking/api_exception.dart';
@@ -8,6 +10,7 @@ import '../../core/ui/fliq_theme.dart';
 import '../creator/creator_screen.dart' show CreatorScreen, openOnWebsite;
 import '../profile/profile_screen.dart';
 import 'edit_profile_screen.dart';
+import 'screen_time.dart';
 import 'settings_pages.dart';
 
 /// Settings: legal pages, sign out and account deletion (app stores require
@@ -115,6 +118,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onTap: () => _push(const ContentPreferencesScreen()),
           ),
           _Row(
+            icon: Icons.comments_disabled_outlined,
+            label: 'Comment Filters',
+            onTap: () => _push(const CommentFiltersScreen()),
+          ),
+          _Row(
+            icon: Icons.hourglass_bottom_rounded,
+            label: 'Screen Time',
+            onTap: () => _push(const ScreenTimeScreen()),
+          ),
+          _Row(
             icon: Icons.person_off_outlined,
             label: 'Blocked Users',
             onTap: () => _push(const BlockedUsersScreen()),
@@ -186,6 +199,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onTap: () => openOnWebsite(context, '/privacy'),
           ),
           const Divider(height: 32),
+          ListTile(
+            key: const Key('settings_switch_account'),
+            leading: const Icon(Icons.switch_account_outlined),
+            title: const Text('Switch account'),
+            onTap: () => showAccountSwitcher(context),
+          ),
           ListTile(
             key: const Key('settings_sign_out'),
             leading: const Icon(Icons.logout),

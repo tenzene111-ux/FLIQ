@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
+import '../collections/favorite_folders.dart';
+import 'qr_screen.dart';
+
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/config/app_config.dart';
@@ -173,6 +177,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
         backgroundColor: FliqColors.background,
         automaticallyImplyLeading: widget.showBack,
         actions: [
+          if (own && p != null)
+            IconButton(
+              key: const Key('profile_qr'),
+              tooltip: 'FLIQ code',
+              icon: const Icon(Icons.qr_code_2_rounded, size: 26),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ProfileQrScreen(
+                    username: p.user.username,
+                    displayName: p.user.displayName,
+                    avatarUrl: p.user.avatarUrl,
+                  ),
+                ),
+              ),
+            ),
           if (own)
             IconButton(
               key: const Key('creator_tools_button'),
@@ -410,6 +429,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
         ),
+        if (_tab == 'saved')
+          SliverToBoxAdapter(
+            child: ListTile(
+              key: const Key('open_folders'),
+              leading: const Icon(Icons.folder_outlined),
+              title: const Text('Favorites folders'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const FavoriteFoldersScreen(),
+                ),
+              ),
+            ),
+          ),
         if (_tabLoading)
           const SliverFillRemaining(
             hasScrollBody: false,
