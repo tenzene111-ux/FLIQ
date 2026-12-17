@@ -147,30 +147,34 @@ class _FeedScreenState extends State<FeedScreen> {
                   children: [
                     const FliqLogo(size: 24, showName: false),
                     Expanded(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          _TabLabel(
-                            'Following',
-                            key: const Key('tab_following'),
-                            selected: _tab == 'following',
-                            onTap: () => _switchTab('following'),
-                          ),
-                          const SizedBox(width: 16),
-                          _TabLabel(
-                            'For You',
-                            key: const Key('tab_foryou'),
-                            selected: _tab == 'foryou',
-                            onTap: () => _switchTab('foryou'),
-                          ),
-                          const SizedBox(width: 16),
-                          _TabLabel(
-                            'Friends',
-                            key: const Key('tab_friends'),
-                            selected: _tab == 'friends',
-                            onTap: () => _switchTab('friends'),
-                          ),
-                        ],
+                      // Shrinks the labels a little on narrow phones.
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _TabLabel(
+                              'Following',
+                              key: const Key('tab_following'),
+                              selected: _tab == 'following',
+                              onTap: () => _switchTab('following'),
+                            ),
+                            const SizedBox(width: 16),
+                            _TabLabel(
+                              'For You',
+                              key: const Key('tab_foryou'),
+                              selected: _tab == 'foryou',
+                              onTap: () => _switchTab('foryou'),
+                            ),
+                            const SizedBox(width: 16),
+                            _TabLabel(
+                              'Friends',
+                              key: const Key('tab_friends'),
+                              selected: _tab == 'friends',
+                              onTap: () => _switchTab('friends'),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     IconButton(

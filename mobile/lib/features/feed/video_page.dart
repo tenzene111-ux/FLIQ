@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
@@ -25,6 +26,12 @@ import 'poll_sticker.dart';
 import 'save_video.dart';
 import 'video_preloader.dart';
 
+/// Sound on or off for every video in the app (the speaker button).
+final feedMuted = ValueNotifier<bool>(false);
+
+/// How fast videos play (chosen in the long-press menu).
+final feedSpeed = ValueNotifier<double>(1);
+
 /// One full-screen post: the looping video (or photo carousel) with the
 /// like / comment / share rail and caption on top.
 class VideoPage extends StatefulWidget {
@@ -49,6 +56,7 @@ class VideoPage extends StatefulWidget {
 
 class _VideoPageState extends State<VideoPage> {
   VideoPlayerController? _player;
+  late final FliqApi _api;
   bool _failed = false;
   bool _userPaused = false;
   final List<_Heart> _hearts = [];
@@ -66,6 +74,10 @@ class _VideoPageState extends State<VideoPage> {
   @override
   void initState() {
     super.initState();
+    // Kept so the last view can still be reported while the page closes.
+    _api = context.read<FliqApi>();
+    feedMuted.addListener(_onSoundChanged);
+    feedSpeed.addListener(_onSoundChanged);
     _sync();
   }
 
@@ -78,6 +90,8 @@ class _VideoPageState extends State<VideoPage> {
 
   @override
   void dispose() {
+    feedMuted.removeListener(_onSoundChanged);
+    feedSpeed.removeListener(_onSoundChanged);
     _reportView();
     _player?.removeListener(_onTick);
     _player?.dispose();
@@ -115,8 +129,22 @@ class _VideoPageState extends State<VideoPage> {
     }
     if (!mounted || _player != null) return p.dispose();
     p.addListener(_onTick);
+    await _applySound(p);
+    if (!mounted) return p.dispose();
     setState(() => _player = p);
     if (widget.isActive && !_userPaused) p.play();
+  }
+
+  Future<void> _applySound([VideoPlayerController? player]) async {
+    final p = player ?? _player;
+    if (p == null) return;
+    await p.setVolume(feedMuted.value ? 0 : 1);
+    await p.setPlaybackSpeed(feedSpeed.value);
+  }
+
+  void _onSoundChanged() {
+    _applySound();
+    if (mounted) setState(() {});
   }
 
   void _onTick() {
@@ -140,8 +168,7 @@ class _VideoPageState extends State<VideoPage> {
     final watched = v.isPhoto ? onScreen : _watched;
     _watched = 0;
     // Quick swipes are reported too: they tell the feed what to show less of.
-    context
-        .read<FliqApi>()
+    _api
         .recordView(
           v.id,
           watchSeconds: double.parse(watched.toStringAsFixed(1)),
@@ -259,6 +286,41 @@ class _VideoPageState extends State<VideoPage> {
     }
   }
 
+  /// Playback speed choices at the top of the long-press menu.
+  Widget _speedRow(BuildContext sheet) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+    child: Row(
+      children: [
+        const Icon(Icons.speed_rounded, size: 22),
+        const SizedBox(width: 12),
+        const Text('Speed'),
+        const Spacer(),
+        for (final x in const [0.5, 1.0, 1.5, 2.0])
+          Padding(
+            padding: const EdgeInsets.only(left: 6),
+            child: ChoiceChip(
+              key: Key('speed_$x'),
+              label: Text('${x == x.roundToDouble() ? x.toInt() : x}x'),
+              selected: feedSpeed.value == x,
+              onSelected: (_) {
+                feedSpeed.value = x;
+                Navigator.of(sheet).pop();
+              },
+            ),
+          ),
+      ],
+    ),
+  );
+
+  /// Wide videos: plays sideways across the whole screen.
+  Future<void> _openFullScreen() async {
+    final p = _player;
+    if (p == null) return;
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => FullScreenVideo(player: p)));
+    if (mounted && widget.isActive && !_userPaused) p.play();
+  }
+
   void _openMore() {
     showModalBottomSheet<void>(
       context: context,
@@ -269,6 +331,7 @@ class _VideoPageState extends State<VideoPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (!v.isPhoto) _speedRow(sheet),
               ListTile(
                 leading: const Icon(Icons.share_outlined),
                 title: const Text('Share'),
@@ -484,6 +547,7 @@ class _VideoPageState extends State<VideoPage> {
       onTap: _togglePause,
       onDoubleTapDown: (d) => _lastDoubleTap = d.localPosition,
       onDoubleTap: _doubleTapLike,
+      onLongPress: _openMore,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -562,6 +626,30 @@ class _VideoPageState extends State<VideoPage> {
               ),
             ),
           Positioned(left: 14, right: 76, bottom: 22 + lift, child: _caption()),
+          if (_player != null)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: lift,
+              child: VideoProgressBar(player: _player!),
+            ),
+          if (!v.isPhoto)
+            Positioned(
+              left: 4,
+              top: MediaQuery.paddingOf(context).top + 52,
+              child: IconButton(
+                key: const Key('video_mute'),
+                tooltip: feedMuted.value ? 'Sound on' : 'Sound off',
+                onPressed: () => feedMuted.value = !feedMuted.value,
+                icon: Icon(
+                  feedMuted.value
+                      ? Icons.volume_off_rounded
+                      : Icons.volume_up_rounded,
+                  color: Colors.white,
+                  shadows: const [Shadow(blurRadius: 6, color: Colors.black54)],
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -576,6 +664,34 @@ class _VideoPageState extends State<VideoPage> {
       );
     }
     final p = _player;
+    if (p != null && p.value.isInitialized && p.value.aspectRatio > 1.05) {
+      // Wide video: shown whole, with a Full screen button underneath.
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: AspectRatio(
+                aspectRatio: p.value.aspectRatio,
+                child: VideoPlayer(p),
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextButton.icon(
+              key: const Key('video_fullscreen'),
+              onPressed: _openFullScreen,
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.white,
+                backgroundColor: Colors.white24,
+                shape: const StadiumBorder(),
+              ),
+              icon: const Icon(Icons.fullscreen_rounded),
+              label: const Text('Full screen'),
+            ),
+          ],
+        ),
+      );
+    }
     if (p != null && p.value.isInitialized) {
       return FittedBox(
         fit: BoxFit.cover,
@@ -1112,4 +1228,173 @@ class _ReplyToBubble extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// Thin bar at the bottom showing how far the video has played.
+/// Drag along it to jump to another moment.
+class VideoProgressBar extends StatefulWidget {
+  const VideoProgressBar({super.key, required this.player});
+  final VideoPlayerController player;
+
+  @override
+  State<VideoProgressBar> createState() => _VideoProgressBarState();
+}
+
+class _VideoProgressBarState extends State<VideoProgressBar> {
+  double? _dragging; // 0..1 while the finger is on the bar
+
+  void _seekTo(double dx, double width) {
+    final f = (dx / width).clamp(0.0, 1.0);
+    setState(() => _dragging = f);
+  }
+
+  void _commit() {
+    final f = _dragging;
+    final total = widget.player.value.duration;
+    if (f != null && total > Duration.zero) {
+      widget.player.seekTo(total * f);
+    }
+    setState(() => _dragging = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) => GestureDetector(
+        key: const Key('video_progress'),
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (d) => _seekTo(d.localPosition.dx, box.maxWidth),
+        onHorizontalDragUpdate: (d) =>
+            _seekTo(d.localPosition.dx, box.maxWidth),
+        onHorizontalDragEnd: (_) => _commit(),
+        onTapUp: (d) {
+          _seekTo(d.localPosition.dx, box.maxWidth);
+          _commit();
+        },
+        child: SizedBox(
+          height: 18,
+          child: ValueListenableBuilder<VideoPlayerValue>(
+            valueListenable: widget.player,
+            builder: (context, value, _) {
+              final total = value.duration.inMilliseconds;
+              final played =
+                  _dragging ??
+                  (total <= 0 ? 0.0 : value.position.inMilliseconds / total);
+              final thick = _dragging != null;
+              return Stack(
+                alignment: Alignment.bottomLeft,
+                children: [
+                  if (thick)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 24,
+                      child: Text(
+                        '${_clock(value.duration * played)} / '
+                        '${_clock(value.duration)}',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          shadows: [Shadow(blurRadius: 6)],
+                        ),
+                      ),
+                    ),
+                  Container(height: thick ? 4 : 2, color: Colors.white24),
+                  FractionallySizedBox(
+                    widthFactor: played.clamp(0.0, 1.0),
+                    child: Container(
+                      key: const Key('video_progress_fill'),
+                      height: thick ? 4 : 2,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _clock(Duration d) {
+  final s = d.inSeconds;
+  return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
+}
+
+/// Plays a wide video sideways across the whole screen. Tap to show the
+/// controls; the back button or the close button returns to the feed.
+class FullScreenVideo extends StatefulWidget {
+  const FullScreenVideo({super.key, required this.player});
+  final VideoPlayerController player;
+
+  @override
+  State<FullScreenVideo> createState() => _FullScreenVideoState();
+}
+
+class _FullScreenVideoState extends State<FullScreenVideo> {
+  bool _controls = true;
+
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    widget.player.play();
+  }
+
+  @override
+  void dispose() {
+    SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.player;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() => _controls = !_controls),
+        onDoubleTap: () => p.value.isPlaying ? p.pause() : p.play(),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Center(
+              child: AspectRatio(
+                aspectRatio: p.value.aspectRatio,
+                child: VideoPlayer(p),
+              ),
+            ),
+            if (_controls) ...[
+              Positioned(
+                top: 8,
+                left: 8,
+                child: SafeArea(
+                  child: IconButton(
+                    key: const Key('fullscreen_close'),
+                    tooltip: 'Exit full screen',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.fullscreen_exit_rounded, size: 30),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 12,
+                child: SafeArea(child: VideoProgressBar(player: p)),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }
