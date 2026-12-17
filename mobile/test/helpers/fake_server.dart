@@ -41,6 +41,9 @@ Map<String, dynamic> videoJson(
 class FakeFliqServer {
   final requests = <http.Request>[];
   int unreadNotifications = 2;
+
+  /// Replies under a comment id, for "View replies".
+  Map<String, List<Map<String, dynamic>>> replies = {};
   bool realtimeEnabled = false;
   bool creatorJoined = false;
   final chat = <Map<String, dynamic>>[
@@ -239,17 +242,24 @@ class FakeFliqServer {
       return json({'ok': true});
     if (RegExp(r'^/videos/\w+/comments$').hasMatch(path)) {
       if (r.method == 'POST') {
+        final body = jsonDecode(r.body) as Map;
         return json({
           'comment': {
-            'id': 'c9',
-            'text': (jsonDecode(r.body) as Map)['text'],
+            'id': body['parentId'] == null ? 'c9' : 'r9',
+            'text': body['text'],
+            'parentId': body['parentId'],
             'user': userJson(),
             'createdAt': DateTime.now().toIso8601String(),
             'likeCount': 0,
           },
         });
       }
+      final parent = r.url.queryParameters['parentId'];
+      if (parent != null) return json({'comments': replies[parent] ?? []});
       return json({'comments': comments});
+    }
+    if (RegExp(r'^/comments/\w+$').hasMatch(path) && r.method == 'DELETE') {
+      return json({'ok': true});
     }
     final profile = RegExp(r'^/users/(\w+)$').firstMatch(path);
     if (profile != null) {

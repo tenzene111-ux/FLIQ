@@ -16,10 +16,14 @@ class CommentsSheet extends StatefulWidget {
     super.key,
     required this.video,
     required this.onAdded,
+    this.onRemoved,
     this.onReplyWithVideo,
   });
   final FliqVideo video;
   final VoidCallback onAdded;
+
+  /// A comment was deleted (the count on the video goes down).
+  final VoidCallback? onRemoved;
 
   /// The creator answers [comment] with a new video (the sheet closes first).
   final void Function(FliqComment comment)? onReplyWithVideo;
@@ -33,6 +37,10 @@ class _CommentsSheetState extends State<CommentsSheet> {
   List<FliqComment>? _comments;
   String? _error;
   bool _sending = false;
+  final _focus = FocusNode();
+
+  /// The comment being answered (the input says "Reply to @name").
+  FliqComment? _replyTo;
 
   @override
   void initState() {
@@ -55,6 +63,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
   @override
   void dispose() {
     _input.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -66,52 +75,78 @@ class _CommentsSheetState extends State<CommentsSheet> {
   Future<void> _commentMenu(FliqComment c) async {
     final mine = context.read<AuthState>().user?.username == c.user.username;
     final myVideo = _myVideo;
-    if (mine && !myVideo) return;
     final pick = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (myVideo) ...[
+        // Scrolls on short phones, where the menu doesn't fit.
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               ListTile(
-                key: const Key('comment_pin'),
-                leading: const Icon(Icons.push_pin_outlined),
-                title: Text(c.isPinned ? 'Unpin comment' : 'Pin comment'),
-                onTap: () => Navigator.of(sheet).pop('pin'),
+                key: const Key('comment_reply'),
+                leading: const Icon(Icons.reply_rounded),
+                title: const Text('Reply'),
+                onTap: () => Navigator.of(sheet).pop('reply'),
               ),
-              if (!mine && widget.onReplyWithVideo != null)
+              if (myVideo && c.parentId == null) ...[
                 ListTile(
-                  key: const Key('comment_reply_video'),
-                  leading: const Icon(Icons.videocam_outlined),
-                  title: const Text('Reply with video'),
-                  onTap: () => Navigator.of(sheet).pop('video'),
+                  key: const Key('comment_pin'),
+                  leading: const Icon(Icons.push_pin_outlined),
+                  title: Text(c.isPinned ? 'Unpin comment' : 'Pin comment'),
+                  onTap: () => Navigator.of(sheet).pop('pin'),
                 ),
-            ],
-            if (!mine) ...[
-              ListTile(
-                key: const Key('comment_report'),
-                leading: const Icon(Icons.flag_outlined),
-                title: const Text('Report comment'),
-                onTap: () => Navigator.of(sheet).pop('report'),
-              ),
-              ListTile(
-                key: const Key('comment_block'),
-                leading: const Icon(Icons.block, color: Colors.redAccent),
-                title: Text(
-                  'Block @${c.user.username}',
-                  style: const TextStyle(color: Colors.redAccent),
+                if (!mine && widget.onReplyWithVideo != null)
+                  ListTile(
+                    key: const Key('comment_reply_video'),
+                    leading: const Icon(Icons.videocam_outlined),
+                    title: const Text('Reply with video'),
+                    onTap: () => Navigator.of(sheet).pop('video'),
+                  ),
+              ],
+              if (mine || myVideo)
+                ListTile(
+                  key: const Key('comment_delete'),
+                  leading: const Icon(
+                    Icons.delete_outline,
+                    color: Colors.redAccent,
+                  ),
+                  title: const Text(
+                    'Delete comment',
+                    style: TextStyle(color: Colors.redAccent),
+                  ),
+                  onTap: () => Navigator.of(sheet).pop('delete'),
                 ),
-                onTap: () => Navigator.of(sheet).pop('block'),
-              ),
+              if (!mine) ...[
+                ListTile(
+                  key: const Key('comment_report'),
+                  leading: const Icon(Icons.flag_outlined),
+                  title: const Text('Report comment'),
+                  onTap: () => Navigator.of(sheet).pop('report'),
+                ),
+                ListTile(
+                  key: const Key('comment_block'),
+                  leading: const Icon(Icons.block, color: Colors.redAccent),
+                  title: Text(
+                    'Block @${c.user.username}',
+                    style: const TextStyle(color: Colors.redAccent),
+                  ),
+                  onTap: () => Navigator.of(sheet).pop('block'),
+                ),
+              ],
+              const SizedBox(height: 8),
             ],
-            const SizedBox(height: 8),
-          ],
+          ),
         ),
       ),
     );
     if (!mounted) return;
     switch (pick) {
+      case 'reply':
+        _startReply(c);
+      case 'delete':
+        await _delete(c);
       case 'pin':
         await _togglePin(c);
       case 'video':
@@ -128,6 +163,71 @@ class _CommentsSheetState extends State<CommentsSheet> {
         if (await confirmBlock(context, c.user.username) && mounted) {
           setState(() => _comments?.removeWhere((x) => x.user.id == c.user.id));
         }
+    }
+  }
+
+  FliqComment? _parentOf(FliqComment c) => c.parentId == null
+      ? null
+      : _comments?.where((x) => x.id == c.parentId).firstOrNull;
+
+  void _startReply(FliqComment c) {
+    setState(() => _replyTo = c);
+    _focus.requestFocus();
+  }
+
+  Future<void> _delete(FliqComment c) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('Delete comment?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(d).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: const Key('comment_delete_confirm'),
+            onPressed: () => Navigator.of(d).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await context.read<FliqApi>().deleteComment(c.id);
+      if (!mounted) return;
+      setState(() {
+        final parent = _parentOf(c);
+        if (parent != null) {
+          parent.replies?.removeWhere((x) => x.id == c.id);
+          parent.replyCount = (parent.replyCount - 1).clamp(0, 1 << 30);
+        } else {
+          _comments?.removeWhere((x) => x.id == c.id);
+        }
+        if (_replyTo?.id == c.id) _replyTo = null;
+      });
+      widget.onRemoved?.call();
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+
+  Future<void> _loadReplies(FliqComment c) async {
+    try {
+      final r = await context.read<FliqApi>().comments(
+        widget.video.id,
+        parentId: c.id,
+      );
+      if (mounted) setState(() => c.replies = r);
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
     }
   }
 
@@ -180,10 +280,28 @@ class _CommentsSheetState extends State<CommentsSheet> {
     if (text.isEmpty || _sending) return;
     setState(() => _sending = true);
     try {
-      final c = await context.read<FliqApi>().addComment(widget.video.id, text);
+      final to = _replyTo;
+      // Replies stay one level deep: answering a reply goes under its parent.
+      final top = to == null ? null : (_parentOf(to) ?? to);
+      final body = to != null && to.id != top?.id && !text.startsWith('@')
+          ? '@${to.user.username} $text'
+          : text;
+      final c = await context.read<FliqApi>().addComment(
+        widget.video.id,
+        body,
+        parentId: top?.id,
+      );
       _input.clear();
       widget.onAdded();
-      setState(() => _comments = [c, ...?_comments]);
+      setState(() {
+        _replyTo = null;
+        if (top == null) {
+          _comments = [c, ...?_comments];
+        } else {
+          top.replyCount += 1;
+          top.replies = [...?top.replies, c];
+        }
+      });
     } on ApiException catch (e) {
       if (mounted)
         ScaffoldMessenger.of(context)
@@ -191,6 +309,90 @@ class _CommentsSheetState extends State<CommentsSheet> {
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  /// One comment row; replies are indented. Tap Reply to answer,
+  /// long-press for pin / delete / report.
+  Widget _tile(FliqComment c, {bool reply = false}) {
+    return Padding(
+      padding: EdgeInsets.only(left: reply ? 56 : 0),
+      child: ListTile(
+        key: Key('comment_${c.id}'),
+        onLongPress: () => _commentMenu(c),
+        leading: Avatar(
+          url: c.user.avatarUrl,
+          name: c.user.displayName,
+          size: reply ? 28 : 36,
+        ),
+        title: Row(
+          children: [
+            Flexible(
+              child: Text(
+                '${c.user.username} · ${timeAgo(c.createdAt)}',
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white54, fontSize: 12),
+              ),
+            ),
+            if (c.isPinned) ...[
+              const SizedBox(width: 6),
+              Text(
+                'Pinned',
+                key: Key('comment_pinned_${c.id}'),
+                style: const TextStyle(
+                  color: FliqColors.magenta,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ],
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              c.text,
+              style: const TextStyle(color: Colors.white, fontSize: 14),
+            ),
+            GestureDetector(
+              key: Key('comment_reply_${c.id}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _startReply(c),
+              child: const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text(
+                  'Reply',
+                  style: TextStyle(
+                    color: Colors.white54,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        trailing: InkResponse(
+          key: Key('comment_like_${c.id}'),
+          onTap: () => _toggleLike(c),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                c.isLiked ? Icons.favorite : Icons.favorite_border,
+                size: 18,
+                color: c.isLiked ? FliqColors.pink : Colors.white54,
+              ),
+              if (c.likeCount > 0)
+                Text(
+                  formatCount(c.likeCount),
+                  style: const TextStyle(color: Colors.white54, fontSize: 11),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -237,82 +439,67 @@ class _CommentsSheetState extends State<CommentsSheet> {
                         style: TextStyle(color: Colors.white60),
                       ),
                     )
-                  : ListView.builder(
-                      itemCount: comments.length,
-                      itemBuilder: (_, i) {
-                        final c = comments[i];
-                        return ListTile(
-                          key: Key('comment_${c.id}'),
-                          onLongPress: () => _commentMenu(c),
-                          leading: Avatar(
-                            url: c.user.avatarUrl,
-                            name: c.user.displayName,
-                            size: 36,
-                          ),
-                          title: Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  '${c.user.username} · ${timeAgo(c.createdAt)}',
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white54,
-                                    fontSize: 12,
+                  : ListView(
+                      children: [
+                        for (final c in comments) ...[
+                          _tile(c),
+                          for (final r in c.replies ?? const <FliqComment>[])
+                            _tile(r, reply: true),
+                          if (c.replyCount > (c.replies?.length ?? 0))
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                left: 72,
+                                bottom: 6,
+                              ),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: TextButton(
+                                  key: Key('comment_replies_${c.id}'),
+                                  onPressed: () => _loadReplies(c),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: Colors.white54,
+                                    padding: EdgeInsets.zero,
+                                    visualDensity: VisualDensity.compact,
+                                  ),
+                                  child: Text(
+                                    c.replies == null
+                                        ? 'View ${c.replyCount} '
+                                              '${c.replyCount == 1 ? 'reply' : 'replies'}'
+                                        : 'View more replies',
                                   ),
                                 ),
                               ),
-                              if (c.isPinned) ...[
-                                const SizedBox(width: 6),
-                                Text(
-                                  'Pinned',
-                                  key: Key('comment_pinned_${c.id}'),
-                                  style: const TextStyle(
-                                    color: FliqColors.magenta,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                          subtitle: Text(
-                            c.text,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 14,
                             ),
-                          ),
-                          trailing: InkResponse(
-                            key: Key('comment_like_${c.id}'),
-                            onTap: () => _toggleLike(c),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  c.isLiked
-                                      ? Icons.favorite
-                                      : Icons.favorite_border,
-                                  size: 18,
-                                  color: c.isLiked
-                                      ? FliqColors.pink
-                                      : Colors.white54,
-                                ),
-                                if (c.likeCount > 0)
-                                  Text(
-                                    formatCount(c.likeCount),
-                                    style: const TextStyle(
-                                      color: Colors.white54,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        );
-                      },
+                        ],
+                      ],
                     ),
             ),
             const Divider(height: 1, color: Colors.white12),
+            if (_replyTo != null)
+              Container(
+                key: const Key('replying_to'),
+                color: Colors.white10,
+                padding: const EdgeInsets.fromLTRB(14, 6, 4, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Replying to @${_replyTo!.user.username}',
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const Key('reply_cancel'),
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => setState(() => _replyTo = null),
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+                  ],
+                ),
+              ),
             SafeArea(
               top: false,
               child: Row(
@@ -323,12 +510,15 @@ class _CommentsSheetState extends State<CommentsSheet> {
                       child: TextField(
                         key: const Key('comment_input'),
                         controller: _input,
+                        focusNode: _focus,
                         style: const TextStyle(color: Colors.white),
                         textInputAction: TextInputAction.send,
                         onSubmitted: (_) => _send(),
-                        decoration: const InputDecoration(
-                          hintText: 'Add a comment...',
-                          hintStyle: TextStyle(color: Colors.white38),
+                        decoration: InputDecoration(
+                          hintText: _replyTo == null
+                              ? 'Add a comment...'
+                              : 'Add a reply...',
+                          hintStyle: const TextStyle(color: Colors.white38),
                           border: InputBorder.none,
                         ),
                       ),

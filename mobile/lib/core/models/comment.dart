@@ -9,6 +9,8 @@ class FliqComment {
     required this.likeCount,
     this.isLiked = false,
     this.isPinned = false,
+    this.parentId,
+    this.replyCount = 0,
   });
 
   factory FliqComment.fromJson(Map<String, dynamic> j) => FliqComment(
@@ -20,6 +22,8 @@ class FliqComment {
     likeCount: (j['likeCount'] as num?)?.toInt() ?? 0,
     isLiked: (j['isLiked'] as bool?) ?? false,
     isPinned: (j['isPinned'] as bool?) ?? false,
+    parentId: j['parentId'] as String?,
+    replyCount: (j['replyCount'] as num?)?.toInt() ?? 0,
   );
 
   final String id;
@@ -29,4 +33,11 @@ class FliqComment {
   int likeCount;
   bool isLiked;
   bool isPinned;
+
+  /// The comment this one answers (replies are one level deep).
+  final String? parentId;
+  int replyCount;
+
+  /// Replies loaded under this comment (null until "View replies").
+  List<FliqComment>? replies;
 }

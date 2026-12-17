@@ -497,6 +497,8 @@ class _VideoPageState extends State<VideoPage> {
       builder: (_) => CommentsSheet(
         video: v,
         onAdded: () => setState(() => v.comments += 1),
+        onRemoved: () =>
+            setState(() => v.comments = (v.comments - 1).clamp(0, 1 << 30)),
         onReplyWithVideo: _replyWithVideo,
       ),
     );
@@ -815,8 +817,41 @@ class _VideoPageState extends State<VideoPage> {
           onTap: _toggleSave,
         ),
         _RailButton(glyph: FliqGlyph.more, label: 'More', onTap: _openMore),
+        // The spinning record: opens the sound's page.
+        if (!v.isPhoto || v.soundId != null)
+          Semantics(
+            button: true,
+            label: 'Sound',
+            child: GestureDetector(
+              key: const Key('rail_sound'),
+              behavior: HitTestBehavior.opaque,
+              onTap: _openSound,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 2, bottom: 6),
+                child: _SoundDisc(
+                  avatarUrl: v.user.avatarUrl,
+                  name: v.user.displayName,
+                  spinning: _wasPlaying,
+                  size: 44,
+                ),
+              ),
+            ),
+          ),
       ],
     );
+  }
+
+  void _openSound() {
+    final id = v.soundId;
+    if (id == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This video uses its original sound.')),
+      );
+      return;
+    }
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => SoundScreen(soundId: id)));
   }
 
   Widget _caption() {
@@ -916,13 +951,7 @@ class _VideoPageState extends State<VideoPage> {
           GestureDetector(
             key: const Key('caption_sound'),
             behavior: HitTestBehavior.opaque,
-            onTap: v.soundId == null
-                ? null
-                : () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => SoundScreen(soundId: v.soundId!),
-                    ),
-                  ),
+            onTap: v.soundId == null ? null : _openSound,
             child: Row(
               children: [
                 _SoundDisc(
@@ -1126,11 +1155,13 @@ class _SoundDisc extends StatefulWidget {
     required this.avatarUrl,
     required this.name,
     required this.spinning,
+    this.size = 16,
   });
 
   final String? avatarUrl;
   final String name;
   final bool spinning;
+  final double size;
 
   @override
   State<_SoundDisc> createState() => _SoundDiscState();
@@ -1167,9 +1198,9 @@ class _SoundDiscState extends State<_SoundDisc>
     return RotationTransition(
       turns: _c,
       child: Container(
-        width: 16,
-        height: 16,
-        padding: const EdgeInsets.all(1.5),
+        width: widget.size,
+        height: widget.size,
+        padding: EdgeInsets.all(widget.size / 10),
         decoration: const BoxDecoration(
           shape: BoxShape.circle,
           gradient: SweepGradient(
@@ -1182,7 +1213,11 @@ class _SoundDiscState extends State<_SoundDisc>
             ],
           ),
         ),
-        child: Avatar(url: widget.avatarUrl, name: widget.name, size: 13),
+        child: Avatar(
+          url: widget.avatarUrl,
+          name: widget.name,
+          size: widget.size * 0.8,
+        ),
       ),
     );
   }
