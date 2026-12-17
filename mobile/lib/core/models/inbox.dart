@@ -25,6 +25,7 @@ class ConversationSummary {
     this.pinned = false,
     this.archived = false,
     this.memberCount,
+    this.isChannel = false,
   });
 
   factory ConversationSummary.fromJson(Map<String, dynamic> j, {String? myId}) {
@@ -54,8 +55,12 @@ class ConversationSummary {
       pinned: (j['pinned'] as bool?) ?? false,
       archived: (j['archived'] as bool?) ?? false,
       memberCount: (j['memberCount'] as num?)?.toInt(),
+      isChannel: (j['isChannel'] as bool?) ?? false,
     );
   }
+
+  /// A channel: only its admins post.
+  final bool isChannel;
 
   final String id;
   final bool isGroup;
@@ -84,6 +89,7 @@ String previewText(Object? type, Object? text) {
     'video' => 'Sent a video',
     'audio' => 'Sent a voice message',
     'gif' => 'Sent a GIF',
+    'call' => 'Call',
     _ => 'Shared a post',
   };
 }
@@ -106,6 +112,7 @@ class ChatMessage {
     List<ChatReaction>? reactions,
     this.pending = false,
     this.forwardedFrom,
+    this.callId,
   }) : reactions = reactions ?? [];
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) {
@@ -133,6 +140,7 @@ class ChatMessage {
           : 'A FLIQ post',
       editedAt: j['editedAt'] == null ? null : _date(j['editedAt']),
       forwardedFrom: j['forwardedFrom'] as String?,
+      callId: j['callId'] as String?,
       reactions: [
         for (final r in (j['reactions'] as List?) ?? const [])
           if (r is Map)
@@ -160,6 +168,9 @@ class ChatMessage {
 
   /// Who first wrote a forwarded message.
   final String? forwardedFrom;
+
+  /// The call a "call" message is about.
+  final String? callId;
 
   /// Shown straight away while it's still being sent.
   final bool pending;
@@ -257,6 +268,9 @@ class ChatDetails {
     this.pinnedMessage,
     this.pinned = false,
     this.archived = false,
+    this.isChannel = false,
+    this.description,
+    this.autoDeleteSeconds,
   });
 
   factory ChatDetails.fromJson(Map<String, dynamic> j) => ChatDetails(
@@ -289,6 +303,9 @@ class ChatDetails {
         : null,
     pinned: (j['pinned'] as bool?) ?? false,
     archived: (j['archived'] as bool?) ?? false,
+    isChannel: (j['isChannel'] as bool?) ?? false,
+    description: j['description'] as String?,
+    autoDeleteSeconds: (j['autoDeleteSeconds'] as num?)?.toInt(),
   );
 
   ChatDetails copyWith({
@@ -299,6 +316,8 @@ class ChatDetails {
     ChatMessage? pinnedMessage,
     bool clearPinnedMessage = false,
     String? name,
+    int? autoDeleteSeconds,
+    bool clearAutoDelete = false,
   }) => ChatDetails(
     online: online,
     lastSeenAt: lastSeenAt,
@@ -317,7 +336,21 @@ class ChatDetails {
         : pinnedMessage ?? this.pinnedMessage,
     pinned: pinned ?? this.pinned,
     archived: archived ?? this.archived,
+    isChannel: isChannel,
+    description: description,
+    autoDeleteSeconds: clearAutoDelete
+        ? null
+        : autoDeleteSeconds ?? this.autoDeleteSeconds,
   );
+
+  final bool isChannel;
+  final String? description;
+
+  /// The chat's auto-delete timer in seconds (null = off).
+  final int? autoDeleteSeconds;
+
+  /// In channels only admins post.
+  bool get canPost => !isChannel || canManage;
 
   final bool online;
   final DateTime? lastSeenAt;
@@ -429,4 +462,108 @@ class UnreadCounts {
   final int notifications;
   final int messages;
   int get total => notifications + messages;
+}
+
+/// A voice or video call (GET /api/calls/:id).
+class CallInfo {
+  const CallInfo({
+    required this.id,
+    required this.conversationId,
+    required this.callerId,
+    required this.type,
+    required this.status,
+    this.answeredAt,
+  });
+
+  factory CallInfo.fromJson(Map<String, dynamic> j) => CallInfo(
+    id: j['id'] as String,
+    conversationId: j['conversationId'] as String,
+    callerId: j['callerId'] as String,
+    type: (j['type'] as String?) ?? 'voice',
+    status: (j['status'] as String?) ?? 'ringing',
+    answeredAt: j['answeredAt'] == null ? null : _date(j['answeredAt']),
+  );
+
+  final String id;
+  final String conversationId;
+  final String callerId;
+
+  /// voice or video.
+  final String type;
+
+  /// ringing, active, ended, missed or declined.
+  final String status;
+  final DateTime? answeredAt;
+
+  bool get isVideo => type == 'video';
+  bool get isOver => status != 'ringing' && status != 'active';
+}
+
+/// What the phone needs to join a call's sound and pictures (Agora).
+class CallPass {
+  const CallPass({
+    required this.appId,
+    required this.channel,
+    required this.uid,
+    required this.token,
+  });
+
+  factory CallPass.fromJson(Map<String, dynamic> j) => CallPass(
+    appId: j['appId'] as String,
+    channel: j['channel'] as String,
+    uid: (j['uid'] as num).toInt(),
+    token: j['token'] as String,
+  );
+
+  final String appId;
+  final String channel;
+  final int uid;
+  final String token;
+}
+
+/// A channel you can find and join.
+class ChannelCard {
+  const ChannelCard({
+    required this.id,
+    required this.name,
+    required this.subscriberCount,
+    required this.joined,
+    this.description,
+    this.avatarUrl,
+  });
+
+  factory ChannelCard.fromJson(Map<String, dynamic> j) => ChannelCard(
+    id: j['id'] as String,
+    name: (j['name'] as String?) ?? 'Channel',
+    description: j['description'] as String?,
+    avatarUrl: AppConfig.mediaUrl(j['avatarUrl'] as String?),
+    subscriberCount: (j['subscriberCount'] as num?)?.toInt() ?? 0,
+    joined: (j['joined'] as bool?) ?? false,
+  );
+
+  final String id;
+  final String name;
+  final String? description;
+  final String? avatarUrl;
+  final int subscriberCount;
+  final bool joined;
+}
+
+/// A message waiting to be sent later.
+class ScheduledItem {
+  const ScheduledItem({
+    required this.id,
+    required this.text,
+    required this.sendAt,
+  });
+
+  factory ScheduledItem.fromJson(Map<String, dynamic> j) => ScheduledItem(
+    id: j['id'] as String,
+    text: (j['text'] as String?) ?? '',
+    sendAt: _date(j['sendAt']),
+  );
+
+  final String id;
+  final String text;
+  final DateTime sendAt;
 }

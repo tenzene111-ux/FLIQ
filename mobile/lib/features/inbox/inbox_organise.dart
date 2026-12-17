@@ -142,10 +142,10 @@ class ConversationTile extends StatelessWidget {
       title: Row(
         children: [
           if (c.isGroup)
-            const Padding(
-              padding: EdgeInsets.only(right: 4),
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
               child: Icon(
-                Icons.group_rounded,
+                c.isChannel ? Icons.campaign_rounded : Icons.group_rounded,
                 size: 16,
                 color: FliqColors.muted2,
               ),
@@ -1012,7 +1012,9 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
   Widget build(BuildContext context) {
     final d = _d;
     return Scaffold(
-      appBar: AppBar(title: const Text('Group info')),
+      appBar: AppBar(
+        title: Text(d?.isChannel ?? false ? 'Channel info' : 'Group info'),
+      ),
       body: d == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(
@@ -1038,7 +1040,9 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                 ),
                 Center(
                   child: Text(
-                    '${d.members.length} members',
+                    d.isChannel
+                        ? '${d.members.length} subscribers'
+                        : '${d.members.length} members',
                     style: const TextStyle(color: FliqColors.muted),
                   ),
                 ),
@@ -1089,12 +1093,215 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                     Icons.logout_rounded,
                     color: Colors.redAccent,
                   ),
-                  title: const Text(
-                    'Leave group',
-                    style: TextStyle(color: Colors.redAccent),
+                  title: Text(
+                    d.isChannel ? 'Leave channel' : 'Leave group',
+                    style: const TextStyle(color: Colors.redAccent),
                   ),
                   onTap: _leave,
                 ),
+              ],
+            ),
+    );
+  }
+}
+
+/// Start a channel: you (and admins you choose) post, others read.
+class NewChannelScreen extends StatefulWidget {
+  const NewChannelScreen({super.key});
+
+  @override
+  State<NewChannelScreen> createState() => _NewChannelScreenState();
+}
+
+class _NewChannelScreenState extends State<NewChannelScreen> {
+  final _name = TextEditingController();
+  final _about = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _name.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _about.dispose();
+    super.dispose();
+  }
+
+  Future<void> _create() async {
+    setState(() => _saving = true);
+    try {
+      final name = _name.text.trim();
+      final about = _about.text.trim();
+      final id = await context.read<FliqApi>().createChannel(
+        name,
+        description: about.isEmpty ? null : about,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      await openChat(context, conversationId: id, title: name, isGroup: true);
+    } on ApiException catch (e) {
+      if (mounted) _toast(context, e.message);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('New channel'),
+      actions: [
+        TextButton(
+          key: const Key('channel_create'),
+          onPressed: _name.text.trim().isEmpty || _saving ? null : _create,
+          child: const Text('Create'),
+        ),
+      ],
+    ),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        TextField(
+          key: const Key('channel_name'),
+          controller: _name,
+          maxLength: 60,
+          decoration: const InputDecoration(
+            prefixIcon: Icon(Icons.campaign_rounded),
+            hintText: 'Channel name',
+          ),
+        ),
+        TextField(
+          key: const Key('channel_about'),
+          controller: _about,
+          maxLength: 255,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            hintText: 'What is it about? (optional)',
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'Anyone can find and join your channel. Only you and admins you '
+          'choose can post.',
+          style: TextStyle(color: FliqColors.muted),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Find channels by name and join them.
+class ChannelSearchScreen extends StatefulWidget {
+  const ChannelSearchScreen({super.key});
+
+  @override
+  State<ChannelSearchScreen> createState() => _ChannelSearchScreenState();
+}
+
+class _ChannelSearchScreenState extends State<ChannelSearchScreen> {
+  final _input = TextEditingController();
+  Timer? _debounce;
+  List<ChannelCard>? _channels;
+
+  @override
+  void initState() {
+    super.initState();
+    _search('');
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _input.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search(String q) async {
+    try {
+      final r = await context.read<FliqApi>().channels(q: q.trim());
+      if (mounted) setState(() => _channels = r);
+    } on ApiException catch (e) {
+      if (mounted) _toast(context, e.message);
+    }
+  }
+
+  Future<void> _open(ChannelCard c) async {
+    try {
+      if (!c.joined) await context.read<FliqApi>().joinChannel(c.id);
+      if (!mounted) return;
+      await openChat(
+        context,
+        conversationId: c.id,
+        title: c.name,
+        avatarUrl: c.avatarUrl,
+        isGroup: true,
+      );
+      if (mounted) _search(_input.text);
+    } on ApiException catch (e) {
+      if (mounted) _toast(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final channels = _channels;
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: TextField(
+          key: const Key('channel_search_input'),
+          controller: _input,
+          onChanged: (q) {
+            _debounce?.cancel();
+            _debounce = Timer(
+              const Duration(milliseconds: 300),
+              () => _search(q),
+            );
+          },
+          decoration: const InputDecoration(
+            hintText: 'Find channels',
+            border: InputBorder.none,
+          ),
+        ),
+      ),
+      body: channels == null
+          ? const SkeletonList()
+          : channels.isEmpty
+          ? const EmptyState(
+              icon: Icons.campaign_outlined,
+              title: 'No channels found',
+              message: 'Start one from the pencil button in your Inbox.',
+            )
+          : ListView(
+              children: [
+                for (final c in channels)
+                  ListTile(
+                    key: Key('channel_${c.id}'),
+                    leading: Avatar(url: c.avatarUrl, name: c.name, size: 46),
+                    title: Text(c.name),
+                    subtitle: Text(
+                      c.description?.isNotEmpty ?? false
+                          ? c.description!
+                          : '${c.subscriberCount} subscribers',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: c.joined
+                        ? const Text(
+                            'Joined',
+                            style: TextStyle(color: FliqColors.muted),
+                          )
+                        : FilledButton(
+                            key: Key('join_${c.id}'),
+                            onPressed: () => _open(c),
+                            child: const Text('Join'),
+                          ),
+                    onTap: () => _open(c),
+                  ),
               ],
             ),
     );

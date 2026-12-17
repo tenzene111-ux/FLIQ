@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { checkPost, autoReport, blockedMessage } from "@/lib/moderation";
 import { messageInclude, serializeMessage } from "@/lib/serialize";
-import { afterMessageSent } from "@/lib/messaging";
+import { afterMessageSent, deliverDueScheduled, notExpired, sendRules, wipeExpiredMessages } from "@/lib/messaging";
 
 async function requireParticipant(conversationId: string, userId: string) {
   return prisma.conversationParticipant.findUnique({
@@ -15,12 +15,18 @@ export const GET = withAuth<{ id: string }>(async (req, { user, params }) => {
   const participant = await requireParticipant(params.id, user.id);
   if (!participant) return jsonError("Conversation not found", 404);
 
+  // Catch up on this chat's timers: due scheduled messages go out and
+  // expired ones are wiped.
+  await deliverDueScheduled(params.id);
+  await wipeExpiredMessages(params.id);
+
   // The newest 200 (oldest first); ?before=<time> loads the ones before that.
   const before = new URL(req.url).searchParams.get("before");
   const beforeDate = before ? new Date(before) : null;
   const newest = await prisma.message.findMany({
     where: {
       conversationId: params.id,
+      ...notExpired(),
       ...(beforeDate && !isNaN(beforeDate.getTime()) ? { createdAt: { lt: beforeDate } } : {}),
     },
     include: messageInclude(),
@@ -46,6 +52,8 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   const parsed = schema.safeParse(body);
   if (!parsed.success) return jsonError("Invalid message", 422);
   if (!parsed.data.text?.trim() && !parsed.data.mediaUrl) return jsonError("Message can't be empty", 422);
+  const rules = await sendRules(params.id, participant.role);
+  if (rules.error) return jsonError(rules.error, 403);
 
   const recentDms = parsed.data.text
     ? await prisma.message.findMany({
@@ -71,6 +79,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
       text: parsed.data.text,
       mediaUrl: parsed.data.mediaUrl,
       replyToId: parsed.data.replyToId || null,
+      expiresAt: rules.expiresAt,
     },
     include: messageInclude(),
   });

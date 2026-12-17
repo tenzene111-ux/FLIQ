@@ -4,7 +4,16 @@ import { z } from 'zod';
 import { prisma } from '../prisma/client.js';
 import { PUBLIC_USER_SELECT, apiError, requireUser } from '../auth/session.js';
 import { queryParam } from '../common/http.js';
-import { afterMessageSent, getOrCreateDirectConversation, inboxTab, listConversations } from '../core/messaging.js';
+import {
+  afterMessageSent,
+  deliverDueScheduled,
+  getOrCreateDirectConversation,
+  inboxTab,
+  listConversations,
+  notExpired,
+  sendRules,
+  wipeExpiredMessages,
+} from '../core/messaging.js';
 import { autoReport, blockedMessage, checkPost } from '../core/moderation.js';
 import { messageInclude, serializeMessage } from '../core/serialize.js';
 
@@ -41,12 +50,16 @@ export class InboxController {
   async messages(@Req() req: Request, @Param('id') id: string) {
     const user = await requireUser(req);
     await requireParticipant(id, user.id);
+    // Catch up on this chat's timers (scheduled and disappearing messages).
+    await deliverDueScheduled(id);
+    await wipeExpiredMessages(id);
     // The newest 200 (oldest first); ?before=<time> loads the ones before that.
     const before = queryParam(req, 'before');
     const beforeDate = before ? new Date(before) : null;
     const newest = await prisma.message.findMany({
       where: {
         conversationId: id,
+        ...notExpired(),
         ...(beforeDate && !isNaN(beforeDate.getTime()) ? { createdAt: { lt: beforeDate } } : {}),
       },
       include: messageInclude(),
@@ -65,6 +78,8 @@ export class InboxController {
     if (!parsed.success) apiError('Invalid message', 422);
     const data = parsed.data;
     if (!data.text?.trim() && !data.mediaUrl) apiError("Message can't be empty", 422);
+    const rules = await sendRules(id, participant!.role);
+    if (rules.error) apiError(rules.error, 403);
 
     const recentDms = data.text
       ? await prisma.message.findMany({
@@ -90,6 +105,7 @@ export class InboxController {
         text: data.text,
         mediaUrl: data.mediaUrl,
         replyToId: data.replyToId || null,
+        expiresAt: rules.expiresAt,
       },
       include: messageInclude(),
     });

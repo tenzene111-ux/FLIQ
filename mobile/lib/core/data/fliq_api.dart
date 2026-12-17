@@ -709,6 +709,101 @@ class FliqApi {
     await client.post('/conversations/$conversationId/leave');
   }
 
+  // ---- Calls ----
+
+  /// Rings the other person; returns the call and this phone's pass.
+  Future<(CallInfo, CallPass)> startCall(
+    String conversationId,
+    String type,
+  ) async {
+    final data = await client.post(
+      '/conversations/$conversationId/calls',
+      body: {'type': type},
+    );
+    return (
+      CallInfo.fromJson((data['call'] as Map).cast<String, dynamic>()),
+      CallPass.fromJson((data['pass'] as Map).cast<String, dynamic>()),
+    );
+  }
+
+  Future<CallInfo> call(String callId) async => CallInfo.fromJson(
+    ((await client.get('/calls/$callId'))['call'] as Map)
+        .cast<String, dynamic>(),
+  );
+
+  Future<(CallInfo, CallPass)> answerCall(String callId) async {
+    final data = await client.post('/calls/$callId/answer');
+    return (
+      CallInfo.fromJson((data['call'] as Map).cast<String, dynamic>()),
+      CallPass.fromJson((data['pass'] as Map).cast<String, dynamic>()),
+    );
+  }
+
+  Future<void> declineCall(String callId) async {
+    await client.post('/calls/$callId/decline');
+  }
+
+  Future<void> endCall(String callId) async {
+    await client.post('/calls/$callId/end');
+  }
+
+  Future<CallPass> renewCallPass(String callId) async => CallPass.fromJson(
+    ((await client.post('/calls/$callId/pass'))['pass'] as Map)
+        .cast<String, dynamic>(),
+  );
+
+  // ---- Channels, timers and scheduled messages ----
+
+  Future<String> createChannel(String name, {String? description}) async =>
+      (await client.post(
+            '/conversations/channel',
+            body: {'name': name, 'description': ?description},
+          ))['conversationId']
+          as String;
+
+  Future<List<ChannelCard>> channels({String q = ''}) async {
+    final data = await client.get('/channels', query: {'q': q});
+    return ((data['channels'] as List?) ?? const [])
+        .map((c) => ChannelCard.fromJson((c as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<void> joinChannel(String channelId) async {
+    await client.post('/channels/$channelId/join');
+  }
+
+  /// Sets the chat's auto-delete timer (null = off).
+  Future<void> setAutoDelete(String conversationId, int? seconds) async {
+    await client.post(
+      '/conversations/$conversationId/auto-delete',
+      body: {'seconds': seconds},
+    );
+  }
+
+  Future<List<ScheduledItem>> scheduledMessages(String conversationId) async {
+    final data = await client.get('/conversations/$conversationId/scheduled');
+    return ((data['scheduled'] as List?) ?? const [])
+        .map((c) => ScheduledItem.fromJson((c as Map).cast<String, dynamic>()))
+        .toList();
+  }
+
+  Future<ScheduledItem> scheduleMessage(
+    String conversationId,
+    String text,
+    DateTime sendAt,
+  ) async => ScheduledItem.fromJson(
+    ((await client.post(
+              '/conversations/$conversationId/scheduled',
+              body: {'text': text, 'sendAt': sendAt.toUtc().toIso8601String()},
+            ))['scheduled']
+            as Map)
+        .cast<String, dynamic>(),
+  );
+
+  Future<void> cancelScheduled(String scheduledId) async {
+    await client.delete('/scheduled/$scheduledId');
+  }
+
   Future<void> markConversationRead(String conversationId) async {
     await client.post('/conversations/$conversationId/read');
   }

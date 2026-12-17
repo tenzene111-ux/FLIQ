@@ -15,6 +15,7 @@ import '../../core/ui/safety.dart';
 import '../create/voice.dart';
 import '../feed/format.dart';
 import '../profile/profile_screen.dart';
+import '../calls/call_screen.dart';
 import 'chat_widgets.dart';
 import 'inbox_organise.dart';
 
@@ -58,6 +59,7 @@ class _ChatScreenState extends State<ChatScreen> {
   /// A message to flash after jumping to it from search or the pinned bar.
   String? _highlightId;
   final _bubbleKeys = <String, GlobalKey>{};
+  List<ScheduledItem> _scheduled = [];
   bool _loading = true;
   bool _sending = false;
   bool _hasMore = false;
@@ -86,6 +88,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _scroll.addListener(_onScroll);
     _load();
     _loadDetails();
+    _loadScheduled();
     final live = context.read<LiveUpdates?>();
     _sub = live?.signals.listen((s) {
       if (s.conversationId != widget.conversationId) return;
@@ -143,6 +146,226 @@ class _ChatScreenState extends State<ChatScreen> {
       final typing = await _api.isTyping(widget.conversationId);
       if (mounted && typing != _typing) setState(() => _typing = typing);
     } catch (_) {}
+  }
+
+  Future<void> _loadScheduled() async {
+    try {
+      final items = await _api.scheduledMessages(widget.conversationId);
+      if (mounted) setState(() => _scheduled = items);
+    } catch (_) {}
+  }
+
+  /// Hold the send button: pick when the message goes out.
+  Future<void> _schedule() async {
+    final text = _input.text.trim();
+    if (text.isEmpty) return;
+    final now = DateTime.now();
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF15151D),
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(14),
+              child: Text(
+                'Send later',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              ),
+            ),
+            ListTile(
+              key: const Key('schedule_1h'),
+              leading: const Icon(Icons.schedule_rounded),
+              title: const Text('In 1 hour'),
+              onTap: () => Navigator.of(sheet).pop('1h'),
+            ),
+            ListTile(
+              key: const Key('schedule_tomorrow'),
+              leading: const Icon(Icons.wb_sunny_outlined),
+              title: const Text('Tomorrow at 9:00'),
+              onTap: () => Navigator.of(sheet).pop('tomorrow'),
+            ),
+            ListTile(
+              key: const Key('schedule_pick'),
+              leading: const Icon(Icons.event_rounded),
+              title: const Text('Pick date and time'),
+              onTap: () => Navigator.of(sheet).pop('pick'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    DateTime? when;
+    if (choice == '1h') when = now.add(const Duration(hours: 1));
+    if (choice == 'tomorrow') {
+      when = DateTime(now.year, now.month, now.day + 1, 9);
+    }
+    if (choice == 'pick') {
+      final day = await showDatePicker(
+        context: context,
+        firstDate: now,
+        lastDate: now.add(const Duration(days: 365)),
+        initialDate: now,
+      );
+      if (day == null || !mounted) return;
+      final time = await showTimePicker(
+        context: context,
+        initialTime: TimeOfDay.fromDateTime(now.add(const Duration(hours: 1))),
+      );
+      if (time == null || !mounted) return;
+      when = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+    }
+    if (when == null) return;
+    try {
+      final item = await _api.scheduleMessage(
+        widget.conversationId,
+        text,
+        when,
+      );
+      if (!mounted) return;
+      _input.clear();
+      setState(
+        () =>
+            _scheduled = [..._scheduled, item]
+              ..sort((a, b) => a.sendAt.compareTo(b.sendAt)),
+      );
+      _toast('Scheduled for ${dayLabel(when)} at ${clockTime(when)}');
+    } on ApiException catch (e) {
+      _toast(e.message);
+    }
+  }
+
+  Future<void> _openScheduled() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF15151D),
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, setSheet) => SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheet).height * 0.7,
+            ),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: Text(
+                    'Scheduled messages',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                ),
+                for (final item in _scheduled)
+                  ListTile(
+                    key: Key('scheduled_${item.id}'),
+                    title: Text(
+                      item.text,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${dayLabel(item.sendAt)} at ${clockTime(item.sendAt)}',
+                    ),
+                    trailing: IconButton(
+                      key: Key('cancel_${item.id}'),
+                      tooltip: 'Cancel',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () async {
+                        try {
+                          await _api.cancelScheduled(item.id);
+                          if (!mounted) return;
+                          setState(
+                            () => _scheduled = _scheduled
+                                .where((x) => x.id != item.id)
+                                .toList(),
+                          );
+                          setSheet(() {});
+                          if (_scheduled.isEmpty && sheet.mounted) {
+                            Navigator.of(sheet).pop();
+                          }
+                        } on ApiException catch (e) {
+                          _toast(e.message);
+                        }
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  static const _timerChoices = <int?, String>{
+    null: 'Off',
+    60: '1 minute',
+    3600: '1 hour',
+    86400: '1 day',
+    604800: '1 week',
+  };
+
+  /// Auto-delete: new messages disappear for everyone after this long.
+  Future<void> _chooseTimer() async {
+    final current = _details.autoDeleteSeconds;
+    final picked = await showModalBottomSheet<(int?,)>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF15151D),
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 14, 16, 4),
+                child: Text(
+                  'Auto-delete messages',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  'New messages in this chat disappear for everyone after:',
+                  style: TextStyle(color: Colors.white60),
+                ),
+              ),
+              for (final e in _timerChoices.entries)
+                ListTile(
+                  key: Key('timer_${e.key ?? 'off'}'),
+                  title: Text(e.value),
+                  trailing: e.key == current
+                      ? const Icon(Icons.check_rounded, color: FliqColors.cyan)
+                      : null,
+                  onTap: () => Navigator.of(sheet).pop((e.key,)),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final seconds = picked.$1;
+    try {
+      await _api.setAutoDelete(widget.conversationId, seconds);
+      if (!mounted) return;
+      setState(
+        () => _details = seconds == null
+            ? _details.copyWith(clearAutoDelete: true)
+            : _details.copyWith(autoDeleteSeconds: seconds),
+      );
+      _toast(
+        seconds == null
+            ? 'Auto-delete is off'
+            : 'New messages disappear after ${_timerChoices[seconds]}',
+      );
+    } on ApiException catch (e) {
+      _toast(e.message);
+    }
   }
 
   Future<void> _loadDetails() async {
@@ -413,42 +636,58 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _openChatMenu(String? myId) async {
     final choice = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              key: const Key('chat_search'),
-              leading: const Icon(Icons.search_rounded),
-              title: const Text('Search in chat'),
-              onTap: () => Navigator.of(sheet).pop('search'),
-            ),
-            if (widget.isGroup)
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               ListTile(
-                key: const Key('chat_group_info'),
-                leading: const Icon(Icons.group_outlined),
-                title: const Text('Group info'),
-                onTap: () => Navigator.of(sheet).pop('group'),
+                key: const Key('chat_search'),
+                leading: const Icon(Icons.search_rounded),
+                title: const Text('Search in chat'),
+                onTap: () => Navigator.of(sheet).pop('search'),
               ),
-            if (!widget.isSaved)
-              ListTile(
-                key: const Key('chat_mute'),
-                leading: Icon(
-                  _details.muted
-                      ? Icons.notifications_active_outlined
-                      : Icons.notifications_off_outlined,
+              if (!widget.isSaved && (!widget.isGroup || _details.canManage))
+                ListTile(
+                  key: const Key('chat_timer'),
+                  leading: const Icon(Icons.timer_outlined),
+                  title: const Text('Auto-delete messages'),
+                  trailing: Text(
+                    _timerChoices[_details.autoDeleteSeconds] ?? 'Off',
+                    style: const TextStyle(color: Colors.white54),
+                  ),
+                  onTap: () => Navigator.of(sheet).pop('timer'),
                 ),
-                title: Text(_details.muted ? 'Unmute' : 'Mute notifications'),
-                onTap: () => Navigator.of(sheet).pop('mute'),
-              ),
-            if (widget.username != null)
-              ListTile(
-                key: const Key('chat_safety'),
-                leading: const Icon(Icons.shield_outlined),
-                title: const Text('Report or block'),
-                onTap: () => Navigator.of(sheet).pop('safety'),
-              ),
-          ],
+              if (widget.isGroup)
+                ListTile(
+                  key: const Key('chat_group_info'),
+                  leading: const Icon(Icons.group_outlined),
+                  title: Text(
+                    _details.isChannel ? 'Channel info' : 'Group info',
+                  ),
+                  onTap: () => Navigator.of(sheet).pop('group'),
+                ),
+              if (!widget.isSaved)
+                ListTile(
+                  key: const Key('chat_mute'),
+                  leading: Icon(
+                    _details.muted
+                        ? Icons.notifications_active_outlined
+                        : Icons.notifications_off_outlined,
+                  ),
+                  title: Text(_details.muted ? 'Unmute' : 'Mute notifications'),
+                  onTap: () => Navigator.of(sheet).pop('mute'),
+                ),
+              if (widget.username != null)
+                ListTile(
+                  key: const Key('chat_safety'),
+                  leading: const Icon(Icons.shield_outlined),
+                  title: const Text('Report or block'),
+                  onTap: () => Navigator.of(sheet).pop('safety'),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -466,6 +705,7 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (choice == 'group') return _openGroupInfo();
+    if (choice == 'timer') return _chooseTimer();
     if (choice == 'mute') {
       try {
         final muted = await _api.muteChat(
@@ -527,6 +767,14 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  Future<void> _call({required bool video}) => startCall(
+    context,
+    conversationId: widget.conversationId,
+    peerName: _title,
+    peerAvatar: widget.avatarUrl,
+    video: video,
+  );
+
   Future<void> _openGroupInfo() async {
     final result = await Navigator.of(context).push<String>(
       MaterialPageRoute(
@@ -570,7 +818,11 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget build(BuildContext context) {
     final myId = context.select<AuthState, String?>((a) => a.user?.id);
     final status = widget.isGroup
-        ? (_details.members.isEmpty ? '' : '${_details.members.length} members')
+        ? (_details.members.isEmpty
+              ? ''
+              : _details.isChannel
+              ? '${_details.members.length} subscribers'
+              : '${_details.members.length} members')
         : widget.username == null
         ? ''
         : _status;
@@ -641,6 +893,16 @@ class _ChatScreenState extends State<ChatScreen> {
                               color: Colors.white54,
                             ),
                           ),
+                        if (_details.autoDeleteSeconds != null)
+                          const Padding(
+                            padding: EdgeInsets.only(left: 4),
+                            child: Icon(
+                              Icons.timer_outlined,
+                              key: Key('chat_timer_icon'),
+                              size: 15,
+                              color: Colors.white54,
+                            ),
+                          ),
                       ],
                     ),
                     if (status.isNotEmpty)
@@ -662,6 +924,20 @@ class _ChatScreenState extends State<ChatScreen> {
           ),
         ),
         actions: [
+          if (widget.username != null && !widget.isSaved) ...[
+            IconButton(
+              key: const Key('chat_call_video'),
+              tooltip: 'Video call',
+              icon: const Icon(Icons.videocam_outlined),
+              onPressed: () => _call(video: true),
+            ),
+            IconButton(
+              key: const Key('chat_call_voice'),
+              tooltip: 'Voice call',
+              icon: const Icon(Icons.call_outlined),
+              onPressed: () => _call(video: false),
+            ),
+          ],
           IconButton(
             key: const Key('chat_more'),
             tooltip: 'More',
@@ -675,12 +951,57 @@ class _ChatScreenState extends State<ChatScreen> {
           if (_details.isRequest) _requestBanner(),
           if (_details.pinnedMessage != null) _pinnedBar(),
           Expanded(child: _list(myId)),
+          if (_scheduled.isNotEmpty) _scheduledBar(),
           if (_replyTo != null || _editing != null) _contextBar(),
-          _composer(),
+          if (_details.canPost) _composer() else _readOnlyBar(),
         ],
       ),
     );
   }
+
+  Widget _scheduledBar() => Material(
+    color: const Color(0xFF101018),
+    child: InkWell(
+      key: const Key('scheduled_bar'),
+      onTap: _openScheduled,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Row(
+          children: [
+            const Icon(
+              Icons.schedule_send_rounded,
+              size: 18,
+              color: FliqColors.cyan,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              _scheduled.length == 1
+                  ? '1 scheduled message'
+                  : '${_scheduled.length} scheduled messages',
+              style: const TextStyle(fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _readOnlyBar() => Container(
+    key: const Key('channel_readonly'),
+    width: double.infinity,
+    color: const Color(0xFF0B0B12),
+    child: const SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.all(14),
+        child: Text(
+          "Only the channel's admins can post",
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.white54),
+        ),
+      ),
+    ),
+  );
 
   Widget _pinnedBar() {
     final p = _details.pinnedMessage!;
@@ -1004,6 +1325,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 _RoundButton(
                   key: const Key('chat_send'),
                   onTap: _sending ? null : _send,
+                  // Hold to send later.
+                  onLongPress: _editing == null && !_sending ? _schedule : null,
                   child: _editing != null
                       ? const Icon(Icons.check_rounded, color: Colors.white)
                       : const FliqIcon(FliqGlyph.share, size: 22),
@@ -1034,15 +1357,18 @@ class _RoundButton extends StatelessWidget {
     super.key,
     required this.child,
     this.onTap,
+    this.onLongPress,
     this.big = false,
   });
   final Widget child;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final bool big;
 
   @override
   Widget build(BuildContext context) => GestureDetector(
     onTap: onTap,
+    onLongPress: onLongPress,
     child: AnimatedContainer(
       duration: const Duration(milliseconds: 150),
       width: big ? 58 : 46,

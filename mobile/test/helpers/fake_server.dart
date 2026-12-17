@@ -93,6 +93,21 @@ class FakeFliqServer {
   /// Bodies of POST /conversations/group.
   final groupsCreated = <Map<String, dynamic>>[];
 
+  /// The current call (calls/c1), its status changed by answer/decline/end.
+  Map<String, dynamic> call = {
+    'id': 'c1',
+    'conversationId': 'conv1',
+    'callerId': 'id-bob',
+    'type': 'voice',
+    'status': 'ringing',
+  };
+
+  /// Scheduled messages in conv1.
+  final scheduled = <Map<String, dynamic>>[];
+
+  /// Channels GET /channels returns.
+  final channels = <Map<String, dynamic>>[];
+
   late final client = MockClient((r) async {
     requests.add(r);
     if (r.url.host == 'r2.test') return http.Response('', 200);
@@ -366,6 +381,58 @@ class FakeFliqServer {
           : chat.firstWhere((m) => m['id'] == id);
       return json({'pinnedMessageId': id});
     }
+    if (path == '/conversations/conv1/calls') {
+      call = {
+        'id': 'c1',
+        'conversationId': 'conv1',
+        'callerId': 'u1',
+        'type': (jsonDecode(r.body) as Map)['type'],
+        'status': 'ringing',
+      };
+      return json({'call': call, 'pass': _pass}, 201);
+    }
+    if (path == '/calls/c1') return json({'call': call});
+    if (path == '/calls/c1/answer') {
+      call = {...call, 'status': 'active'};
+      return json({'call': call, 'pass': _pass});
+    }
+    if (path == '/calls/c1/decline') {
+      call = {...call, 'status': 'declined'};
+      return json({'call': call});
+    }
+    if (path == '/calls/c1/end') {
+      call = {
+        ...call,
+        'status': call['status'] == 'ringing' ? 'missed' : 'ended',
+      };
+      return json({'call': call});
+    }
+    if (path == '/conversations/conv1/auto-delete') {
+      chatDetails['autoDeleteSeconds'] = (jsonDecode(r.body) as Map)['seconds'];
+      return json({'seconds': chatDetails['autoDeleteSeconds']});
+    }
+    if (path == '/conversations/conv1/scheduled') {
+      if (r.method == 'POST') {
+        final body = jsonDecode(r.body) as Map;
+        final item = {
+          'id': 's${scheduled.length + 1}',
+          'text': body['text'],
+          'sendAt': body['sendAt'],
+        };
+        scheduled.add(item);
+        return json({'scheduled': item}, 201);
+      }
+      return json({'scheduled': scheduled});
+    }
+    if (path.startsWith('/scheduled/')) {
+      scheduled.removeWhere((x) => x['id'] == path.split('/').last);
+      return json({'ok': true});
+    }
+    if (path == '/conversations/channel')
+      return json({'conversationId': 'chan1'}, 201);
+    if (path == '/channels') return json({'channels': channels});
+    if (path.startsWith('/channels/') && path.endsWith('/join'))
+      return json({'conversationId': path.split('/')[2]});
     if (path == '/conversations/saved')
       return json({'conversationId': 'saved1'});
     if (path == '/conversations/group') {
@@ -618,3 +685,5 @@ class FakeFliqServer {
   Iterable<http.Request> hits(String method, Pattern path) =>
       requests.where((r) => r.method == method && r.url.path.contains(path));
 }
+
+const _pass = {'appId': 'app', 'channel': 'c1', 'uid': 7, 'token': 'tok'};

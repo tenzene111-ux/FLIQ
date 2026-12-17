@@ -12,6 +12,9 @@ class PushTap {
 
   String? get conversationId =>
       data['kind'] == 'message' ? data['conversationId'] as String? : null;
+
+  /// Set when the push is a call ringing.
+  String? get callId => data['callId'] as String?;
 }
 
 /// The phone's push service. Swapped for a fake (or left out) in tests.
