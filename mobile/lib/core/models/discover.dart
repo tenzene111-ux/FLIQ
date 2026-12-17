@@ -80,6 +80,7 @@ class SearchResults {
     required this.users,
     required this.videos,
     required this.hashtags,
+    this.sounds = const [],
   });
 
   factory SearchResults.fromJson(Map<String, dynamic> j) => SearchResults(
@@ -89,16 +90,44 @@ class SearchResults {
       ..._list(j['photos'], FliqVideo.fromJson),
     ],
     hashtags: _list(j['hashtags'], TrendingHashtag.fromJson),
+    sounds: _list(j['sounds'], SoundHit.fromJson),
   );
 
   final List<CreatorCard> users;
   final List<FliqVideo> videos;
   final List<TrendingHashtag> hashtags;
+  final List<SoundHit> sounds;
 
-  bool get isEmpty => users.isEmpty && videos.isEmpty && hashtags.isEmpty;
+  bool get isEmpty =>
+      users.isEmpty && videos.isEmpty && hashtags.isEmpty && sounds.isEmpty;
 }
 
 List<T> _list<T>(Object? raw, T Function(Map<String, dynamic>) parse) =>
     ((raw as List?) ?? const [])
         .map((e) => parse((e as Map).cast<String, dynamic>()))
         .toList();
+
+/// A sound in search results.
+class SoundHit {
+  SoundHit({
+    required this.id,
+    required this.title,
+    required this.artist,
+    this.coverUrl,
+    this.videoCount = 0,
+  });
+
+  factory SoundHit.fromJson(Map<String, dynamic> j) => SoundHit(
+    id: j['id'] as String,
+    title: (j['title'] as String?) ?? 'Sound',
+    artist: (j['artist'] as String?) ?? '',
+    coverUrl: j['coverUrl'] as String?,
+    videoCount: (j['videoCount'] as num?)?.toInt() ?? 0,
+  );
+
+  final String id;
+  final String title;
+  final String artist;
+  final String? coverUrl;
+  final int videoCount;
+}
