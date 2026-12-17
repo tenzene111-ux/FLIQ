@@ -72,6 +72,7 @@ export class InboxController {
               }
             : null,
           unreadCount,
+          muted: p.muted,
           updatedAt: p.conversation.updatedAt,
         };
       }),
@@ -83,13 +84,19 @@ export class InboxController {
   async messages(@Req() req: Request, @Param('id') id: string) {
     const user = await requireUser(req);
     await requireParticipant(id, user.id);
-    const messages = await prisma.message.findMany({
-      where: { conversationId: id },
+    // The newest 200 (oldest first); ?before=<time> loads the ones before that.
+    const before = queryParam(req, 'before');
+    const beforeDate = before ? new Date(before) : null;
+    const newest = await prisma.message.findMany({
+      where: {
+        conversationId: id,
+        ...(beforeDate && !isNaN(beforeDate.getTime()) ? { createdAt: { lt: beforeDate } } : {}),
+      },
       include: messageInclude(),
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
       take: 200,
     });
-    return { messages: messages.map(serializeMessage) };
+    return { messages: newest.reverse().map(serializeMessage), hasMore: newest.length === 200 };
   }
 
   @Post(':id/messages')

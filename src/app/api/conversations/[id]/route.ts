@@ -2,7 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { PUBLIC_USER_SELECT } from "@/lib/auth";
-import { canShowOnlineStatus, canShowReadReceipts } from "@/lib/messaging";
+import { activityStatus, canShowReadReceipts } from "@/lib/messaging";
 
 export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
   const participant = await prisma.conversationParticipant.findUnique({
@@ -34,16 +34,18 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
   const otherParticipant = conversation.participants.find((p) => p.userId !== user.id);
   const other = otherParticipant?.user;
 
-  const [online, readReceiptsOn] = other
-    ? await Promise.all([canShowOnlineStatus(other.id, user.id), canShowReadReceipts(user.id, other.id)])
-    : [false, false];
+  const [status, readReceiptsOn] = other
+    ? await Promise.all([activityStatus(other.id, user.id), canShowReadReceipts(user.id, other.id)])
+    : [{ online: false, lastSeenAt: null }, false];
 
   return jsonOk({
     conversation: {
       id: conversation.id,
       isGroup: false,
       user: other,
-      online,
+      online: status.online,
+      lastSeenAt: status.lastSeenAt,
+      myMuted: participant.muted,
       isRequest: participant.isRequest,
       otherLastReadAt: readReceiptsOn ? otherParticipant?.lastReadAt.toISOString() : null,
     },

@@ -45,6 +45,7 @@ export const GET = withAuth(async (req: NextRequest, { user }) => {
             }
           : null,
         unreadCount,
+        muted: p.muted,
         updatedAt: p.conversation.updatedAt,
       };
     })

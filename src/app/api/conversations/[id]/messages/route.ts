@@ -10,18 +10,24 @@ async function requireParticipant(conversationId: string, userId: string) {
   });
 }
 
-export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
+export const GET = withAuth<{ id: string }>(async (req, { user, params }) => {
   const participant = await requireParticipant(params.id, user.id);
   if (!participant) return jsonError("Conversation not found", 404);
 
-  const messages = await prisma.message.findMany({
-    where: { conversationId: params.id },
+  // The newest 200 (oldest first); ?before=<time> loads the ones before that.
+  const before = new URL(req.url).searchParams.get("before");
+  const beforeDate = before ? new Date(before) : null;
+  const newest = await prisma.message.findMany({
+    where: {
+      conversationId: params.id,
+      ...(beforeDate && !isNaN(beforeDate.getTime()) ? { createdAt: { lt: beforeDate } } : {}),
+    },
     include: messageInclude(),
-    orderBy: { createdAt: "asc" },
+    orderBy: { createdAt: "desc" },
     take: 200,
   });
 
-  return jsonOk({ messages: messages.map(serializeMessage) });
+  return jsonOk({ messages: newest.reverse().map(serializeMessage), hasMore: newest.length === 200 });
 });
 
 const schema = z.object({

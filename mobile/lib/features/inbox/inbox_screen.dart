@@ -267,15 +267,53 @@ class _InboxScreenState extends State<InboxScreen>
               horizontal: 16,
               vertical: 4,
             ),
-            leading: Avatar(
-              url: c.avatarUrl,
-              name: c.title,
-              size: 56,
-              verified: c.user?.isVerified ?? false,
+            leading: Stack(
+              children: [
+                Avatar(
+                  url: c.avatarUrl,
+                  name: c.title,
+                  size: 56,
+                  verified: c.user?.isVerified ?? false,
+                ),
+                if (c.online)
+                  Positioned(
+                    right: 2,
+                    bottom: 2,
+                    child: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: FliqColors.success,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.black, width: 2.5),
+                      ),
+                    ),
+                  ),
+              ],
             ),
-            title: Text(
-              c.title,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            title: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    c.title,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (c.muted)
+                  const Padding(
+                    padding: EdgeInsets.only(left: 4),
+                    child: Icon(
+                      Icons.volume_off_rounded,
+                      key: Key('chat_muted_icon'),
+                      size: 15,
+                      color: FliqColors.muted2,
+                    ),
+                  ),
+              ],
             ),
             subtitle: Text(
               isRequest
@@ -302,7 +340,7 @@ class _InboxScreenState extends State<InboxScreen>
                   ),
                 if (unread) ...[
                   const SizedBox(height: 4),
-                  _Dot(count: c.unreadCount),
+                  _Dot(count: c.unreadCount, muted: c.muted),
                 ],
               ],
             ),
@@ -406,14 +444,17 @@ class _TabLabel extends StatelessWidget {
 }
 
 class _Dot extends StatelessWidget {
-  const _Dot({required this.count});
+  const _Dot({required this.count, this.muted = false});
   final int count;
+
+  /// Grey for muted chats, like Telegram.
+  final bool muted;
 
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
     decoration: BoxDecoration(
-      color: FliqColors.magenta,
+      color: muted ? FliqColors.muted2 : FliqColors.magenta,
       borderRadius: BorderRadius.circular(10),
     ),
     child: Text(

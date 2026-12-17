@@ -1,5 +1,5 @@
 import { prisma } from "../prisma/client.js";
-import { isOnline } from "./presence.js";
+import { getLastSeen, isOnline, isRecent } from "./presence.js";
 
 export type ConversationGate = { ok: true; conversationId: string } | { ok: false; reason: string };
 
@@ -19,6 +19,28 @@ export async function canShowOnlineStatus(targetUserId: string, viewerId?: strin
     if (restricted) return false;
   }
   return true;
+}
+
+/**
+ * "Online" or "last seen <time>" for a chat header, like Telegram. Hidden
+ * (both null/false) when the person turned off activity status or
+ * restricted the viewer.
+ */
+export async function activityStatus(
+  targetUserId: string,
+  viewerId: string,
+): Promise<{ online: boolean; lastSeenAt: string | null }> {
+  const hidden = { online: false, lastSeenAt: null };
+  const lastSeen = await getLastSeen(targetUserId);
+  if (!lastSeen) return hidden;
+  const [settings, restricted] = await Promise.all([
+    prisma.userSettings.findUnique({ where: { userId: targetUserId } }),
+    prisma.restrictedUser.findUnique({
+      where: { userId_restrictedId: { userId: targetUserId, restrictedId: viewerId } },
+    }),
+  ]);
+  if (!(settings?.showActivityStatus ?? true) || restricted) return hidden;
+  return { online: isRecent(lastSeen), lastSeenAt: new Date(lastSeen).toISOString() };
 }
 
 /**

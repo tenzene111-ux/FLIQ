@@ -20,6 +20,7 @@ class ConversationSummary {
     this.lastFromMe = false,
     this.unreadCount = 0,
     this.online = false,
+    this.muted = false,
   });
 
   factory ConversationSummary.fromJson(Map<String, dynamic> j, {String? myId}) {
@@ -41,6 +42,7 @@ class ConversationSummary {
       lastFromMe: last != null && myId != null && last['senderId'] == myId,
       unreadCount: (j['unreadCount'] as num?)?.toInt() ?? 0,
       online: (j['online'] as bool?) ?? false,
+      muted: (j['muted'] as bool?) ?? false,
     );
   }
 
@@ -54,6 +56,7 @@ class ConversationSummary {
   final bool lastFromMe;
   final int unreadCount;
   final bool online;
+  final bool muted;
 }
 
 /// What to show for a message in a list: its text, or what kind of thing it is.
@@ -78,9 +81,14 @@ class ChatMessage {
     this.text,
     this.mediaUrl,
     this.isDeleted = false,
+    this.replyToId,
     this.replyToText,
+    this.replyToName,
     this.sharedCaption,
-  });
+    this.editedAt,
+    List<ChatReaction>? reactions,
+    this.pending = false,
+  }) : reactions = reactions ?? [];
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) {
     final reply = (j['replyTo'] as Map?)?.cast<String, dynamic>();
@@ -93,12 +101,27 @@ class ChatMessage {
       text: j['text'] as String?,
       mediaUrl: AppConfig.mediaUrl(j['mediaUrl'] as String?),
       isDeleted: (j['isDeleted'] as bool?) ?? false,
-      replyToText: reply?['text'] as String?,
+      replyToId: reply?['id'] as String?,
+      replyToText: reply == null
+          ? null
+          : ((reply['text'] as String?)?.isNotEmpty ?? false)
+          ? reply['text'] as String
+          : 'Media',
+      replyToName: _user(reply?['sender'])?.displayName,
       sharedCaption: shared == null
           ? null
           : ((shared['caption'] as String?)?.isNotEmpty ?? false)
           ? shared['caption'] as String
           : 'A FLIQ post',
+      editedAt: j['editedAt'] == null ? null : _date(j['editedAt']),
+      reactions: [
+        for (final r in (j['reactions'] as List?) ?? const [])
+          if (r is Map)
+            ChatReaction(
+              r['emoji'] as String? ?? '',
+              (_user(r['user'])?.id) ?? '',
+            ),
+      ],
     );
   }
 
@@ -106,11 +129,32 @@ class ChatMessage {
   final String type;
   final FliqUser sender;
   final DateTime createdAt;
-  final String? text;
+  String? text;
   final String? mediaUrl;
-  final bool isDeleted;
+  bool isDeleted;
+  final String? replyToId;
   final String? replyToText;
+  final String? replyToName;
   final String? sharedCaption;
+  DateTime? editedAt;
+  final List<ChatReaction> reactions;
+
+  /// Shown straight away while it's still being sent.
+  final bool pending;
+
+  bool get isMedia =>
+      !isDeleted &&
+      mediaUrl != null &&
+      const {'image', 'gif', 'video', 'audio'}.contains(type);
+
+  /// Reactions grouped by emoji, in the order they were first used.
+  Map<String, List<String>> get reactionGroups {
+    final out = <String, List<String>>{};
+    for (final r in reactions) {
+      (out[r.emoji] ??= []).add(r.userId);
+    }
+    return out;
+  }
 
   /// The words to show in the bubble.
   String get displayText {
@@ -121,6 +165,46 @@ class ChatMessage {
     }
     return previewText(type, text);
   }
+}
+
+class ChatReaction {
+  const ChatReaction(this.emoji, this.userId);
+  final String emoji;
+  final String userId;
+}
+
+/// The chat header's details (GET /api/conversations/:id).
+class ChatDetails {
+  const ChatDetails({
+    this.online = false,
+    this.lastSeenAt,
+    this.otherLastReadAt,
+    this.muted = false,
+    this.isRequest = false,
+    this.otherUserId,
+  });
+
+  factory ChatDetails.fromJson(Map<String, dynamic> j) => ChatDetails(
+    online: (j['online'] as bool?) ?? false,
+    lastSeenAt: j['lastSeenAt'] == null ? null : _date(j['lastSeenAt']),
+    otherLastReadAt: j['otherLastReadAt'] == null
+        ? null
+        : _date(j['otherLastReadAt']),
+    muted: (j['myMuted'] as bool?) ?? false,
+    isRequest: (j['isRequest'] as bool?) ?? false,
+    otherUserId: _user(j['user'])?.id,
+  );
+
+  final bool online;
+  final DateTime? lastSeenAt;
+
+  /// When the other person last read the chat (null if read receipts are off).
+  final DateTime? otherLastReadAt;
+  final bool muted;
+
+  /// Someone you don't follow wrote first: accept or delete.
+  final bool isRequest;
+  final String? otherUserId;
 }
 
 /// One row of the notifications list (GET /api/notifications).

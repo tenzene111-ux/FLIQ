@@ -22,6 +22,8 @@ const schema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("story"), contentType: z.string() }),
   // A sound someone uploads for others to use (then POST /api/sounds).
   z.object({ kind: z.literal("sound"), contentType: z.string() }),
+  // A photo, video or voice message sent in a chat (then POST the message).
+  z.object({ kind: z.literal("chat"), contentType: z.string() }),
 ]);
 
 export const POST = withAuth(async (req, { user }) => {
@@ -45,6 +47,22 @@ export const POST = withAuth(async (req, { user }) => {
     }
     const upload = await signImageUpload("stories", user.id, contentType);
     return jsonOk({ ...upload, mediaType: contentType.startsWith("video/") ? "video" : "image" });
+  }
+
+  if (parsed.data.kind === "chat") {
+    const { contentType } = parsed.data;
+    if (!isR2Enabled()) return jsonError("Direct chat uploads are off", 404);
+    const allowed = [...ALLOWED_IMAGE_TYPES, ...ALLOWED_VIDEO_TYPES, ...ALLOWED_AUDIO_TYPES];
+    if (!allowed.includes(contentType)) return jsonError("Unsupported file type", 415);
+    const upload = await signImageUpload("chat", user.id, contentType);
+    const mediaType = contentType.startsWith("video/")
+      ? "video"
+      : contentType.startsWith("audio/")
+        ? "audio"
+        : contentType === "image/gif"
+          ? "gif"
+          : "image";
+    return jsonOk({ ...upload, mediaType });
   }
 
   if (parsed.data.kind === "sound") {

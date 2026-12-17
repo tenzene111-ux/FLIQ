@@ -74,8 +74,22 @@ class FakeFliqServer {
   /// Account settings (GET/PATCH /settings).
   Map<String, dynamic> settings = {'commentFilters': '[]'};
 
+  /// Chat details for conv1 (GET /conversations/conv1).
+  Map<String, dynamic> chatDetails = {
+    'id': 'conv1',
+    'isGroup': false,
+    'online': false,
+    'lastSeenAt': null,
+    'myMuted': false,
+    'isRequest': false,
+  };
+
+  /// Whether the other person is typing in conv1.
+  bool otherTyping = false;
+
   late final client = MockClient((r) async {
     requests.add(r);
+    if (r.url.host == 'r2.test') return http.Response('', 200);
     final path = r.url.path.replaceFirst('/api', '');
     final bearer = r.headers['Authorization']?.replaceFirst('Bearer ', '');
     final authed = bearer == validToken || otherAccounts.containsKey(bearer);
@@ -323,8 +337,10 @@ class FakeFliqServer {
         final m = {
           'id': 'm${chat.length + 1}',
           'conversationId': 'conv1',
-          'type': 'text',
+          'type': (jsonDecode(r.body) as Map)['type'] ?? 'text',
           'text': (jsonDecode(r.body) as Map)['text'],
+          'mediaUrl': (jsonDecode(r.body) as Map)['mediaUrl'],
+          'replyToId': (jsonDecode(r.body) as Map)['replyToId'],
           'isDeleted': false,
           'createdAt': DateTime.now().toUtc().toIso8601String(),
           'sender': userJson(),
@@ -335,6 +351,60 @@ class FakeFliqServer {
       return json({'messages': chat});
     }
     if (path == '/conversations/conv1/read') return json({'ok': true});
+    if (path == '/conversations/conv1' && r.method == 'GET')
+      return json({'conversation': chatDetails});
+    if (path == '/conversations/conv1/typing')
+      return json({'typing': otherTyping, 'ok': true});
+    if (path == '/conversations/conv1/mute') {
+      chatDetails['myMuted'] = (jsonDecode(r.body) as Map)['muted'];
+      return json({'muted': chatDetails['myMuted']});
+    }
+    if (path == '/conversations/conv1/accept') {
+      chatDetails['isRequest'] = false;
+      return json({'ok': true});
+    }
+    if (path.startsWith('/messages/')) {
+      final parts = path.split('/');
+      final m = chat.firstWhere((x) => x['id'] == parts[2]);
+      if (parts.length == 4 && parts[3] == 'react') {
+        final emoji = (jsonDecode(r.body) as Map)['emoji'];
+        final list = [...(m['reactions'] as List? ?? const [])];
+        final mine = list.indexWhere(
+          (x) => (x as Map)['emoji'] == emoji && x['userId'] == 'u1',
+        );
+        if (mine >= 0) {
+          list.removeAt(mine);
+        } else {
+          list.add({'emoji': emoji, 'userId': 'u1'});
+        }
+        m['reactions'] = list;
+        return json({'message': m});
+      }
+      if (r.method == 'PATCH') {
+        m['text'] = (jsonDecode(r.body) as Map)['text'];
+        m['editedAt'] = DateTime.now().toUtc().toIso8601String();
+        return json({'message': m});
+      }
+      if (r.method == 'DELETE') {
+        m['isDeleted'] = true;
+        m['text'] = null;
+        return json({'ok': true});
+      }
+    }
+    if (path == '/uploads/direct' &&
+        (jsonDecode(r.body) as Map)['kind'] == 'chat') {
+      final type = (jsonDecode(r.body) as Map)['contentType'] as String;
+      return json({
+        'uploadUrl': 'https://r2.test/put/chat',
+        'publicUrl': 'https://media.test/chat/1',
+        'mediaType': type.startsWith('audio')
+            ? 'audio'
+            : type.startsWith('video')
+            ? 'video'
+            : 'image',
+      });
+    }
+
     if (path == '/notifications') {
       return json({
         'notifications': [
