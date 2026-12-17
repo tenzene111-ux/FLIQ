@@ -10,6 +10,7 @@ import '../../core/models/caption.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/safety.dart';
 import '../create/create_screen.dart' show startRemix;
 import '../create/edit_draft.dart' show RemixKind;
 import '../profile/profile_screen.dart';
@@ -291,6 +292,34 @@ class _VideoPageState extends State<VideoPage> {
                 );
               },
             ),
+            if (!_isOwn) ...[
+              ListTile(
+                key: const Key('more_report'),
+                leading: const Icon(Icons.flag_outlined),
+                title: const Text('Report'),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  showReportSheet(
+                    context,
+                    targetType: 'video',
+                    targetId: v.id,
+                    title: 'Report video',
+                  );
+                },
+              ),
+              ListTile(
+                key: const Key('more_block'),
+                leading: const Icon(Icons.block, color: Colors.redAccent),
+                title: Text(
+                  'Block @${v.user.username}',
+                  style: const TextStyle(color: Colors.redAccent),
+                ),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  confirmBlock(context, v.user.username);
+                },
+              ),
+            ],
             const SizedBox(height: 8),
           ],
         ),

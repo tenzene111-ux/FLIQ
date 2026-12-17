@@ -162,11 +162,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             label: 'Payouts',
             onTap: () => openOnWebsite(context, '/settings/payouts'),
           ),
-          _Row(
-            icon: Icons.campaign_outlined,
-            label: 'Promote Video',
-            onTap: () => openOnWebsite(context, '/settings/promote'),
-          ),
+          // Paid promotion stays on the website: app stores only allow
+          // in-app purchases of digital services through their own billing.
           const _Group('Support'),
           _Row(
             icon: Icons.help_outline,

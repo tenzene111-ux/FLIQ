@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Crashlytics normally gets a build id from its Gradle plugin. We don't use
+     the plugin (it lags behind new Android Gradle versions), so give it a
+     fixed one; Dart crash reports work the same. -->
+<resources>
+    <string name="com.crashlytics.android.build_id" translatable="false">fliq</string>
+</resources>

@@ -16,6 +16,7 @@ import '../settings/edit_profile_screen.dart';
 import '../settings/settings_screen.dart';
 import '../../core/ui/fliq_widgets.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/safety.dart';
 
 /// A creator's page: picture, follower stats, follow button and their videos.
 /// Shows a sign-out button when it's your own profile.
@@ -188,6 +189,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
               icon: const Icon(Icons.settings_outlined, size: 28),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+              ),
+            ),
+          if (p != null && !own)
+            IconButton(
+              key: const Key('profile_more'),
+              tooltip: 'More',
+              icon: const Icon(Icons.more_horiz, size: 28),
+              onPressed: () => showUserSafetySheet(
+                context,
+                userId: p.user.id,
+                username: p.user.username,
+                onBlocked: () {
+                  if (widget.showBack && Navigator.of(context).canPop()) {
+                    Navigator.of(context).pop();
+                  }
+                },
               ),
             ),
           const SizedBox(width: 4),

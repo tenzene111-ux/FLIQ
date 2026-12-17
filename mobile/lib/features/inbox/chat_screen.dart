@@ -11,6 +11,7 @@ import '../../core/realtime/live_updates.dart';
 import '../feed/format.dart';
 import '../profile/profile_screen.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/safety.dart';
 
 /// One conversation. New messages appear the moment they're sent when live
 /// updates work; otherwise the screen checks every few seconds.
@@ -121,6 +122,33 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  /// Report or block the other person in a one-to-one chat.
+  Future<void> _openSafety(String? myId) async {
+    final username = widget.username!;
+    String? otherId;
+    for (final m in _messages) {
+      if (m.sender.id != myId) {
+        otherId = m.sender.id;
+        break;
+      }
+    }
+    if (otherId == null) {
+      // No message from them yet: blocking is all that makes sense.
+      if (await confirmBlock(context, username) && mounted) {
+        Navigator.of(context).pop();
+      }
+      return;
+    }
+    await showUserSafetySheet(
+      context,
+      userId: otherId,
+      username: username,
+      onBlocked: () {
+        if (mounted) Navigator.of(context).pop();
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final myId = context.select<AuthState, String?>((a) => a.user?.id);
@@ -146,6 +174,15 @@ class _ChatScreenState extends State<ChatScreen> {
             ],
           ),
         ),
+        actions: [
+          if (widget.username != null)
+            IconButton(
+              key: const Key('chat_more'),
+              tooltip: 'More',
+              icon: const Icon(Icons.more_vert),
+              onPressed: () => _openSafety(myId),
+            ),
+        ],
       ),
       body: Column(
         children: [
@@ -171,7 +208,19 @@ class _ChatScreenState extends State<ChatScreen> {
                     itemCount: _messages.length,
                     itemBuilder: (_, i) {
                       final m = _messages[_messages.length - 1 - i];
-                      return _Bubble(message: m, mine: m.sender.id == myId);
+                      final mine = m.sender.id == myId;
+                      return GestureDetector(
+                        key: Key('bubble_${m.id}'),
+                        onLongPress: mine || m.isDeleted
+                            ? null
+                            : () => showReportSheet(
+                                context,
+                                targetType: 'message',
+                                targetId: m.id,
+                                title: 'Report message',
+                              ),
+                        child: _Bubble(message: m, mine: mine),
+                      );
                     },
                   ),
           ),
