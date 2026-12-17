@@ -5,6 +5,7 @@ import 'package:video_player/video_player.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
+import '../../core/ui/fliq_icons.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/fliq_widgets.dart';
 import 'suggested_accounts.dart';
@@ -219,11 +220,7 @@ class _Bell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget icon = const Icon(
-      Icons.notifications_none_rounded,
-      color: Colors.white,
-      size: 26,
-    );
+    Widget icon = const FliqIcon(FliqGlyph.bell, size: 25, shadow: true);
     if (count > 0) {
       icon = Badge(
         backgroundColor: FliqColors.danger,
@@ -271,9 +268,9 @@ class _TabLabel extends StatelessWidget {
           AnimatedContainer(
             duration: const Duration(milliseconds: 200),
             height: 2.5,
-            width: selected ? 22 : 0,
+            width: selected ? 18 : 0,
             decoration: BoxDecoration(
-              color: Colors.white,
+              gradient: fliqGlassGradient,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
