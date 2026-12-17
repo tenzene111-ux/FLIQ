@@ -513,6 +513,7 @@ model Message {
   sharedSoundId   String?
   sharedLiveId    String?
   isDeleted       Boolean  @default(false)
+  editedAt        DateTime?
   createdAt       DateTime @default(now())
 
   conversation  Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)

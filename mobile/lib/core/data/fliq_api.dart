@@ -489,25 +489,130 @@ class FliqApi {
         .toList();
   }
 
-  Future<List<ChatMessage>> messages(String conversationId) async {
-    final data = await client.get('/conversations/$conversationId/messages');
-    return ((data['messages'] as List?) ?? const [])
-        .map((m) => ChatMessage.fromJson((m as Map).cast<String, dynamic>()))
-        .toList();
+  /// The newest messages (oldest first), or the ones sent [before] a time.
+  Future<List<ChatMessage>> messages(
+    String conversationId, {
+    DateTime? before,
+  }) async => (await messagePage(conversationId, before: before)).$1;
+
+  /// A page of messages and whether there are older ones.
+  Future<(List<ChatMessage>, bool)> messagePage(
+    String conversationId, {
+    DateTime? before,
+  }) async {
+    final data = await client.get(
+      '/conversations/$conversationId/messages',
+      query: {if (before != null) 'before': before.toUtc().toIso8601String()},
+    );
+    return (
+      ((data['messages'] as List?) ?? const [])
+          .map((m) => ChatMessage.fromJson((m as Map).cast<String, dynamic>()))
+          .toList(),
+      (data['hasMore'] as bool?) ?? false,
+    );
   }
 
-  Future<ChatMessage> sendMessage(String conversationId, String text) async {
+  /// Sends a text, or a photo / video / GIF / voice message ([mediaUrl]).
+  Future<ChatMessage> sendMessage(
+    String conversationId,
+    String text, {
+    String type = 'text',
+    String? mediaUrl,
+    String? replyToId,
+  }) async {
     final data = await client.post(
       '/conversations/$conversationId/messages',
-      body: {'type': 'text', 'text': text},
+      body: {
+        'type': type,
+        if (text.trim().isNotEmpty) 'text': text,
+        'mediaUrl': ?mediaUrl,
+        'replyToId': ?replyToId,
+      },
     );
     return ChatMessage.fromJson(
       (data['message'] as Map).cast<String, dynamic>(),
     );
   }
 
-  Future<void> markConversationRead(String conversationId) =>
-      client.post('/conversations/$conversationId/read');
+  Future<ChatMessage> editMessage(String messageId, String text) async =>
+      ChatMessage.fromJson(
+        ((await client.patch(
+                  '/messages/$messageId',
+                  body: {'text': text},
+                ))['message']
+                as Map)
+            .cast<String, dynamic>(),
+      );
+
+  /// Deletes your message for everyone.
+  Future<void> deleteMessage(String messageId) async {
+    await client.delete('/messages/$messageId');
+  }
+
+  /// Adds the emoji, or takes it away if you already reacted with it.
+  Future<ChatMessage> reactToMessage(String messageId, String emoji) async =>
+      ChatMessage.fromJson(
+        ((await client.post(
+                  '/messages/$messageId/react',
+                  body: {'emoji': emoji},
+                ))['message']
+                as Map)
+            .cast<String, dynamic>(),
+      );
+
+  Future<ChatDetails> chatDetails(String conversationId) async =>
+      ChatDetails.fromJson(
+        ((await client.get('/conversations/$conversationId'))['conversation']
+                    as Map? ??
+                const {})
+            .cast<String, dynamic>(),
+      );
+
+  /// Tells the other person you're typing (lasts a few seconds).
+  Future<void> sendTyping(String conversationId) async {
+    await client.post('/conversations/$conversationId/typing');
+  }
+
+  Future<bool> isTyping(String conversationId) async =>
+      ((await client.get('/conversations/$conversationId/typing'))['typing']
+          as bool?) ??
+      false;
+
+  Future<bool> muteChat(String conversationId, bool muted) async =>
+      ((await client.post(
+            '/conversations/$conversationId/mute',
+            body: {'muted': muted},
+          ))['muted']
+          as bool?) ??
+      muted;
+
+  /// Accepts a message request.
+  Future<void> acceptChat(String conversationId) async {
+    await client.post('/conversations/$conversationId/accept');
+  }
+
+  /// Declines a message request (the chat is deleted).
+  Future<void> declineChat(String conversationId) async {
+    await client.delete('/conversations/$conversationId/accept');
+  }
+
+  /// Uploads a photo, video or voice message for a chat; returns its link
+  /// and message type (image, gif, video or audio).
+  Future<(String, String)> uploadChatMedia(UploadFile file) async {
+    final slot = await client.post(
+      '/uploads/direct',
+      body: {'kind': 'chat', 'contentType': file.contentType},
+    );
+    final status = await client.putToUrl(slot['uploadUrl'] as String, file);
+    if (status < 200 || status >= 300) {
+      throw ApiException(status, "That didn't send. Try again.");
+    }
+    return (slot['publicUrl'] as String, slot['mediaType'] as String);
+  }
+
+  Future<void> markConversationRead(String conversationId) async {
+    await client.post('/conversations/$conversationId/read');
+  }
 
   /// Opens (or creates) the one-to-one chat with [username]; returns its id.
   Future<String> conversationWith(String username) async =>

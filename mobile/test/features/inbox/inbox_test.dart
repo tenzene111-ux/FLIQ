@@ -96,6 +96,7 @@ void main() {
     expect(find.text('Hey Alice!'), findsOneWidget);
     expect(server.hits('POST', '/conversations/conv1/read'), hasLength(1));
     await tester.enterText(find.byKey(const Key('chat_input')), 'Hi Bob');
+    await tester.pump();
     await tester.tap(find.byKey(const Key('chat_send')));
     await _settle(tester);
     expect(find.text('Hi Bob'), findsOneWidget);
