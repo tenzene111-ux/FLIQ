@@ -452,6 +452,10 @@ class FliqApi {
   Future<List<FliqVideo>> hashtagVideos(String tag) async =>
       _videos(await client.get('/hashtags/${Uri.encodeComponent(tag)}'));
 
+  /// Public videos tagged with the same place.
+  Future<List<FliqVideo>> locationVideos(String name) async =>
+      _videos(await client.get('/locations', query: {'name': name}));
+
   Future<List<FliqVideo>> categoryVideos(String slug) async =>
       _videos(await client.get('/discover/category/$slug'));
 

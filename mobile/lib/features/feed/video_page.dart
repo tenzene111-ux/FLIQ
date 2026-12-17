@@ -20,6 +20,8 @@ import '../create/edit_draft.dart' show CommentReply, RemixKind;
 import '../profile/profile_screen.dart';
 import '../sounds/sound_screen.dart';
 import 'comments_sheet.dart';
+import 'caption_text.dart';
+import '../discover/video_list_screen.dart';
 import '../collections/favorite_folders.dart';
 import 'format.dart';
 import 'poll_sticker.dart';
@@ -841,6 +843,23 @@ class _VideoPageState extends State<VideoPage> {
     );
   }
 
+  void _push(Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
+  void _openHashtag(String tag) => _push(
+    VideoListScreen(title: '#$tag', load: (api) => api.hashtagVideos(tag)),
+  );
+
+  void _openMention(String username) =>
+      _push(ProfileScreen(username: username));
+
+  void _openLocation() {
+    final place = v.location!;
+    _push(
+      VideoListScreen(title: place, load: (api) => api.locationVideos(place)),
+    );
+  }
+
   void _openSound() {
     final id = v.soundId;
     if (id == null) {
@@ -934,15 +953,49 @@ class _VideoPageState extends State<VideoPage> {
         ),
         if (v.caption.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text(
+          CaptionText(
             v.caption,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
+            onHashtag: _openHashtag,
+            onMention: _openMention,
             style: const TextStyle(
               color: Colors.white,
               fontSize: 14,
               height: 1.3,
               shadows: shadow,
+            ),
+          ),
+        ],
+        if (v.location != null && v.location!.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          GestureDetector(
+            key: const Key('caption_location'),
+            behavior: HitTestBehavior.opaque,
+            onTap: _openLocation,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.place, size: 14, color: Colors.white),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      v.location!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],

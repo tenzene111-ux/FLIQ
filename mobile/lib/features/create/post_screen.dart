@@ -44,6 +44,7 @@ class PostScreen extends StatefulWidget {
 
 class _PostScreenState extends State<PostScreen> {
   final _caption = TextEditingController();
+  final _location = TextEditingController();
   String _privacy = 'everyone';
   bool _comments = true;
   bool _duet = true;
@@ -58,6 +59,7 @@ class _PostScreenState extends State<PostScreen> {
   @override
   void dispose() {
     _caption.dispose();
+    _location.dispose();
     super.dispose();
   }
 
@@ -88,6 +90,7 @@ class _PostScreenState extends State<PostScreen> {
     try {
       final options = PostOptions(
         caption: _caption.text.trim(),
+        location: _location.text.trim(),
         privacy: _privacy,
         allowComments: _comments,
         allowDuet: _duet,
@@ -218,6 +221,17 @@ class _PostScreenState extends State<PostScreen> {
                     onPressed: () => _insert('@'),
                   ),
                 ],
+              ),
+              TextField(
+                key: const Key('location_field'),
+                controller: _location,
+                maxLength: 100,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.place_outlined),
+                  hintText: 'Add location (for example, Thimphu)',
+                  counterText: '',
+                ),
               ),
               if (widget.isPhoto) _photoStrip(),
               if (d?.duetOf != null)

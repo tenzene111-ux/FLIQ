@@ -209,6 +209,7 @@ void main() {
       find.byKey(const Key('caption_field')),
       'Hello Thimphu #fliq',
     );
+    await tester.enterText(find.byKey(const Key('location_field')), 'Thimphu');
     // Real file reads: let them run on the real clock.
     await tester.runAsync(() async {
       await tester.tap(find.byKey(const Key('post_button')));
@@ -230,6 +231,7 @@ void main() {
     final post = server.bodies['/api/videos']!;
     expect(post, contains('Hello Thimphu #fliq'));
     expect(post, contains('name="soundId"'));
+    expect(post, contains('name="location"'));
     expect(post, contains('name="allowDuet"'));
     expect(result, 'published');
   });

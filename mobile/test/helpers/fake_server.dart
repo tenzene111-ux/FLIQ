@@ -42,6 +42,10 @@ class FakeFliqServer {
   final requests = <http.Request>[];
   int unreadNotifications = 2;
 
+  /// Caption and place on the feed's videos (null = defaults).
+  String? feedCaption;
+  String? feedLocation;
+
   /// Replies under a comment id, for "View replies".
   Map<String, List<Map<String, dynamic>>> replies = {};
   bool realtimeEnabled = false;
@@ -155,7 +159,12 @@ class FakeFliqServer {
       return json({
         'videos': [
           for (final id in ['v1', 'v2', 'v3'])
-            {...videoJson(id, author: feedAuthor), 'poll': ?poll},
+            {
+              ...videoJson(id, author: feedAuthor),
+              'poll': ?poll,
+              'caption': ?feedCaption,
+              'location': ?feedLocation,
+            },
         ],
         'nextOffset': 3,
       });
@@ -330,6 +339,10 @@ class FakeFliqServer {
         'live': [],
       });
     }
+    if (path == '/locations')
+      return json({
+        'videos': [videoJson('loc1')],
+      });
     if (RegExp(r'^/hashtags/\w+$').hasMatch(path))
       return json({
         'hashtag': {'tag': 'fliq'},
