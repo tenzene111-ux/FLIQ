@@ -452,6 +452,11 @@ class FliqApi {
   Future<List<FliqVideo>> hashtagVideos(String tag) async =>
       _videos(await client.get('/hashtags/${Uri.encodeComponent(tag)}'));
 
+  /// The id of a video's own "Original sound" (made on first use).
+  Future<String> originalSound(String videoId) async =>
+      (await client.post('/videos/$videoId/original-sound'))['soundId']
+          as String;
+
   /// Public videos tagged with the same place.
   Future<List<FliqVideo>> locationVideos(String name) async =>
       _videos(await client.get('/locations', query: {'name': name}));

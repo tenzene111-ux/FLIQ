@@ -339,6 +339,9 @@ class FakeFliqServer {
         'live': [],
       });
     }
+    if (RegExp(r'^/videos/\w+/original-sound$').hasMatch(path)) {
+      return json({'soundId': 'orig-1'});
+    }
     if (path == '/locations')
       return json({
         'videos': [videoJson('loc1')],
