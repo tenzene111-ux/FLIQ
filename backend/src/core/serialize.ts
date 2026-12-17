@@ -193,6 +193,7 @@ export function serializeMessage(m: MessageWithRelations) {
     mediaUrl: m.isDeleted ? null : m.mediaUrl,
     isDeleted: m.isDeleted,
     editedAt: m.editedAt && !m.isDeleted ? m.editedAt.toISOString() : null,
+    forwardedFrom: m.forwardedFrom ?? null,
     createdAt: m.createdAt.toISOString(),
     sender: serializeUserBrief(m.sender),
     reactions: m.reactions.map((r) => ({ emoji: r.emoji, user: serializeUserBrief(r.user) })),

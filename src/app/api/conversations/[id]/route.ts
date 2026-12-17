@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { PUBLIC_USER_SELECT } from "@/lib/auth";
 import { activityStatus, canShowReadReceipts } from "@/lib/messaging";
+import { messageInclude, serializeMessage } from "@/lib/serialize";
 
 export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
   const participant = await prisma.conversationParticipant.findUnique({
@@ -16,6 +17,24 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
   });
   if (!conversation) return jsonError("Conversation not found", 404);
 
+  const pinned = conversation.pinnedMessageId
+    ? await prisma.message.findFirst({
+        where: { id: conversation.pinnedMessageId, isDeleted: false },
+        include: messageInclude(),
+      })
+    : null;
+  const shared = {
+    pinnedMessage: pinned ? serializeMessage(pinned) : null,
+    pinned: participant.pinnedAt != null,
+    archived: participant.archived,
+  };
+
+  if (conversation.isSaved) {
+    return jsonOk({
+      conversation: { id: conversation.id, isGroup: false, isSaved: true, name: "Saved Messages", myMuted: participant.muted, isRequest: false, ...shared },
+    });
+  }
+
   if (conversation.isGroup) {
     return jsonOk({
       conversation: {
@@ -26,6 +45,7 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
         isRequest: false,
         myRole: participant.role,
         myMuted: participant.muted,
+        ...shared,
         members: conversation.participants.map((p) => ({ ...p.user, role: p.role, isMe: p.userId === user.id })),
       },
     });
@@ -48,6 +68,7 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
       myMuted: participant.muted,
       isRequest: participant.isRequest,
       otherLastReadAt: readReceiptsOn ? otherParticipant?.lastReadAt.toISOString() : null,
+      ...shared,
     },
   });
 });

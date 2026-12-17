@@ -21,16 +21,23 @@ class ConversationSummary {
     this.unreadCount = 0,
     this.online = false,
     this.muted = false,
+    this.isSaved = false,
+    this.pinned = false,
+    this.archived = false,
+    this.memberCount,
   });
 
   factory ConversationSummary.fromJson(Map<String, dynamic> j, {String? myId}) {
     final user = _user(j['user']);
     final isGroup = (j['isGroup'] as bool?) ?? false;
+    final isSaved = (j['isSaved'] as bool?) ?? false;
     final last = (j['lastMessage'] as Map?)?.cast<String, dynamic>();
     return ConversationSummary(
       id: j['id'] as String,
       isGroup: isGroup,
-      title: isGroup
+      title: isSaved
+          ? 'Saved Messages'
+          : isGroup
           ? ((j['name'] as String?) ?? 'Group')
           : (user?.displayName ?? 'FLIQ user'),
       user: user,
@@ -43,11 +50,21 @@ class ConversationSummary {
       unreadCount: (j['unreadCount'] as num?)?.toInt() ?? 0,
       online: (j['online'] as bool?) ?? false,
       muted: (j['muted'] as bool?) ?? false,
+      isSaved: isSaved,
+      pinned: (j['pinned'] as bool?) ?? false,
+      archived: (j['archived'] as bool?) ?? false,
+      memberCount: (j['memberCount'] as num?)?.toInt(),
     );
   }
 
   final String id;
   final bool isGroup;
+
+  /// Your private "Saved Messages" chat.
+  final bool isSaved;
+  bool pinned;
+  bool archived;
+  final int? memberCount;
   final String title;
   final FliqUser? user;
   final String? avatarUrl;
@@ -88,6 +105,7 @@ class ChatMessage {
     this.editedAt,
     List<ChatReaction>? reactions,
     this.pending = false,
+    this.forwardedFrom,
   }) : reactions = reactions ?? [];
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) {
@@ -114,6 +132,7 @@ class ChatMessage {
           ? shared['caption'] as String
           : 'A FLIQ post',
       editedAt: j['editedAt'] == null ? null : _date(j['editedAt']),
+      forwardedFrom: j['forwardedFrom'] as String?,
       reactions: [
         for (final r in (j['reactions'] as List?) ?? const [])
           if (r is Map)
@@ -138,6 +157,9 @@ class ChatMessage {
   final String? sharedCaption;
   DateTime? editedAt;
   final List<ChatReaction> reactions;
+
+  /// Who first wrote a forwarded message.
+  final String? forwardedFrom;
 
   /// Shown straight away while it's still being sent.
   final bool pending;
@@ -173,6 +195,50 @@ class ChatReaction {
   final String userId;
 }
 
+/// A message found by search (GET /api/messages/search).
+class MessageSearchHit {
+  const MessageSearchHit({
+    required this.messageId,
+    required this.conversationId,
+    required this.text,
+    required this.createdAt,
+    required this.chatName,
+    this.sender,
+  });
+
+  factory MessageSearchHit.fromJson(Map<String, dynamic> j) => MessageSearchHit(
+    messageId: j['messageId'] as String,
+    conversationId: j['conversationId'] as String,
+    text: (j['text'] as String?) ?? '',
+    createdAt: _date(j['createdAt']),
+    chatName: (j['chatName'] as String?) ?? '',
+    sender: _user(j['sender']),
+  );
+
+  final String messageId;
+  final String conversationId;
+  final String text;
+  final DateTime createdAt;
+  final String chatName;
+  final FliqUser? sender;
+}
+
+/// A person in a group chat.
+class GroupMember {
+  const GroupMember({
+    required this.user,
+    required this.role,
+    this.isMe = false,
+  });
+  final FliqUser user;
+
+  /// owner, admin or member.
+  final String role;
+  final bool isMe;
+
+  bool get isAdmin => role == 'owner' || role == 'admin';
+}
+
 /// The chat header's details (GET /api/conversations/:id).
 class ChatDetails {
   const ChatDetails({
@@ -182,6 +248,15 @@ class ChatDetails {
     this.muted = false,
     this.isRequest = false,
     this.otherUserId,
+    this.isGroup = false,
+    this.isSaved = false,
+    this.name,
+    this.avatarUrl,
+    this.myRole = 'member',
+    this.members = const [],
+    this.pinnedMessage,
+    this.pinned = false,
+    this.archived = false,
   });
 
   factory ChatDetails.fromJson(Map<String, dynamic> j) => ChatDetails(
@@ -193,6 +268,55 @@ class ChatDetails {
     muted: (j['myMuted'] as bool?) ?? false,
     isRequest: (j['isRequest'] as bool?) ?? false,
     otherUserId: _user(j['user'])?.id,
+    isGroup: (j['isGroup'] as bool?) ?? false,
+    isSaved: (j['isSaved'] as bool?) ?? false,
+    name: j['name'] as String?,
+    avatarUrl: AppConfig.mediaUrl(j['avatarUrl'] as String?),
+    myRole: (j['myRole'] as String?) ?? 'member',
+    members: [
+      for (final m in (j['members'] as List?) ?? const [])
+        if (m is Map && _user(m) != null)
+          GroupMember(
+            user: _user(m)!,
+            role: (m['role'] as String?) ?? 'member',
+            isMe: (m['isMe'] as bool?) ?? false,
+          ),
+    ],
+    pinnedMessage: j['pinnedMessage'] is Map
+        ? ChatMessage.fromJson(
+            (j['pinnedMessage'] as Map).cast<String, dynamic>(),
+          )
+        : null,
+    pinned: (j['pinned'] as bool?) ?? false,
+    archived: (j['archived'] as bool?) ?? false,
+  );
+
+  ChatDetails copyWith({
+    bool? muted,
+    bool? isRequest,
+    bool? pinned,
+    bool? archived,
+    ChatMessage? pinnedMessage,
+    bool clearPinnedMessage = false,
+    String? name,
+  }) => ChatDetails(
+    online: online,
+    lastSeenAt: lastSeenAt,
+    otherLastReadAt: otherLastReadAt,
+    muted: muted ?? this.muted,
+    isRequest: isRequest ?? this.isRequest,
+    otherUserId: otherUserId,
+    isGroup: isGroup,
+    isSaved: isSaved,
+    name: name ?? this.name,
+    avatarUrl: avatarUrl,
+    myRole: myRole,
+    members: members,
+    pinnedMessage: clearPinnedMessage
+        ? null
+        : pinnedMessage ?? this.pinnedMessage,
+    pinned: pinned ?? this.pinned,
+    archived: archived ?? this.archived,
   );
 
   final bool online;
@@ -205,6 +329,27 @@ class ChatDetails {
   /// Someone you don't follow wrote first: accept or delete.
   final bool isRequest;
   final String? otherUserId;
+
+  final bool isGroup;
+  final bool isSaved;
+  final String? name;
+  final String? avatarUrl;
+
+  /// Your role in a group: owner, admin or member.
+  final String myRole;
+  final List<GroupMember> members;
+
+  /// The message pinned at the top of the chat.
+  final ChatMessage? pinnedMessage;
+
+  /// You pinned this chat in your inbox / archived it.
+  final bool pinned;
+  final bool archived;
+
+  bool get canManage => isGroup && (myRole == 'owner' || myRole == 'admin');
+
+  /// Who can pin messages: anyone in a one-to-one chat, admins in groups.
+  bool get canPinMessages => !isGroup || canManage;
 }
 
 /// One row of the notifications list (GET /api/notifications).

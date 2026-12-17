@@ -119,9 +119,13 @@ class ChatBubble extends StatelessWidget {
     this.onReaction,
     this.onOpenMedia,
     this.onReplyTap,
+    this.showSender = false,
   });
 
   final ChatMessage message;
+
+  /// Group chats show who wrote each message from someone else.
+  final bool showSender;
   final bool mine;
   final String? myId;
 
@@ -175,6 +179,46 @@ class ChatBubble extends StatelessWidget {
     );
 
     final children = <Widget>[
+      if (showSender && !mine)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: Text(
+            m.sender.displayName,
+            key: const Key('bubble_sender'),
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: senderColor(m.sender.id),
+            ),
+          ),
+        ),
+      if (m.forwardedFrom != null && !m.isDeleted)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Row(
+            key: const Key('forwarded_label'),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.shortcut_rounded,
+                size: 14,
+                color: Colors.white70,
+              ),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(
+                  'Forwarded from ${m.forwardedFrom}',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontStyle: FontStyle.italic,
+                    color: Colors.white70,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       if (m.replyToText != null)
         GestureDetector(
           onTap: onReplyTap,
@@ -494,8 +538,21 @@ class _VoiceNotePlayerState extends State<VoiceNotePlayer> {
   }
 }
 
+/// A steady colour per person for names in group chats.
+Color senderColor(String id) {
+  const colors = [
+    Color(0xFFFF8FB1),
+    Color(0xFF7DD3FC),
+    Color(0xFFA78BFA),
+    Color(0xFFFCD34D),
+    Color(0xFF6EE7B7),
+    Color(0xFFFDA4AF),
+  ];
+  return colors[id.codeUnits.fold<int>(0, (a, b) => a + b) % colors.length];
+}
+
 /// What to do with a long-pressed message.
-enum MessageAction { reply, copy, edit, delete, report }
+enum MessageAction { reply, copy, forward, pin, unpin, edit, delete, report }
 
 /// The long-press menu: a row of reactions, then the actions that fit.
 /// Returns a reaction emoji (String) or a [MessageAction].
@@ -503,6 +560,8 @@ Future<Object?> showMessageMenu(
   BuildContext context, {
   required ChatMessage message,
   required bool mine,
+  bool canPin = false,
+  bool isPinned = false,
 }) {
   final canEdit =
       mine &&
@@ -513,81 +572,101 @@ Future<Object?> showMessageMenu(
   final hasText = !message.isDeleted && (message.text?.isNotEmpty ?? false);
   return showModalBottomSheet<Object>(
     context: context,
+    isScrollControlled: true,
     backgroundColor: const Color(0xFF15151D),
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
     ),
     builder: (sheet) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (!message.isDeleted)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  for (final e in chatReactions)
-                    GestureDetector(
-                      key: Key('react_$e'),
-                      onTap: () => Navigator.of(sheet).pop(e),
-                      child: Container(
-                        width: 46,
-                        height: 46,
-                        alignment: Alignment.center,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: Color(0xFF23232D),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (!message.isDeleted)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 16, 12, 6),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    for (final e in chatReactions)
+                      GestureDetector(
+                        key: Key('react_$e'),
+                        onTap: () => Navigator.of(sheet).pop(e),
+                        child: Container(
+                          width: 46,
+                          height: 46,
+                          alignment: Alignment.center,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Color(0xFF23232D),
+                          ),
+                          child: Text(e, style: const TextStyle(fontSize: 24)),
                         ),
-                        child: Text(e, style: const TextStyle(fontSize: 24)),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          if (!message.isDeleted)
-            ListTile(
-              key: const Key('msg_reply'),
-              leading: const Icon(Icons.reply_rounded),
-              title: const Text('Reply'),
-              onTap: () => Navigator.of(sheet).pop(MessageAction.reply),
-            ),
-          if (hasText)
-            ListTile(
-              key: const Key('msg_copy'),
-              leading: const Icon(Icons.copy_rounded),
-              title: const Text('Copy'),
-              onTap: () => Navigator.of(sheet).pop(MessageAction.copy),
-            ),
-          if (canEdit)
-            ListTile(
-              key: const Key('msg_edit'),
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text('Edit'),
-              onTap: () => Navigator.of(sheet).pop(MessageAction.edit),
-            ),
-          if (mine && !message.isDeleted)
-            ListTile(
-              key: const Key('msg_delete'),
-              leading: const Icon(
-                Icons.delete_outline_rounded,
-                color: Colors.redAccent,
+            if (!message.isDeleted)
+              ListTile(
+                key: const Key('msg_reply'),
+                leading: const Icon(Icons.reply_rounded),
+                title: const Text('Reply'),
+                onTap: () => Navigator.of(sheet).pop(MessageAction.reply),
               ),
-              title: const Text(
-                'Delete for everyone',
-                style: TextStyle(color: Colors.redAccent),
+            if (hasText)
+              ListTile(
+                key: const Key('msg_copy'),
+                leading: const Icon(Icons.copy_rounded),
+                title: const Text('Copy'),
+                onTap: () => Navigator.of(sheet).pop(MessageAction.copy),
               ),
-              onTap: () => Navigator.of(sheet).pop(MessageAction.delete),
-            ),
-          if (!mine && !message.isDeleted)
-            ListTile(
-              key: const Key('msg_report'),
-              leading: const Icon(Icons.flag_outlined),
-              title: const Text('Report'),
-              onTap: () => Navigator.of(sheet).pop(MessageAction.report),
-            ),
-          const SizedBox(height: 6),
-        ],
+            if (!message.isDeleted)
+              ListTile(
+                key: const Key('msg_forward'),
+                leading: const Icon(Icons.shortcut_rounded),
+                title: const Text('Forward'),
+                onTap: () => Navigator.of(sheet).pop(MessageAction.forward),
+              ),
+            if (canPin && !message.isDeleted)
+              ListTile(
+                key: const Key('msg_pin'),
+                leading: Icon(
+                  isPinned ? Icons.push_pin_outlined : Icons.push_pin_rounded,
+                ),
+                title: Text(isPinned ? 'Unpin' : 'Pin'),
+                onTap: () => Navigator.of(sheet)
+                    .pop(isPinned ? MessageAction.unpin : MessageAction.pin),
+              ),
+            if (canEdit)
+              ListTile(
+                key: const Key('msg_edit'),
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Edit'),
+                onTap: () => Navigator.of(sheet).pop(MessageAction.edit),
+              ),
+            if (mine && !message.isDeleted)
+              ListTile(
+                key: const Key('msg_delete'),
+                leading: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: Colors.redAccent,
+                ),
+                title: const Text(
+                  'Delete for everyone',
+                  style: TextStyle(color: Colors.redAccent),
+                ),
+                onTap: () => Navigator.of(sheet).pop(MessageAction.delete),
+              ),
+            if (!mine && !message.isDeleted)
+              ListTile(
+                key: const Key('msg_report'),
+                leading: const Icon(Icons.flag_outlined),
+                title: const Text('Report'),
+                onTap: () => Navigator.of(sheet).pop(MessageAction.report),
+              ),
+            const SizedBox(height: 6),
+          ],
+        ),
       ),
     ),
   );

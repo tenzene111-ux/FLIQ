@@ -11,7 +11,7 @@ import '../../core/realtime/live_updates.dart';
 import '../feed/format.dart';
 import '../stories/story_tray.dart';
 import '../profile/profile_screen.dart';
-import 'chat_screen.dart';
+import 'inbox_organise.dart';
 import '../discover/search_screen.dart';
 import '../../core/ui/fliq_widgets.dart';
 import '../../core/ui/fliq_theme.dart';
@@ -37,6 +37,7 @@ class _InboxScreenState extends State<InboxScreen>
   late final _tabs = TabController(length: 2, vsync: this);
   List<ConversationSummary>? _chats;
   List<ConversationSummary> _requests = [];
+  int _archivedCount = 0;
   List<FliqNotification>? _activity;
   String? _error;
   StreamSubscription<LiveSignal>? _sub;
@@ -93,11 +94,15 @@ class _InboxScreenState extends State<InboxScreen>
       final results = await Future.wait([
         api.conversations(myId: myId),
         api.conversations(tab: 'requests', myId: myId),
+        api
+            .conversations(tab: 'archived', myId: myId)
+            .catchError((Object _) => <ConversationSummary>[]),
       ]);
       if (!mounted) return;
       setState(() {
         _chats = results[0];
         _requests = results[1];
+        _archivedCount = results[2].length;
         _error = null;
       });
     } on ApiException catch (e) {
@@ -126,17 +131,57 @@ class _InboxScreenState extends State<InboxScreen>
   }
 
   Future<void> _openChat(ConversationSummary c) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ChatScreen(
-          conversationId: c.id,
-          title: c.title,
-          username: c.isGroup ? null : c.user?.username,
-          avatarUrl: c.avatarUrl,
+    await openSummary(context, c);
+    if (mounted) _loadChats();
+  }
+
+  Future<void> _push(Widget screen) async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => screen));
+    if (mounted) _loadChats();
+  }
+
+  /// The pencil button: a new chat, a new group or Saved Messages.
+  Future<void> _newMenu() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF15151D),
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              key: const Key('new_chat'),
+              leading: const Icon(Icons.person_outline_rounded),
+              title: const Text('New message'),
+              onTap: () => Navigator.of(sheet).pop('chat'),
+            ),
+            ListTile(
+              key: const Key('new_group'),
+              leading: const Icon(Icons.group_add_outlined),
+              title: const Text('New group'),
+              onTap: () => Navigator.of(sheet).pop('group'),
+            ),
+            ListTile(
+              key: const Key('open_saved'),
+              leading: const Icon(Icons.bookmark_outline_rounded),
+              title: const Text('Saved Messages'),
+              onTap: () => Navigator.of(sheet).pop('saved'),
+            ),
+          ],
         ),
       ),
     );
-    if (mounted) _loadChats();
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case 'chat':
+        await _push(const SearchScreen());
+      case 'group':
+        await _push(const NewGroupScreen());
+      case 'saved':
+        await openSavedMessages(context);
+        if (mounted) _loadChats();
+    }
   }
 
   @override
@@ -167,14 +212,16 @@ class _InboxScreenState extends State<InboxScreen>
                     ),
                   ),
                   IconButton(
+                    key: const Key('inbox_search'),
+                    tooltip: 'Search messages',
+                    icon: const Icon(Icons.search_rounded, size: 26),
+                    onPressed: () => _push(const MessageSearchScreen()),
+                  ),
+                  IconButton(
                     key: const Key('new_message_button'),
                     tooltip: 'New message',
                     icon: const Icon(Icons.edit_square, size: 26),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SearchScreen(),
-                      ),
-                    ),
+                    onPressed: _newMenu,
                   ),
                 ],
               ),
@@ -235,7 +282,7 @@ class _InboxScreenState extends State<InboxScreen>
       ..._requests.map((c) => (c, true)),
       ...chats.map((c) => (c, false)),
     ];
-    if (rows.isEmpty) {
+    if (rows.isEmpty && _archivedCount == 0) {
       return RefreshIndicator(
         onRefresh: _loadChats,
         child: ListView(
@@ -252,98 +299,45 @@ class _InboxScreenState extends State<InboxScreen>
         ),
       );
     }
+    final archivedRow = _archivedCount == 0 ? 0 : 1;
     return RefreshIndicator(
       onRefresh: _loadChats,
       child: ListView.builder(
-        itemCount: rows.length + 1,
+        itemCount: rows.length + 1 + archivedRow,
         itemBuilder: (_, index) {
           if (index == 0) return const StoryTray();
-          final (c, isRequest) = rows[index - 1];
-          final unread = c.unreadCount > 0;
-          return ListTile(
-            key: Key('chat_${c.id}'),
-            onTap: () => _openChat(c),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 4,
-            ),
-            leading: Stack(
-              children: [
-                Avatar(
-                  url: c.avatarUrl,
-                  name: c.title,
-                  size: 56,
-                  verified: c.user?.isVerified ?? false,
-                ),
-                if (c.online)
-                  Positioned(
-                    right: 2,
-                    bottom: 2,
-                    child: Container(
-                      width: 14,
-                      height: 14,
-                      decoration: BoxDecoration(
-                        color: FliqColors.success,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.black, width: 2.5),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            title: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    c.title,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                if (c.muted)
-                  const Padding(
-                    padding: EdgeInsets.only(left: 4),
-                    child: Icon(
-                      Icons.volume_off_rounded,
-                      key: Key('chat_muted_icon'),
-                      size: 15,
-                      color: FliqColors.muted2,
-                    ),
-                  ),
-              ],
-            ),
-            subtitle: Text(
-              isRequest
-                  ? 'Message request'
-                  : '${c.lastFromMe ? 'You: ' : ''}${c.lastText ?? ''}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 14,
-                color: unread ? Colors.white : FliqColors.muted,
+          if (archivedRow == 1 && index == 1) {
+            return ListTile(
+              key: const Key('archived_row'),
+              leading: const CircleAvatar(
+                radius: 28,
+                backgroundColor: FliqColors.surface3,
+                child: Icon(Icons.archive_outlined, color: Colors.white70),
               ),
-            ),
-            trailing: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                if (c.lastAt != null)
-                  Text(
-                    timeAgo(c.lastAt!),
-                    style: const TextStyle(
-                      color: FliqColors.muted,
-                      fontSize: 12,
-                    ),
-                  ),
-                if (unread) ...[
-                  const SizedBox(height: 4),
-                  _Dot(count: c.unreadCount, muted: c.muted),
-                ],
-              ],
-            ),
+              title: const Text(
+                'Archived chats',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              trailing: Text(
+                '$_archivedCount',
+                style: const TextStyle(color: FliqColors.muted),
+              ),
+              onTap: () => _push(const ArchivedChatsScreen()),
+            );
+          }
+          final (c, isRequest) = rows[index - 1 - archivedRow];
+          return ConversationTile(
+            key: Key('chat_${c.id}'),
+            chat: c,
+            isRequest: isRequest,
+            onTap: () => _openChat(c),
+            onLongPress: isRequest
+                ? null
+                : () async {
+                    if (await showChatActions(context, c) && mounted) {
+                      _loadChats();
+                    }
+                  },
           );
         },
       ),
@@ -438,28 +432,7 @@ class _TabLabel extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     children: [
       Text(text),
-      if (count > 0) ...[const SizedBox(width: 6), _Dot(count: count)],
+      if (count > 0) ...[const SizedBox(width: 6), UnreadDot(count: count)],
     ],
-  );
-}
-
-class _Dot extends StatelessWidget {
-  const _Dot({required this.count, this.muted = false});
-  final int count;
-
-  /// Grey for muted chats, like Telegram.
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-    decoration: BoxDecoration(
-      color: muted ? FliqColors.muted2 : FliqColors.magenta,
-      borderRadius: BorderRadius.circular(10),
-    ),
-    child: Text(
-      count > 99 ? '99+' : '$count',
-      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-    ),
   );
 }

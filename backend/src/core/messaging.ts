@@ -83,6 +83,7 @@ export async function getOrCreateDirectConversation(userId: string, otherUsernam
   let convo = await prisma.conversation.findFirst({
     where: {
       isGroup: false,
+      isSaved: false,
       participants: { some: { userId } },
       AND: { participants: { some: { userId: other.id } } },
     },
@@ -104,4 +105,109 @@ export async function getOrCreateDirectConversation(userId: string, otherUsernam
   }
 
   return { ok: true, conversationId: convo.id };
+}
+
+export type InboxTab = "messages" | "requests" | "archived";
+
+export function inboxTab(value: string | null | undefined): InboxTab {
+  return value === "requests" || value === "archived" ? value : "messages";
+}
+
+/**
+ * The inbox list. Pinned chats come first (most recently pinned on top),
+ * then the rest by latest activity. Archived chats only show in the
+ * "archived" tab; Saved Messages is the person's own private chat.
+ */
+export async function listConversations<S extends Record<string, boolean>>(userId: string, tab: InboxTab, userSelect: S) {
+  const participations = await prisma.conversationParticipant.findMany({
+    where: {
+      userId,
+      isRequest: tab === "requests",
+      ...(tab === "requests" ? {} : { archived: tab === "archived" }),
+    },
+    include: {
+      conversation: {
+        include: {
+          participants: { include: { user: { select: userSelect } } },
+          messages: { orderBy: { createdAt: "desc" }, take: 1, include: { sender: { select: { username: true } } } },
+        },
+      },
+    },
+    orderBy: { conversation: { updatedAt: "desc" } },
+  });
+
+  const sorted = [...participations].sort((a, b) => {
+    const pa = a.pinnedAt?.getTime() ?? 0;
+    const pb = b.pinnedAt?.getTime() ?? 0;
+    if (pa || pb) return pb - pa;
+    return 0;
+  });
+
+  return Promise.all(
+    sorted.map(async (p) => {
+      const c = p.conversation;
+      const other = !c.isGroup && !c.isSaved ? c.participants.find((x) => x.userId !== userId)?.user : undefined;
+      const otherId = other ? (other as unknown as { id: string }).id : null;
+      const lastMessage = c.messages[0];
+      const unreadCount = c.isSaved
+        ? 0
+        : await prisma.message.count({
+            where: { conversationId: p.conversationId, senderId: { not: userId }, createdAt: { gt: p.lastReadAt }, isDeleted: false },
+          });
+      return {
+        id: p.conversationId,
+        isGroup: c.isGroup,
+        isSaved: c.isSaved,
+        name: c.isGroup ? c.name : c.isSaved ? "Saved Messages" : null,
+        avatarUrl: c.isGroup ? c.avatarUrl : null,
+        memberCount: c.isGroup ? c.participants.length : null,
+        user: other ?? null,
+        online: otherId ? await canShowOnlineStatus(otherId, userId) : false,
+        lastMessage: lastMessage
+          ? {
+              text: lastMessage.isDeleted ? "Message deleted" : lastMessage.text,
+              type: lastMessage.type,
+              createdAt: lastMessage.createdAt,
+              senderId: lastMessage.senderId,
+              senderUsername: lastMessage.sender.username,
+            }
+          : null,
+        unreadCount,
+        muted: p.muted,
+        pinned: p.pinnedAt != null,
+        archived: p.archived,
+        updatedAt: c.updatedAt,
+      };
+    })
+  );
+}
+
+/**
+ * Bookkeeping after someone sends a message: the chat moves to the top, the
+ * sender has read it, and anyone who archived the chat without muting it
+ * gets it back in their main list (like Telegram).
+ */
+export async function afterMessageSent(conversationId: string, senderId: string) {
+  await prisma.conversation.update({ where: { id: conversationId }, data: { updatedAt: new Date() } });
+  await prisma.conversationParticipant.update({
+    where: { conversationId_userId: { conversationId, userId: senderId } },
+    data: { lastReadAt: new Date() },
+  });
+  await prisma.conversationParticipant.updateMany({
+    where: { conversationId, userId: { not: senderId }, archived: true, muted: false },
+    data: { archived: false },
+  });
+}
+
+/** The person's own "Saved Messages" chat, created the first time. */
+export async function getOrCreateSavedConversation(userId: string): Promise<string> {
+  const existing = await prisma.conversationParticipant.findFirst({
+    where: { userId, conversation: { isSaved: true } },
+    select: { conversationId: true },
+  });
+  if (existing) return existing.conversationId;
+  const created = await prisma.conversation.create({
+    data: { isSaved: true, participants: { create: [{ userId, role: "owner" }] } },
+  });
+  return created.id;
 }
