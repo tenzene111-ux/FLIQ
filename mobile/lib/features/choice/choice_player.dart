@@ -296,7 +296,10 @@ class _ChoicePlayerScreenState extends State<ChoicePlayerScreen> {
                 ),
               ),
             ),
-          SafeArea(child: _topBar(story)),
+          Align(
+            alignment: Alignment.topCenter,
+            child: SafeArea(child: _topBar(story)),
+          ),
           if (_askResume && story != null) _resumeCard(story),
           if (_showChoices && story != null && _current != null)
             _choicesPanel(story, _current!),
@@ -507,7 +510,7 @@ class _ChoicePlayerScreenState extends State<ChoicePlayerScreen> {
         if (steps.isNotEmpty) ...[
           const SizedBox(height: 10),
           Text(
-            'Your path: ${steps.join(' → ')}',
+            'Your path: ${steps.join(', then ')}',
             textAlign: TextAlign.center,
             style: const TextStyle(color: FliqColors.muted),
           ),

@@ -296,7 +296,7 @@ void main() {
         expect(find.byKey(const Key('choice_ending')), findsOneWidget);
         expect(find.text('The big reveal'), findsOneWidget);
         expect(
-          find.textContaining('Your path: Go left → Open the door'),
+          find.textContaining('Your path: Go left, then Open the door'),
           findsOneWidget,
         );
         final end = server.requests.lastWhere(

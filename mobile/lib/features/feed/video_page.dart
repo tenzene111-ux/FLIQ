@@ -1093,7 +1093,7 @@ class _VideoPageState extends State<VideoPage> {
           _ReplyToBubble(replyTo: v.replyTo!),
           const SizedBox(height: 8),
         ],
-        if (v.choiceCount > 0) ...[
+        if (v.choiceCount > 0 && !_showChoices) ...[
           GestureDetector(
             key: const Key('choice_chip'),
             onTap: _openStory,
