@@ -29,3 +29,18 @@ People seal notes, photos, videos and audio for a date up to 25 years ahead.
 
 Checks: `scripts/test/capsules-check.mjs` (run by CI against the website
 and the API).
+
+## Which server answers
+
+The request handlers live in `src/lib/capsule-handlers.ts` and are copied to
+the AWS API (`backend/src/core/`, kept identical by `check:shared`). The AWS
+API answers `/api/capsules…` itself once it has the R2 settings, because
+items are checked against and deleted from R2. Add these in GitHub →
+Settings → Secrets and variables → Actions, then re-run "Deploy API to AWS":
+
+- secrets `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`
+- variables `R2_BUCKET`, `R2_PUBLIC_URL`
+- secret `CAPSULE_ENCRYPTION_KEY` only if Vercel has one (it must match)
+
+Until then the API passes these requests on to the website, as before.
+Opening due capsules always runs on the API's 30-second timer.

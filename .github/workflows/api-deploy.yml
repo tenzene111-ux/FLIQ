@@ -71,17 +71,30 @@ jobs:
           AGORA_APP_CERTIFICATE: ${{ secrets.AGORA_APP_CERTIFICATE }}
           WEBSITE_URL: ${{ vars.WEBSITE_URL || 'https://fliqapp.app' }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          # Time capsule files (R2). Without these the website keeps answering
+          # the capsule routes. CAPSULE_ENCRYPTION_KEY only if Vercel has one.
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_PUBLIC_URL: ${{ vars.R2_PUBLIC_URL }}
+          CAPSULE_ENCRYPTION_KEY: ${{ secrets.CAPSULE_ENCRYPTION_KEY }}
         run: |
           json=$(jq -cn \
             --arg db "$API_DATABASE_URL" --arg jwt "$JWT_SECRET" --arg site "$WEBSITE_URL" \
             --arg rurl "$UPSTASH_REDIS_REST_URL" --arg rtok "$UPSTASH_REDIS_REST_TOKEN" --arg openai "$OPENAI_API_KEY" --arg sb "$SUPABASE_URL" \
             --arg agoraid "$AGORA_APP_ID" --arg agoracert "$AGORA_APP_CERTIFICATE" \
+            --arg r2acct "$R2_ACCOUNT_ID" --arg r2key "$R2_ACCESS_KEY_ID" --arg r2secret "$R2_SECRET_ACCESS_KEY" \
+            --arg r2bucket "$R2_BUCKET" --arg r2url "$R2_PUBLIC_URL" --arg capkey "$CAPSULE_ENCRYPTION_KEY" \
             --arg version "${GITHUB_SHA::7}" '
             [ {name:"SUPABASE_DB_URL", value:$db}, {name:"JWT_SECRET", value:$jwt},
               {name:"WEBSITE_URL", value:$site}, {name:"APP_VERSION", value:$version},
               {name:"UPSTASH_REDIS_REST_URL", value:$rurl}, {name:"UPSTASH_REDIS_REST_TOKEN", value:$rtok},
               {name:"OPENAI_API_KEY", value:$openai}, {name:"SUPABASE_URL", value:$sb},
-              {name:"AGORA_APP_ID", value:$agoraid}, {name:"AGORA_APP_CERTIFICATE", value:$agoracert} ] | map(select(.value != ""))')
+              {name:"AGORA_APP_ID", value:$agoraid}, {name:"AGORA_APP_CERTIFICATE", value:$agoracert},
+              {name:"R2_ACCOUNT_ID", value:$r2acct}, {name:"R2_ACCESS_KEY_ID", value:$r2key},
+              {name:"R2_SECRET_ACCESS_KEY", value:$r2secret}, {name:"R2_BUCKET", value:$r2bucket},
+              {name:"R2_PUBLIC_URL", value:$r2url}, {name:"CAPSULE_ENCRYPTION_KEY", value:$capkey} ] | map(select(.value != ""))')
           echo "::add-mask::$json"
           {
             echo "env<<FLIQ_EOF"

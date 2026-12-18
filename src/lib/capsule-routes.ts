@@ -13,8 +13,8 @@ import {
   sealText,
 } from "@/lib/capsules";
 
-// Website-only helpers for the /api/capsules routes (the parts that touch
-// storage). The rules shared with the AWS API live in capsules.ts.
+// Helpers for the capsule request handlers (checking people, sealing items,
+// deleting stored files). Shared with the AWS API.
 
 export const itemSchema = z.object({
   kind: z.enum(CAPSULE_ITEM_KINDS),
