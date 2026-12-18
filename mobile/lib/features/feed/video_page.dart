@@ -6,6 +6,7 @@ import 'package:video_player/video_player.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/models/caption.dart';
+import '../../core/models/choice.dart';
 import '../../core/models/comment.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
@@ -14,6 +15,8 @@ import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/safety.dart';
 import '../create/create_screen.dart' show startRemix;
 import '../create/camera_screen.dart';
+import '../choice/choice_editor.dart';
+import '../choice/choice_player.dart';
 import '../create/edit_draft.dart' show CommentReply, RemixKind;
 import '../profile/profile_screen.dart';
 import '../sounds/sound_screen.dart';
@@ -68,6 +71,11 @@ class _VideoPageState extends State<VideoPage> {
   final List<_Heart> _hearts = [];
   Offset? _lastDoubleTap;
   bool _wasPlaying = false;
+  // FLIQ CHOICE: the story this clip starts, fetched when its choices show.
+  ChoiceStory? _story;
+  bool _storyLoading = false;
+  bool _showChoices = false;
+  bool _choiceEnded = false;
   int _heartSeq = 0;
 
   // Watch tracking for the For You feed: total seconds watched (loops count).
@@ -136,6 +144,9 @@ class _VideoPageState extends State<VideoPage> {
       return;
     }
     if (!mounted || _player != null) return p.dispose();
+    // An interactive story stops at the end for its choices instead of looping.
+    if (v.choiceCount > 0) await p.setLooping(false);
+    if (!mounted) return p.dispose();
     p.addListener(_onTick);
     await _applySound(p);
     if (!mounted) return p.dispose();
@@ -165,6 +176,81 @@ class _VideoPageState extends State<VideoPage> {
     if (delta > 0 && delta < 1.5)
       _watched += delta; // skips the jump back when it loops
     _lastPosition = pos;
+    if (v.choiceCount > 0) _checkChoices(pos);
+  }
+
+  /// An interactive story: its choices show on the video at the creator's
+  /// set time, or when it ends (then it stops instead of looping).
+  void _checkChoices(Duration pos) {
+    final p = _player;
+    if (p == null || !widget.isActive) return;
+    final len = p.value.duration;
+    final atEnd =
+        len > Duration.zero && pos >= len - const Duration(milliseconds: 300);
+    final showAt = _story?.sceneOf(v.id).showAt;
+    final due = atEnd || (showAt != null && pos >= Duration(seconds: showAt));
+    if (!_storyLoading && _story == null) _loadStory();
+    if (due && !_showChoices) setState(() => _showChoices = true);
+    if (atEnd && !_choiceEnded) {
+      _choiceEnded = true;
+      p.pause();
+      setState(() {});
+    }
+  }
+
+  Future<void> _loadStory() async {
+    _storyLoading = true;
+    try {
+      final story = await context.read<FliqApi>().choiceStory(v.id);
+      if (mounted) setState(() => _story = story);
+    } on ApiException {
+      _storyLoading = false; // tries again on a later tick
+    }
+  }
+
+  Future<void> _pickInFeed(StoryChoice c) async {
+    final story = _story;
+    if (story == null) return;
+    _player?.pause();
+    try {
+      await context.read<FliqApi>().pickChoice(story.rootId, c.id);
+    } on ApiException {
+      // The story still plays on.
+    }
+    if (!mounted) return;
+    await openChoiceStory(context, v, story: story, startAt: c.to);
+    if (mounted) _resetChoices();
+  }
+
+  Future<void> _openStory() async {
+    _player?.pause();
+    await openChoiceStory(context, v, story: _story);
+    if (mounted) _resetChoices();
+  }
+
+  void _resetChoices() {
+    setState(() {
+      _showChoices = false;
+      _choiceEnded = false;
+    });
+    final p = _player;
+    if (p != null && widget.isActive && !_userPaused) {
+      p.seekTo(Duration.zero);
+      p.play();
+    }
+  }
+
+  Future<void> _editStory() async {
+    _player?.pause();
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => ChoiceEditorScreen(root: v)));
+    if (!mounted) return;
+    setState(() {
+      _story = null;
+      _storyLoading = false;
+    });
+    final p = _player;
+    if (p != null && widget.isActive && !_userPaused) p.play();
   }
 
   void _reportView() {
@@ -194,6 +280,7 @@ class _VideoPageState extends State<VideoPage> {
       feedClean.value = false;
       return;
     }
+    if (_choiceEnded) return _resetChoices(); // watch it again
     final p = _player;
     if (p == null) return;
     setState(() => _userPaused = !_userPaused);
@@ -426,6 +513,21 @@ class _VideoPageState extends State<VideoPage> {
                   _toggleSave();
                 },
               ),
+              if (_isOwn && v.postType == 'video' && v.status == 'published')
+                ListTile(
+                  key: const Key('more_choice_story'),
+                  leading: const Icon(Icons.call_split_rounded),
+                  title: Text(
+                    v.choiceCount > 0
+                        ? 'Edit interactive story'
+                        : 'Make it interactive',
+                  ),
+                  subtitle: const Text('Add choices that play other clips'),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    _editStory();
+                  },
+                ),
               ListTile(
                 key: const Key('more_add_folder'),
                 leading: const Icon(Icons.folder_outlined),
@@ -687,6 +789,13 @@ class _VideoPageState extends State<VideoPage> {
               bottom: 22 + lift,
               child: _caption(),
             ),
+          if (_showChoices && _story != null)
+            Positioned(
+              left: 14,
+              right: 76,
+              bottom: 150 + lift,
+              child: _feedChoices(_story!),
+            ),
           if (!clean && _player != null)
             Positioned(
               left: 0,
@@ -940,6 +1049,40 @@ class _VideoPageState extends State<VideoPage> {
     );
   }
 
+  Widget _feedChoices(ChoiceStory story) {
+    final choices = story.choicesFrom(v.id);
+    if (choices.isEmpty) return const SizedBox.shrink();
+    return Container(
+      key: const Key('feed_choices'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white24),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'What happens next?',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          for (final c in choices)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: OutlinedButton(
+                key: Key('feed_choice_${c.id}'),
+                onPressed: () => _pickInFeed(c),
+                child: Text(c.label),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _caption() {
     const shadow = [Shadow(blurRadius: 4, color: Colors.black54)];
     return Column(
@@ -948,6 +1091,33 @@ class _VideoPageState extends State<VideoPage> {
       children: [
         if (v.replyTo != null) ...[
           _ReplyToBubble(replyTo: v.replyTo!),
+          const SizedBox(height: 8),
+        ],
+        if (v.choiceCount > 0) ...[
+          GestureDetector(
+            key: const Key('choice_chip'),
+            onTap: _openStory,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [FliqColors.purple, FliqColors.pink],
+                ),
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.call_split_rounded, size: 16),
+                  SizedBox(width: 6),
+                  Text(
+                    'Interactive story · you choose',
+                    style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+          ),
           const SizedBox(height: 8),
         ],
         Row(

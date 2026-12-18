@@ -3,6 +3,7 @@ import 'dart:math';
 
 import '../models/caption.dart';
 import '../models/capsule.dart';
+import '../models/choice.dart';
 import '../models/comment.dart';
 import '../models/discover.dart';
 import '../models/creator.dart';
@@ -103,6 +104,86 @@ class FliqApi {
   Future<FliqVideo> video(String id) async => FliqVideo.fromJson(
     ((await client.get('/videos/$id'))['video'] as Map).cast<String, dynamic>(),
   );
+
+  // ---- FLIQ CHOICE: branching video stories ----
+
+  /// The story [videoId] is part of (any clip in it works), or null when it
+  /// isn't in one.
+  Future<ChoiceStory?> choiceStory(String videoId) async {
+    try {
+      final data = await client.get('/videos/$videoId/choices');
+      return ChoiceStory.fromJson(
+        (data['story'] as Map).cast<String, dynamic>(),
+      );
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// Saves the story starting at [rootId] (an empty [choices] removes it).
+  Future<ChoiceStory> saveChoiceStory(
+    String rootId, {
+    required List<StoryChoice> choices,
+    required Iterable<StoryScene> scenes,
+  }) async {
+    final data = await client.put(
+      '/videos/$rootId/choices',
+      body: {
+        'choices': [
+          for (final c in choices)
+            {'from': c.from, 'to': c.to, 'label': c.label},
+        ],
+        'scenes': [
+          for (final s in scenes)
+            if (!s.isEmpty) s.toJson(),
+        ],
+      },
+    );
+    return ChoiceStory.fromJson((data['story'] as Map).cast<String, dynamic>());
+  }
+
+  Future<void> deleteChoiceStory(String rootId) =>
+      client.delete('/videos/$rootId/choices');
+
+  /// Taps choice [choiceId]. Returns the clip to play next and how everyone
+  /// picked at that point ({choice id: picks}).
+  Future<({String next, Map<String, int> counts})> pickChoice(
+    String storyVideoId,
+    String choiceId,
+  ) async {
+    final data = await client.post(
+      '/videos/$storyVideoId/choices/pick',
+      body: {'choiceId': choiceId},
+    );
+    return (
+      next: data['next'] as String,
+      counts: {
+        for (final c in (data['counts'] as List?) ?? const [])
+          (c as Map)['id'] as String: (c['picks'] as num?)?.toInt() ?? 0,
+      },
+    );
+  }
+
+  /// Saves where the viewer is: start, restart, or end (at ending [videoId]).
+  Future<StoryProgress?> storyProgress(
+    String storyVideoId,
+    String action, {
+    String? videoId,
+  }) async {
+    final data = await client.post(
+      '/videos/$storyVideoId/choices/progress',
+      body: {'action': action, 'videoId': ?videoId},
+    );
+    return StoryProgress.fromJson(data['progress']);
+  }
+
+  Future<StoryAnalytics> storyAnalytics(String rootId) async =>
+      StoryAnalytics.fromJson(
+        ((await client.get('/videos/$rootId/choices/analytics'))['analytics']
+                as Map)
+            .cast<String, dynamic>(),
+      );
 
   Future<void> setLiked(String videoId, bool liked) => liked
       ? client.post('/videos/$videoId/like')
