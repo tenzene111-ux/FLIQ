@@ -41,6 +41,9 @@ Tables `ChoiceEdge`, `ChoiceScene`, `ChoicePick`, `ChoiceProgress`
 | `POST /api/videos/:id/choices/progress` | `{action: start|restart|end, videoId}` |
 | `GET /api/videos/:id/choices/analytics` | owner only |
 
+The request handlers live in `src/lib/choice-handlers.ts`, shared with the
+AWS API, which answers these routes itself.
+
 Story clips play through the normal video player and Cloudflare Stream HLS,
 so ordinary feed playback is unchanged; only the next possible clips are
 loaded while the viewer decides.

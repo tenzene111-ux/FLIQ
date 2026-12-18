@@ -6,6 +6,7 @@
  * To move a route over: add it here and add its controller.
  */
 import { isSharedKvConfigured } from '../core/kv.js';
+import { isR2Enabled } from '../core/r2.js';
 
 type Method = 'GET' | 'POST' | 'DELETE' | 'PATCH' | 'PUT';
 
@@ -17,6 +18,9 @@ const USERNAME = '(?!(?:me|blocked|suggested)(?:/|$))[^/]+';
 // Redis (Upstash). Until the API has the same Redis as the website, those
 // routes stay on the website, or the two would each see half of a room.
 const sharedStore = isSharedKvConfigured;
+// Time capsule files are checked and deleted in R2, so this API answers the
+// capsule routes once it has the R2 keys; until then the website does.
+const r2Keys = isR2Enabled;
 const agoraKeys = () => Boolean(process.env.AGORA_APP_ID && process.env.AGORA_APP_CERTIFICATE);
 
 const OWNED: [Method[], RegExp, (() => boolean)?][] = [
@@ -69,6 +73,14 @@ const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   [['POST', 'DELETE'], new RegExp(`^/api/live/${SEGMENT}/remind$`)],
   [['POST'], new RegExp(`^/api/live/${SEGMENT}/reconnect$`)],
   [['GET'], new RegExp(`^/api/pk/(?!candidates$)${SEGMENT}/relay$`), agoraKeys],
+  // FLIQ FUTURE (time capsules) and FLIQ CHOICE (interactive stories).
+  [['GET', 'POST'], /^\/api\/capsules$/, r2Keys],
+  [['GET', 'PATCH', 'DELETE'], new RegExp(`^/api/capsules/${SEGMENT}$`), r2Keys],
+  [['POST'], new RegExp(`^/api/capsules/${SEGMENT}/(?:items|leave)$`), r2Keys],
+  [['DELETE'], new RegExp(`^/api/capsules/${SEGMENT}/items/${SEGMENT}$`), r2Keys],
+  [['GET', 'PUT', 'DELETE'], new RegExp(`^/api/videos/${SEGMENT}/choices$`)],
+  [['POST'], new RegExp(`^/api/videos/${SEGMENT}/choices/(?:pick|progress)$`)],
+  [['GET'], new RegExp(`^/api/videos/${SEGMENT}/choices/analytics$`)],
 ];
 
 /** True if this API handles the request itself. `path` excludes the query string. */
