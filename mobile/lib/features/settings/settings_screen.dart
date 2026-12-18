@@ -7,6 +7,7 @@ import '../../core/auth/auth_state.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../dna/dna_inbox_screen.dart';
 import '../creator/creator_screen.dart' show CreatorScreen, openOnWebsite;
 import '../profile/profile_screen.dart';
 import 'edit_profile_screen.dart';
@@ -128,6 +129,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.hourglass_bottom_rounded,
             label: 'Screen Time',
             onTap: () => _push(const ScreenTimeScreen()),
+          ),
+          _Row(
+            key: const Key('settings_dna'),
+            icon: Icons.account_tree_outlined,
+            label: 'Credits, remixes & claims',
+            onTap: () => _push(const DnaInboxScreen()),
           ),
           _Row(
             icon: Icons.person_off_outlined,

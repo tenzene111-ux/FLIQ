@@ -1,3 +1,5 @@
+import '../dna/lineage_screen.dart';
+
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
@@ -167,6 +169,13 @@ class _HomeShellState extends State<_HomeShell> {
     final callId = tap.callId;
     if (callId != null) {
       _ring(callId, name: tap.title);
+      return;
+    }
+    final dnaVideoId = tap.dnaVideoId;
+    if (dnaVideoId != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => LineageScreen(videoId: dnaVideoId)),
+      );
       return;
     }
     final capsuleId = tap.capsuleId;

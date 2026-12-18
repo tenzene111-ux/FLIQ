@@ -16,6 +16,9 @@ class PushTap {
   /// Set when a FLIQ FUTURE time capsule just opened.
   String? get capsuleId => data['capsuleId'] as String?;
 
+  /// Set when the push is a FLIQ DNA update about this video.
+  String? get dnaVideoId => data['dnaVideoId'] as String?;
+
   /// Set when the push is a call ringing.
   String? get callId => data['callId'] as String?;
 }
