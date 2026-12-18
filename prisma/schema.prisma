@@ -99,6 +99,8 @@ model User {
   soundSaves         SoundSave[]
   remixRequests      RemixRequest[]            @relation("remixRequester")
   contributions      VideoContributor[]        @relation("contributor")
+  coProjects         CoProject[]               @relation("coProjectOwner")
+  coMemberships      CoProjectMember[]         @relation("coMember")
   revenueShares      RevenueShare[]
   copyrightClaims    CopyrightClaim[]          @relation("claimant")
 
@@ -654,6 +656,7 @@ model Notification {
   videoId      String?
   liveStreamId String?
   capsuleId    String?
+  coProjectId  String? // FLIQ CO-CREATE project (no link, so a deleted project leaves old notes alone)
   commentText  String?
   isRead       Boolean  @default(false)
   createdAt    DateTime @default(now())
@@ -1369,4 +1372,98 @@ model LineageEvent {
   createdAt DateTime @default(now())
 
   @@unique([videoId, seq])
+}
+
+// ---- FLIQ CO-CREATE: several creators making one video together ----
+// The project's edit is one JSON document (the phone editor's draft, with
+// files as uploaded links). Every saved change bumps `version` and keeps a
+// copy in CoProjectVersion, so the server can merge changes made at the same
+// time and anyone can look back or restore an older version.
+
+model CoProject {
+  id        String   @id @default(cuid())
+  ownerId   String
+  title     String
+  status    String   @default("active") // active | published | archived
+  doc       Json     @default("{}")
+  version   Int      @default(0)
+  videoId   String?  @unique // the posted video, once published
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner       User                  @relation("coProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members     CoProjectMember[]
+  versions    CoProjectVersion[]
+  comments    CoProjectComment[]
+  suggestions CoProjectSuggestion[]
+
+  @@index([ownerId])
+}
+
+model CoProjectMember {
+  id          String    @id @default(cuid())
+  projectId   String
+  userId      String
+  permission  String // owner | editor | commenter | viewer
+  creditRole  String    @default("co_creator") // as in FLIQ DNA credits
+  status      String    @default("invited") // invited | active | declined | left
+  sharePct    Int       @default(0) // agreed share of the video's gifts
+  shareStatus String    @default("none") // none | proposed | accepted | declined
+  invitedById String?
+  lastSeenAt  DateTime?
+  joinedAt    DateTime?
+  createdAt   DateTime  @default(now())
+
+  project CoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User      @relation("coMember", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model CoProjectVersion {
+  id        String   @id @default(cuid())
+  projectId String
+  version   Int
+  doc       Json
+  authorId  String?
+  summary   String
+  createdAt DateTime @default(now())
+
+  project CoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, version])
+}
+
+model CoProjectComment {
+  id        String   @id @default(cuid())
+  projectId String
+  authorId  String
+  text      String
+  atSecond  Float? // where in the video it's about
+  version   Int // the version it was written on
+  resolved  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  project CoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
+
+model CoProjectSuggestion {
+  id          String    @id @default(cuid())
+  projectId   String
+  authorId    String
+  note        String
+  baseVersion Int
+  doc         Json
+  summary     String
+  status      String    @default("pending") // pending | accepted | declined | withdrawn
+  decidedById String?
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  project CoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
 }

@@ -29,6 +29,8 @@ const schema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("chat"), contentType: z.string() }),
   // A photo, video or audio clip sealed in a FLIQ FUTURE time capsule.
   z.object({ kind: z.literal("capsule"), contentType: z.string() }),
+  // A clip, sound or voice-over for a shared FLIQ CO-CREATE project.
+  z.object({ kind: z.literal("cocreate"), contentType: z.string() }),
 ]);
 
 export const POST = withAuth(async (req, { user }) => {
@@ -77,6 +79,17 @@ export const POST = withAuth(async (req, { user }) => {
       return jsonError("Unsupported file type", 415);
     }
     const upload = await signImageUpload("capsules", user.id, contentType);
+    const mediaType = contentType.startsWith("video/") ? "video" : contentType.startsWith("audio/") ? "audio" : "image";
+    return jsonOk({ ...upload, mediaType });
+  }
+
+  if (parsed.data.kind === "cocreate") {
+    const { contentType } = parsed.data;
+    if (!isR2Enabled()) return jsonError("Shared project uploads are off", 404);
+    if (![...ALLOWED_IMAGE_TYPES, ...ALLOWED_VIDEO_TYPES, ...ALLOWED_AUDIO_TYPES, ...EXTRA_AUDIO_TYPES].includes(contentType)) {
+      return jsonError("Unsupported file type", 415);
+    }
+    const upload = await signImageUpload("cocreate", user.id, contentType);
     const mediaType = contentType.startsWith("video/") ? "video" : contentType.startsWith("audio/") ? "audio" : "image";
     return jsonOk({ ...upload, mediaType });
   }
