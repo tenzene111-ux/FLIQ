@@ -903,9 +903,11 @@ class _FamilyTree extends StatelessWidget {
             pos[n.id]! + const Offset(_w / 2, 0),
           ),
     ];
+    final contentW = width < 320 ? 320.0 : width;
+    final boxH = height.clamp(_h + _gapY, 420).toDouble();
     return Container(
       key: const Key('dna_tree'),
-      height: height.clamp(_h + _gapY, 340).toDouble(),
+      height: boxH,
       decoration: BoxDecoration(
         color: FliqColors.surface,
         borderRadius: BorderRadius.circular(14),
@@ -913,40 +915,54 @@ class _FamilyTree extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(14),
-        child: InteractiveViewer(
-          constrained: false,
-          minScale: 0.4,
-          maxScale: 2.5,
-          boundaryMargin: const EdgeInsets.all(80),
-          child: SizedBox(
-            width: width < 320 ? 320 : width,
-            height: height,
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: CustomPaint(
-                    painter: _TreeLines(
-                      lines,
-                      (width < 320 ? (320 - width) / 2 : 0),
-                    ),
-                  ),
-                ),
-                for (final n in nodes)
-                  if (pos[n.id] != null)
-                    Positioned(
-                      left:
-                          pos[n.id]!.dx + (width < 320 ? (320 - width) / 2 : 0),
-                      top: pos[n.id]!.dy,
-                      child: _TreeBox(
-                        node: n,
-                        onTap: n.hidden || n.removed
-                            ? null
-                            : () => onOpen(n.id),
+        // Starts zoomed out so the whole tree fits; pinch to zoom in.
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final scale = [
+              1.0,
+              boxH / height,
+              box.maxWidth / contentW,
+            ].reduce((a, b) => a < b ? a : b);
+            final start = Matrix4.diagonal3Values(scale, scale, 1)
+              ..setEntry(0, 3, (box.maxWidth - contentW * scale) / 2);
+            return InteractiveViewer(
+              transformationController: TransformationController(start),
+              constrained: false,
+              minScale: 0.2,
+              maxScale: 2.5,
+              boundaryMargin: const EdgeInsets.all(80),
+              child: SizedBox(
+                width: width < 320 ? 320 : width,
+                height: height,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: CustomPaint(
+                        painter: _TreeLines(
+                          lines,
+                          (width < 320 ? (320 - width) / 2 : 0),
+                        ),
                       ),
                     ),
-              ],
-            ),
-          ),
+                    for (final n in nodes)
+                      if (pos[n.id] != null)
+                        Positioned(
+                          left:
+                              pos[n.id]!.dx +
+                              (width < 320 ? (320 - width) / 2 : 0),
+                          top: pos[n.id]!.dy,
+                          child: _TreeBox(
+                            node: n,
+                            onTap: n.hidden || n.removed
+                                ? null
+                                : () => onOpen(n.id),
+                          ),
+                        ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
