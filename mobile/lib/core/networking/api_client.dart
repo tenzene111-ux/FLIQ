@@ -242,7 +242,11 @@ class ApiClient {
     }
     if (response.statusCode >= 400) {
       if (response.statusCode == 401 && token != null) onUnauthorized?.call();
-      throw ApiException(response.statusCode, _message(decoded));
+      throw ApiException(
+        response.statusCode,
+        _message(decoded),
+        body: decoded is Map<String, dynamic> ? decoded : null,
+      );
     }
     return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
   }

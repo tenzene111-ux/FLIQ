@@ -405,6 +405,7 @@ class FliqNotification {
     this.liveId,
     this.capsuleId,
     this.videoId,
+    this.coProjectId,
   });
 
   factory FliqNotification.fromJson(Map<String, dynamic> j) {
@@ -423,6 +424,7 @@ class FliqNotification {
       liveId: live?['status'] == 'live' ? live!['id'] as String? : null,
       capsuleId: j['capsuleId'] as String?,
       videoId: video?['id'] as String?,
+      coProjectId: j['coProjectId'] as String?,
     );
   }
 
@@ -442,6 +444,9 @@ class FliqNotification {
 
   /// The video a notification is about (DNA updates open its lineage).
   final String? videoId;
+
+  /// The FLIQ CO-CREATE project this is about (invites, comments, posts).
+  final String? coProjectId;
 
   /// A FLIQ DNA update (credits, remix requests, claims, video gifts).
   bool get isDna => type == 'dna';

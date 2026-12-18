@@ -1,3 +1,4 @@
+import '../cocreate/co_project_screen.dart';
 import '../dna/lineage_screen.dart';
 import '../future/capsule_screen.dart';
 
@@ -400,7 +401,14 @@ class _InboxScreenState extends State<InboxScreen>
           final actor = n.actor;
           return ListTile(
             tileColor: n.isRead ? null : const Color(0x148B5CF6),
-            onTap: n.isDna && n.videoId != null
+            onTap: n.coProjectId != null
+                ? () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          CoProjectScreen(projectId: n.coProjectId!),
+                    ),
+                  )
+                : n.isDna && n.videoId != null
                 ? () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => LineageScreen(videoId: n.videoId!),

@@ -22,19 +22,25 @@ class PostScreen extends StatefulWidget {
     required this.seconds,
     this.coverPath,
     this.draft,
+    this.onPosted,
   }) : photos = const [];
 
   const PostScreen.photos({super.key, required this.photos})
     : videoPath = null,
       seconds = 0,
       coverPath = null,
-      draft = null;
+      draft = null,
+      onPosted = null;
 
   final String? videoPath;
   final double seconds;
   final String? coverPath;
   final EditDraft? draft;
   final List<XFile> photos;
+
+  /// Called with the new video's id once it's created (shared projects
+  /// link it to the project).
+  final Future<void> Function(String videoId)? onPosted;
 
   bool get isPhoto => videoPath == null;
 
@@ -145,6 +151,7 @@ class _PostScreenState extends State<PostScreen> {
           onProcessing: () {
             if (mounted) setState(() => _processing = true);
           },
+          onPosted: widget.onPosted,
         );
       }
       if (mounted) Navigator.of(context).pop(status);

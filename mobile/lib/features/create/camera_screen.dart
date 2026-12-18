@@ -1,3 +1,5 @@
+import '../cocreate/co_session.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -39,6 +41,7 @@ class CameraScreen extends StatefulWidget {
     this.remix,
     this.remixKind,
     this.replyTo,
+    this.coSession,
   });
 
   final PickVideo pickVideo;
@@ -48,6 +51,9 @@ class CameraScreen extends StatefulWidget {
 
   /// Answering a comment with a video: shows the comment as a sticker.
   final CommentReply? replyTo;
+
+  /// Recording the first clips of a shared FLIQ CO-CREATE project.
+  final CoSession? coSession;
 
   @override
   State<CameraScreen> createState() => _CameraScreenState();
@@ -606,7 +612,9 @@ class _CameraScreenState extends State<CameraScreen>
         ..clips = List.of(clips)
         ..stitchSeconds = _stitchSeconds;
       final status = await Navigator.of(context).push<String>(
-        MaterialPageRoute(builder: (_) => EditorScreen(draft: draft)),
+        MaterialPageRoute(
+          builder: (_) => EditorScreen(draft: draft, session: widget.coSession),
+        ),
       );
       if (status != null && mounted) Navigator.of(context).pop(status);
     } catch (_) {
