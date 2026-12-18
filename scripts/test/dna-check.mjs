@@ -14,14 +14,24 @@ const check = (ok, what) => {
 };
 const json = async (res) => res.json().catch(() => ({}));
 
+// Sign-in allows 20 tries a minute from one address, and CI runs several
+// check scripts back to back, so wait and retry when it says "slow down".
 async function signIn(identifier) {
-  const res = await fetch(`${WEBSITE}/api/auth/login`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-fliq-client": "mobile" },
-    body: JSON.stringify({ identifier, password: "Password123!" }),
-  });
-  const data = await json(res);
-  return { auth: { authorization: `Bearer ${data.token}` }, user: data.user };
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const res = await fetch(`${WEBSITE}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-fliq-client": "mobile" },
+      body: JSON.stringify({ identifier, password: "Password123!" }),
+    });
+    if (res.status === 429) {
+      await new Promise((r) => setTimeout(r, 10_000));
+      continue;
+    }
+    const data = await json(res);
+    if (!data.token) throw new Error(`Couldn't sign in as ${identifier} (${res.status})`);
+    return { auth: { authorization: `Bearer ${data.token}` }, user: data.user };
+  }
+  throw new Error(`Sign-in kept being rate limited for ${identifier}`);
 }
 const creator = await signIn("demo@fliq.app"); // makes the original
 const noah = await signIn("noah@fliq.app");
