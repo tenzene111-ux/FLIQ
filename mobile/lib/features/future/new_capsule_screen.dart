@@ -114,8 +114,6 @@ class _NewCapsuleScreenState extends State<NewCapsuleScreen> {
     });
   }
 
-  bool get _hasRecipient => _people.values.contains(CapsuleRole.recipient);
-
   String? get _problem {
     if (_title.text.trim().isEmpty) return 'Give your capsule a name.';
     if (_note.text.trim().isEmpty && _files.isEmpty) {
@@ -124,13 +122,15 @@ class _NewCapsuleScreenState extends State<NewCapsuleScreen> {
     if (_unlockAt.difference(DateTime.now()).inMinutes < 60) {
       return 'Pick a time at least 1 hour from now.';
     }
-    if (_audience == CapsuleAudience.people && !_hasRecipient) {
-      return 'Add at least one person to receive it.';
+    if (_audience == CapsuleAudience.people && _people.isEmpty) {
+      return 'Add at least one person to send it to.';
     }
     return null;
   }
 
   Future<void> _seal() async {
+    // A name typed in the box but not added yet still counts.
+    if (_person.text.trim().isNotEmpty) _addPerson();
     final problem = _problem;
     if (problem != null) return _toast(problem);
     setState(() => _sealing = true);

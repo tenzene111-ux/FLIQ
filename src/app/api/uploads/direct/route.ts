@@ -4,6 +4,9 @@ import { createDirectUpload, isStreamEnabled } from "@/lib/video-stream";
 import { isR2Enabled, signImageUpload } from "@/lib/r2";
 import { ALLOWED_AUDIO_TYPES, ALLOWED_IMAGE_TYPES, ALLOWED_VIDEO_TYPES } from "@/lib/storage";
 
+// Voice recordings phones also save, for chats and capsules (not for sounds).
+const EXTRA_AUDIO_TYPES = ["audio/flac", "audio/amr", "audio/3gpp"];
+
 // Phase 4: hands out one-time links so the phone or browser can upload
 // straight to Cloudflare (videos → Stream, pictures → R2). The post itself is
 // then created with POST /api/videos using streamUid / photoUrls.
@@ -54,7 +57,7 @@ export const POST = withAuth(async (req, { user }) => {
   if (parsed.data.kind === "chat") {
     const { contentType } = parsed.data;
     if (!isR2Enabled()) return jsonError("Direct chat uploads are off", 404);
-    const allowed = [...ALLOWED_IMAGE_TYPES, ...ALLOWED_VIDEO_TYPES, ...ALLOWED_AUDIO_TYPES];
+    const allowed = [...ALLOWED_IMAGE_TYPES, ...ALLOWED_VIDEO_TYPES, ...ALLOWED_AUDIO_TYPES, ...EXTRA_AUDIO_TYPES];
     if (!allowed.includes(contentType)) return jsonError("Unsupported file type", 415);
     const upload = await signImageUpload("chat", user.id, contentType);
     const mediaType = contentType.startsWith("video/")
@@ -70,7 +73,7 @@ export const POST = withAuth(async (req, { user }) => {
   if (parsed.data.kind === "capsule") {
     const { contentType } = parsed.data;
     if (!isR2Enabled()) return jsonError("Direct capsule uploads are off", 404);
-    if (![...ALLOWED_IMAGE_TYPES, ...ALLOWED_VIDEO_TYPES, ...ALLOWED_AUDIO_TYPES].includes(contentType)) {
+    if (![...ALLOWED_IMAGE_TYPES, ...ALLOWED_VIDEO_TYPES, ...ALLOWED_AUDIO_TYPES, ...EXTRA_AUDIO_TYPES].includes(contentType)) {
       return jsonError("Unsupported file type", 415);
     }
     const upload = await signImageUpload("capsules", user.id, contentType);

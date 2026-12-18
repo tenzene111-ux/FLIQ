@@ -97,8 +97,9 @@ export const POST = withAuth(async (req, { user }) => {
 
   const people = await resolvePeople(user.id, data.people);
   if (data.people.length > 0 && people.length === 0) return jsonError("We couldn't find those people.", 422);
-  if (data.audience === "people" && !people.some((p) => p.role === "recipient")) {
-    return jsonError("Choose at least one person to receive it.", 422);
+  // Everyone invited gets it when it opens, helpers included.
+  if (data.audience === "people" && people.length === 0) {
+    return jsonError("Choose at least one person to send it to.", 422);
   }
 
   const capsule = await prisma.timeCapsule.create({

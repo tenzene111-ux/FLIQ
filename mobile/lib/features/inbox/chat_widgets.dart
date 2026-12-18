@@ -44,7 +44,7 @@ String chatContentType(String path) {
     'png' => 'image/png',
     'webp' => 'image/webp',
     'gif' => 'image/gif',
-    'jpg' || 'jpeg' || 'heic' => 'image/jpeg',
+    'jpg' || 'jpeg' || 'heic' || 'heif' => 'image/jpeg',
     'mp4' => 'video/mp4',
     'mov' => 'video/quicktime',
     'm4v' => 'video/x-m4v',
@@ -53,7 +53,11 @@ String chatContentType(String path) {
     'aac' => 'audio/aac',
     'mp3' => 'audio/mpeg',
     'wav' => 'audio/wav',
-    'ogg' => 'audio/ogg',
+    'ogg' || 'oga' || 'opus' => 'audio/ogg',
+    'weba' => 'audio/webm',
+    'flac' => 'audio/flac',
+    'amr' => 'audio/amr',
+    '3gp' || '3gpp' => 'audio/3gpp',
     _ => 'application/octet-stream',
   };
 }

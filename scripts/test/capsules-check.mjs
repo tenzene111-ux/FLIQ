@@ -68,6 +68,18 @@ check(
     .status === 422,
   "a capsule for chosen people needs at least one person",
 );
+{
+  // Helpers who add to it also get it when it opens, so helpers alone are enough.
+  const helpersOnly = await call(owner, "POST", "/capsules", {
+    title: "Helpers only",
+    items: [note("x")],
+    audience: "people",
+    unlockAt: inHours(2),
+    people: [{ username: helper.user.username, role: "contributor" }],
+  });
+  check(helpersOnly.status === 201 || helpersOnly.status === 200, "a capsule can go to helpers only", helpersOnly.data);
+  if (helpersOnly.data?.capsule?.id) await call(owner, "DELETE", `/capsules/${helpersOnly.data.capsule.id}`);
+}
 
 // Photos, audio and video: only when the server has file storage set up.
 const upload = await call(owner, "POST", "/uploads/direct", { kind: "capsule", contentType: "audio/mp4" });
@@ -196,7 +208,10 @@ check(ownerView.data.capsule?.people?.some((p) => p.deliveryProblem === "gave up
 await db.timeCapsule.delete({ where: { id: blockedCap.id } });
 await db.blockedUser.delete({ where: { id: block.id } });
 
-// Cancelling a sealed capsule tells its people.
+// Cancelling a sealed capsule tells its people. (Counted before and after, so
+// notices left by earlier runs don't matter.)
+const cancelWhere = { recipientId: friend.user.id, type: "capsule_cancelled", actorId: owner.user.id, commentText: "Changed my mind" };
+const cancelBefore = await db.notification.count({ where: cancelWhere });
 const toCancel = await call(owner, "POST", "/capsules", {
   title: "Changed my mind",
   items: [note("x")],
@@ -204,17 +219,11 @@ const toCancel = await call(owner, "POST", "/capsules", {
   people: [{ username: friend.user.username }],
   unlockAt: inHours(5),
 });
-const cancelStarted = new Date(Date.now() - 1000);
+check(toCancel.status === 201, `a capsule to cancel is sealed (status ${toCancel.status})`);
 const cancelled = await call(owner, "DELETE", `/capsules/${toCancel.data.capsule?.id}`);
 check(cancelled.status === 200 && cancelled.data.cancelled === true, "the owner cancels a sealed capsule");
-const cancelNotes = await db.notification.findMany({
-  where: { recipientId: friend.user.id, type: "capsule_cancelled", createdAt: { gte: cancelStarted } },
-  select: { commentText: true, actorId: true },
-});
-check(
-  cancelNotes.length === 1 && cancelNotes[0].commentText === "Changed my mind" && cancelNotes[0].actorId === owner.user.id,
-  `its people are told it was cancelled (got ${JSON.stringify(cancelNotes)})`,
-);
+const cancelAfter = await db.notification.count({ where: cancelWhere });
+check(cancelAfter - cancelBefore === 1, `its people are told it was cancelled (${cancelAfter - cancelBefore} new notices)`);
 
 // A public capsule shows on its owner's profile, still sealed.
 const pub = await call(owner, "POST", "/capsules", { title: "For 2030", items: [note("Hello future")], audience: "public", unlockAt: inHours(3) });
