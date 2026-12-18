@@ -81,6 +81,10 @@ const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   [['GET', 'PUT', 'DELETE'], new RegExp(`^/api/videos/${SEGMENT}/choices$`)],
   [['POST'], new RegExp(`^/api/videos/${SEGMENT}/choices/(?:pick|progress)$`)],
   [['GET'], new RegExp(`^/api/videos/${SEGMENT}/choices/analytics$`)],
+  // The sound library and Favorites (uploading a sound stays on the website).
+  [['GET'], /^\/api\/sounds$/],
+  [['GET'], new RegExp(`^/api/sounds/${SEGMENT}$`)],
+  [['POST', 'DELETE'], new RegExp(`^/api/sounds/${SEGMENT}/save$`)],
 ];
 
 /** True if this API handles the request itself. `path` excludes the query string. */

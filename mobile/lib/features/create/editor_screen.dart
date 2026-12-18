@@ -27,6 +27,7 @@ import 'overlay_painter.dart';
 import 'post_screen.dart';
 import 'smart_tools.dart';
 import 'sound_picker.dart';
+import 'sound_trim.dart';
 import 'timeline_screen.dart';
 import 'voice.dart';
 
@@ -224,6 +225,7 @@ class _EditorScreenState extends State<EditorScreen> {
         return;
       }
       await p.setVolume(d.soundVolume);
+      await p.setLooping(true);
       _sound = p;
       await _restart();
     } catch (_) {}
@@ -258,13 +260,21 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _restart() async {
     final ms = (d.trimStart * 1000).round();
     await _video?.seekTo(Duration(milliseconds: ms));
-    await _sound?.seekTo(Duration.zero);
+    await _sound?.seekTo(_soundPreviewAt());
     await _voice?.seekTo(Duration.zero);
     if (_playing) {
       await _video?.play();
       await _sound?.play();
       await _voice?.play();
     }
+  }
+
+  /// Where the added sound is when the trimmed video starts.
+  Duration _soundPreviewAt() {
+    var at = d.soundOffset < 0 ? 0.0 : d.soundOffset;
+    final length = _sound?.value.duration.inMilliseconds ?? 0;
+    if (length > 500) at %= length / 1000;
+    return Duration(milliseconds: (at * 1000).round());
   }
 
   Future<void> _togglePlay() async {
@@ -409,64 +419,257 @@ class _EditorScreenState extends State<EditorScreen> {
     final picked = await pickSound(context, current: d.sound);
     if (picked == null || !mounted) return;
     setState(() {
+      if (picked.id != d.sound?.id) {
+        d.soundPath = null;
+        // A sound added here starts with the video.
+        d.soundStart = -d.trimStart;
+      }
       d.sound = picked;
-      d.soundPath = null;
       if (d.originalVolume > 0.5) d.originalVolume = 0.5;
     });
     await _video?.setVolume(d.originalVolume);
     await _openSound();
   }
 
+  /// A copy of the added sound on the phone (fetched once).
+  Future<String?> _soundFile() async {
+    final s = d.sound;
+    if (s == null) return null;
+    if (d.soundPath != null) return d.soundPath;
+    final tools = mediaToolsOf(context);
+    try {
+      final ext = s.audioUrl.split('?').first.split('.').last;
+      d.soundPath = await tools.download(
+        s.audioUrl,
+        ext.length <= 4 ? ext : 'mp3',
+      );
+    } catch (_) {}
+    return d.soundPath;
+  }
+
+  /// "Adjust sound": choose which part of the added sound plays.
+  Future<void> _adjustSound() async {
+    final s = d.sound;
+    if (s == null) return;
+    final tools = mediaToolsOf(context);
+    final messenger = ScaffoldMessenger.of(context);
+    await _sound?.pause();
+    await _video?.pause();
+    final file = await _soundFile();
+    if (!mounted) return;
+    if (file == null) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text("Couldn't get that sound.")),
+      );
+      return;
+    }
+    var total = s.seconds.toDouble();
+    try {
+      final info = await tools.probe(file);
+      if (info.seconds > 0) total = info.seconds;
+    } catch (_) {}
+    if (!mounted) return;
+    final cut = await adjustSound(
+      context,
+      path: file,
+      soundSeconds: total,
+      length: d.seconds,
+      start: d.soundOffset < 0 ? 0 : d.soundOffset,
+    );
+    if (cut != null && mounted) {
+      setState(() => d.soundStart = cut.start - d.trimStart);
+    }
+    await _restart();
+  }
+
+  /// The sound mixer: the video's own sound against the added sound and the
+  /// voice-over, fades, which part of the sound plays, change or remove it.
   Future<void> _volume() async {
     await showFliqSheet<void>(
       context,
-      title: 'Volume',
+      title: 'Sound',
       builder: (context) => StatefulBuilder(
-        builder: (context, setSheet) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+        builder: (context, setSheet) {
+          void change(VoidCallback fn) {
+            setState(fn);
+            setSheet(() {});
+          }
+
+          Widget slider(
+            String label,
+            Key key,
+            double value,
+            ValueChanged<double> onChanged,
+          ) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Original sound'),
-              Slider(
-                key: const Key('volume_original'),
-                value: d.originalVolume,
-                activeColor: FliqColors.magenta,
-                onChanged: (v) {
-                  setState(() => d.originalVolume = v);
-                  setSheet(() {});
-                  _video?.setVolume(v);
-                },
+              Row(
+                children: [
+                  Expanded(child: Text(label)),
+                  Text(
+                    '${(value * 100).round()}%',
+                    style: const TextStyle(color: FliqColors.muted),
+                  ),
+                ],
               ),
-              if (d.sound != null) ...[
-                Text('Added sound · ${d.sound!.title}'),
-                Slider(
-                  key: const Key('volume_sound'),
-                  value: d.soundVolume,
-                  activeColor: FliqColors.magenta,
-                  onChanged: (v) {
-                    setState(() => d.soundVolume = v);
-                    setSheet(() {});
-                    _sound?.setVolume(v);
-                  },
-                ),
-                TextButton.icon(
-                  onPressed: () {
-                    setState(() {
-                      d.sound = null;
-                      d.soundPath = null;
-                    });
-                    _openSound();
-                    Navigator.of(context).pop();
-                  },
-                  icon: const Icon(Icons.music_off_outlined),
-                  label: const Text('Remove sound'),
-                ),
-              ],
+              Slider(
+                key: key,
+                value: value,
+                max: 2,
+                activeColor: FliqColors.magenta,
+                onChanged: onChanged,
+              ),
             ],
-          ),
-        ),
+          );
+
+          final sound = d.sound;
+          return SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                slider(
+                  'Original sound',
+                  const Key('volume_original'),
+                  d.originalVolume,
+                  (v) {
+                    change(() => d.originalVolume = v);
+                    _video?.setVolume(v.clamp(0, 1));
+                  },
+                ),
+                if (d.voicePath != null)
+                  slider(
+                    'Voice-over',
+                    const Key('volume_voice'),
+                    d.voiceVolume,
+                    (v) {
+                      change(() => d.voiceVolume = v);
+                      _voice?.setVolume(v.clamp(0, 1));
+                    },
+                  ),
+                if (sound != null) ...[
+                  slider(
+                    'Added sound · ${sound.title}',
+                    const Key('volume_sound'),
+                    d.soundVolume,
+                    (v) {
+                      change(() => d.soundVolume = v);
+                      _sound?.setVolume(v.clamp(0, 1));
+                    },
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      ActionChip(
+                        key: const Key('sound_mix_voice'),
+                        avatar: const Icon(Icons.record_voice_over, size: 16),
+                        label: const Text('Voice first'),
+                        onPressed: () {
+                          change(() {
+                            d.originalVolume = 1;
+                            d.soundVolume = 0.3;
+                          });
+                          _video?.setVolume(1);
+                          _sound?.setVolume(0.3);
+                        },
+                      ),
+                      ActionChip(
+                        key: const Key('sound_mix_music'),
+                        avatar: const Icon(Icons.music_note, size: 16),
+                        label: const Text('Music only'),
+                        onPressed: () {
+                          change(() {
+                            d.originalVolume = 0;
+                            d.soundVolume = 1;
+                          });
+                          _video?.setVolume(0);
+                          _sound?.setVolume(1);
+                        },
+                      ),
+                      ActionChip(
+                        key: const Key('sound_mix_even'),
+                        avatar: const Icon(Icons.tune, size: 16),
+                        label: const Text('Even'),
+                        onPressed: () {
+                          change(() {
+                            d.originalVolume = 0.7;
+                            d.soundVolume = 0.7;
+                          });
+                          _video?.setVolume(0.7);
+                          _sound?.setVolume(0.7);
+                        },
+                      ),
+                    ],
+                  ),
+                  SwitchListTile(
+                    key: const Key('sound_fade_in'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Fade in'),
+                    value: d.soundFadeIn,
+                    activeThumbColor: FliqColors.magenta,
+                    onChanged: (v) => change(() => d.soundFadeIn = v),
+                  ),
+                  SwitchListTile(
+                    key: const Key('sound_fade_out'),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Fade out'),
+                    value: d.soundFadeOut,
+                    activeThumbColor: FliqColors.magenta,
+                    onChanged: (v) => change(() => d.soundFadeOut = v),
+                  ),
+                  Wrap(
+                    spacing: 4,
+                    children: [
+                      TextButton.icon(
+                        key: const Key('sound_adjust'),
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          _adjustSound();
+                        },
+                        icon: const Icon(Icons.content_cut),
+                        label: const Text('Choose the part'),
+                      ),
+                      TextButton.icon(
+                        key: const Key('sound_change'),
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          _chooseSound();
+                        },
+                        icon: const Icon(Icons.swap_horiz),
+                        label: const Text('Change'),
+                      ),
+                      TextButton.icon(
+                        key: const Key('sound_remove'),
+                        onPressed: () {
+                          setState(() {
+                            d.sound = null;
+                            d.soundPath = null;
+                            d.soundStart = 0;
+                          });
+                          _openSound();
+                          Navigator.of(context).pop();
+                        },
+                        icon: const Icon(Icons.music_off_outlined),
+                        label: const Text('Remove'),
+                      ),
+                    ],
+                  ),
+                ] else
+                  TextButton.icon(
+                    key: const Key('sound_add'),
+                    onPressed: () {
+                      Navigator.of(context).pop();
+                      _chooseSound();
+                    },
+                    icon: const Icon(Icons.library_music_outlined),
+                    label: const Text('Add a sound'),
+                  ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -1500,7 +1703,7 @@ class _EditorScreenState extends State<EditorScreen> {
                         ToolButton(
                           key: const Key('tool_volume'),
                           icon: Icons.volume_up_outlined,
-                          label: 'Volume',
+                          label: 'Sound mix',
                           onTap: _volume,
                         ),
                         ToolButton(

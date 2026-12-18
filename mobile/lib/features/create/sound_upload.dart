@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -12,6 +13,7 @@ import '../../core/ui/fliq_theme.dart';
 import 'create_tools.dart';
 import 'edit_commands.dart';
 import 'edit_draft.dart';
+import 'sound_trim.dart';
 
 /// Where an uploaded sound can come from: a song file, or a video's audio.
 /// Each returns a file path on the phone, or null if the person backed out.
@@ -53,11 +55,16 @@ SoundSources soundSourcesOf(BuildContext context) {
   }
 }
 
-/// "Upload a sound": pick a song file or a video, keep its first minute of
-/// audio, name it, and upload it for anyone to use. Returns the new sound,
-/// or null if the person backed out or it failed (they're told why).
-Future<PickedSound?> uploadOwnSound(BuildContext context) async {
-  final from = await showFliqSheet<String>(
+/// "Upload a sound": pick a song from the phone's music or a video, choose
+/// which part to keep (up to a minute) on its waveform, name it, and upload
+/// it for anyone to use. [from] is 'file' or 'video'; without it the person
+/// is asked. Returns the new sound, or null if the person backed out or it
+/// failed (they're told why).
+Future<PickedSound?> uploadOwnSound(
+  BuildContext context, {
+  String? from,
+}) async {
+  from ??= await showFliqSheet<String>(
     context,
     title: 'Upload a sound',
     builder: (sheet) => Column(
@@ -79,7 +86,7 @@ Future<PickedSound?> uploadOwnSound(BuildContext context) async {
           padding: EdgeInsets.fromLTRB(16, 4, 16, 12),
           child: Text(
             'Only upload sounds you own or have the rights to. '
-            'The first $maxSoundSeconds seconds are used.',
+            'You choose which part to keep, up to $maxSoundSeconds seconds.',
             style: TextStyle(color: FliqColors.muted, fontSize: 13),
           ),
         ),
@@ -99,6 +106,28 @@ Future<PickedSound?> uploadOwnSound(BuildContext context) async {
       ? await sources.pickAudioFile(tools.tempPath)
       : await sources.pickVideo();
   if (input == null || !context.mounted) return null;
+
+  // Choose which part of a long song to keep, as TikTok does.
+  var cut = const SoundCut(0, maxSoundSeconds * 1.0);
+  try {
+    final whole = await tools.probe(input);
+    if (!context.mounted) return null;
+    if (whole.seconds > 1) {
+      final picked = await adjustSound(
+        context,
+        path: input,
+        soundSeconds: whole.seconds,
+        length: math.min(whole.seconds, maxSoundSeconds * 1.0),
+        lengths: const [15, 30, 60],
+        title: 'Choose the part to use',
+      );
+      if (picked == null || !context.mounted) return null;
+      cut = picked;
+    }
+  } catch (_) {
+    // Can't read its length: keep the first minute.
+  }
+  if (!context.mounted) return null;
 
   final name = await _askName(context, _suggestedName(input, from));
   if (name == null || !context.mounted) return null;
@@ -134,7 +163,10 @@ Future<PickedSound?> uploadOwnSound(BuildContext context) async {
 
   try {
     final out = await tools.tempPath('m4a');
-    final ok = await tools.run((_) => soundExtractArgs(input, out));
+    final ok = await tools.run(
+      (_) =>
+          soundExtractArgs(input, out, start: cut.start, seconds: cut.length),
+    );
     final made = File(out);
     if (!ok || !await made.exists() || await made.length() == 0) {
       throw const _NoSound();
@@ -143,7 +175,10 @@ Future<PickedSound?> uploadOwnSound(BuildContext context) async {
     if (!info.hasAudio && info.seconds <= 0) throw const _NoSound();
     final seconds = info.seconds <= 0
         ? maxSoundSeconds
-        : info.seconds.ceil().clamp(1, maxSoundSeconds);
+        : info.seconds.round().clamp(
+            1,
+            cut.length.round().clamp(1, maxSoundSeconds),
+          );
     status.value = 'Uploading…';
     final length = await made.length();
     final sound = await api.uploadSound(

@@ -72,6 +72,9 @@ Map<String, Object?> draftToJson(EditDraft d) => {
   'soundPath': d.soundPath,
   'originalVolume': d.originalVolume,
   'soundVolume': d.soundVolume,
+  'soundStart': d.soundStart,
+  'soundFadeIn': d.soundFadeIn,
+  'soundFadeOut': d.soundFadeOut,
   'voicePath': d.voicePath,
   'voiceVolume': d.voiceVolume,
   'voiceEffect': d.voiceEffect,
@@ -139,6 +142,9 @@ void applyDraftJson(EditDraft d, Map<String, Object?> j) {
     ..soundPath = j['soundPath'] as String?
     ..originalVolume = _d(j['originalVolume'], 1)
     ..soundVolume = _d(j['soundVolume'], 1)
+    ..soundStart = _d(j['soundStart'])
+    ..soundFadeIn = j['soundFadeIn'] as bool? ?? false
+    ..soundFadeOut = j['soundFadeOut'] as bool? ?? false
     ..voicePath = j['voicePath'] as String?
     ..voiceVolume = _d(j['voiceVolume'], 1)
     ..voiceEffect = j['voiceEffect'] as String? ?? 'none'

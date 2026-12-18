@@ -442,19 +442,33 @@ class FliqApi {
     );
   }
 
-  /// The sound library (most used first), for the camera and editor.
-  /// [mine] lists the sounds you uploaded instead.
-  Future<List<PickedSound>> sounds({String? query, bool mine = false}) async {
+  /// The sound library (trending first), for the camera and editor.
+  /// [mine] lists the sounds you uploaded instead, [saved] your Favorites.
+  Future<List<PickedSound>> sounds({
+    String? query,
+    bool mine = false,
+    bool saved = false,
+  }) async {
     final data = await client.get(
       '/sounds',
       query: {
         if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
         if (mine) 'mine': '1',
+        if (saved && !mine) 'saved': '1',
       },
     );
     return ((data['sounds'] as List?) ?? const [])
         .map((j) => _sound((j as Map).cast<String, dynamic>()))
         .toList();
+  }
+
+  /// Adds a sound to your Favorites, or takes it off.
+  Future<void> saveSound(String id, {required bool saved}) async {
+    if (saved) {
+      await client.post('/sounds/$id/save');
+    } else {
+      await client.delete('/sounds/$id/save');
+    }
   }
 
   PickedSound _sound(Map<String, dynamic> m) => PickedSound.fromJson({

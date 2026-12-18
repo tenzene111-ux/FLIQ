@@ -55,13 +55,18 @@ async function main() {
 
   const health = await call(API, null, "/api/health");
   check("health check says ok", health.status === 200 && health.data?.ok === true);
-  const passed = await call(API, null, "/api/sounds");
+  const passed = await call(API, null, "/api/discover");
   check("other routes pass through to the website", passed.status === 200 && passed.servedBy !== "fliq-api", `status ${passed.status}`);
   const fixed = await call(API, demo, "/api/users/me");
   check("/api/users/me stays on the website", fixed.servedBy !== "fliq-api" && fixed.status < 500, `status ${fixed.status}`);
 
   await same("signed-in user", demo, "/api/auth/me");
   await same("signed-out user", null, "/api/auth/me");
+  const sounds = await same("sound library", noah, "/api/sounds");
+  await same("sound search, signed out", null, "/api/sounds?q=a");
+  await same("sound Favorites", noah, "/api/sounds?saved=1");
+  const firstSound = sounds?.sounds?.[0]?.id;
+  if (firstSound) await same("a sound's page", noah, `/api/sounds/${firstSound}`);
   const feed = await same("For You feed", noah, "/api/videos/feed");
   await same("For You feed, signed out", null, "/api/videos/feed");
   await same("For You feed, page 2", noah, "/api/videos/feed?offset=6");

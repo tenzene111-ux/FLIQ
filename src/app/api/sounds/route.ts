@@ -5,33 +5,18 @@ import { getCurrentUser } from "@/lib/auth";
 import { checkRateLimit, jsonError, jsonOk, withAuth, withErrorHandling } from "@/lib/api";
 import { serializeSound } from "@/lib/serialize";
 import { isOwnR2Upload } from "@/lib/r2";
+import { listSounds, soundListOptions } from "@/lib/sound-handlers";
+import { send } from "@/lib/route-reply-next";
 import { ALLOWED_AUDIO_TYPES, MAX_AUDIO_BYTES, getStorage } from "@/lib/storage";
 
 /**
- * The sound library, most used first. ?q= searches titles and artists;
- * ?mine=1 lists the sounds the signed-in person uploaded (newest first).
+ * The sound library: trending first. ?q= searches titles and artists;
+ * ?mine=1 lists the sounds the signed-in person uploaded (newest first);
+ * ?saved=1 lists their Favorites. Shared with the AWS API (sound-handlers).
  */
 export const GET = withErrorHandling(async (req: NextRequest) => {
-  const q = req.nextUrl.searchParams.get("q")?.trim().slice(0, 60) || "";
-  const mine = req.nextUrl.searchParams.get("mine") === "1";
-  const me = mine ? await getCurrentUser() : null;
-  if (mine && !me) return jsonOk({ sounds: [] });
-
-  const sounds = await prisma.sound.findMany({
-    where: {
-      ...(me ? { ownerId: me.id, isOriginal: false } : {}),
-      ...(q
-        ? { OR: [{ title: { contains: q, mode: "insensitive" } }, { artist: { contains: q, mode: "insensitive" } }] }
-        : {}),
-    },
-    include: { _count: { select: { videos: true } } },
-    orderBy: me ? { createdAt: "desc" } : { videos: { _count: "desc" } },
-    take: 100,
-  });
-
-  return jsonOk({
-    sounds: sounds.map((s) => ({ ...serializeSound(s), videoCount: s._count.videos })),
-  });
+  const viewer = await getCurrentUser();
+  return send(await listSounds(viewer?.id ?? null, soundListOptions(req.nextUrl.searchParams)));
 });
 
 const schema = z.object({
