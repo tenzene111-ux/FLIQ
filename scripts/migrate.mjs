@@ -32,5 +32,15 @@ if (env.SUPABASE_DB_URL) {
   env.DIRECT_URL = env.DIRECT_URL || env.DATABASE_URL || "";
 }
 
+// Preview builds (one per pull request push) share the live database, so they
+// must not change it: an unmerged migration that is later rewritten would be
+// counted as applied on the live database and never run again. Only the
+// production build migrates. Set MIGRATE_PREVIEW=1 for a preview that has its
+// own database.
+if (env.VERCEL_ENV === "preview" && env.MIGRATE_PREVIEW !== "1") {
+  console.log("Preview build: skipping database migrations (only production migrates).");
+  process.exit(0);
+}
+
 const result = spawnSync("npx", ["prisma", "migrate", "deploy"], { stdio: "inherit", env });
 process.exit(result.status ?? 1);

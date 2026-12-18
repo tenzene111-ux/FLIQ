@@ -310,7 +310,10 @@ void main() {
       find.byKey(const Key('capsule_invite_field')),
       '@cara',
     );
-    await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -400));
+    await tester.drag(
+      find.byType(SingleChildScrollView),
+      const Offset(0, -400),
+    );
     await tester.pump();
     await tester.tap(find.byKey(const Key('capsule_invite_contributor')));
     await _settle(tester);

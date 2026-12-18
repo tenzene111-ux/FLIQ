@@ -76,13 +76,9 @@ export const PATCH = withAuth<{ id: string }>(async (req, { user, params }) => {
   if (remaining > CAPSULE_MAX_PEOPLE) return jsonError(`A capsule can have up to ${CAPSULE_MAX_PEOPLE} people.`, 422);
   const audience = d.audience ?? capsule.audience;
   if (audience === "people") {
-    const recipients =
-      capsule.members.filter(
-        (m) =>
-          !removeIds.includes(m.userId) &&
-          (roleChanges.find((r) => r.member!.userId === m.userId)?.role ?? m.role) === "recipient",
-      ).length + added.filter((p) => p.role === "recipient").length;
-    if (recipients === 0) return jsonError("Choose at least one person to receive it.", 422);
+    // Everyone invited gets it when it opens, helpers included.
+    const people = capsule.members.filter((m) => !removeIds.includes(m.userId)).length + added.length;
+    if (people === 0) return jsonError("Choose at least one person to send it to.", 422);
   }
 
   await prisma.$transaction([

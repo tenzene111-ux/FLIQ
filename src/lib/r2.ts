@@ -81,6 +81,9 @@ const EXT: Record<string, string> = {
   "audio/x-wav": "wav",
   "audio/ogg": "ogg",
   "audio/webm": "weba",
+  "audio/flac": "flac",
+  "audio/amr": "amr",
+  "audio/3gpp": "3gp",
 };
 
 export type SignedUpload = { uploadUrl: string; publicUrl: string; key: string; contentType: string; expiresIn: number };
