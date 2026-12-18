@@ -338,11 +338,10 @@ List<String> exportArgs(
   }
   final sound = d.soundPath;
   if (sound != null) {
-    inputs.addAll(['-i', sound]);
-    graph.add(
-      '[${next++}:a]atrim=0:${_n(d.seconds)},asetpts=PTS-STARTPTS,'
-      'volume=${_n(d.soundVolume)},$_audioFmt[a1]',
-    );
+    // Repeats if it's shorter than the video; plays the chosen part, in
+    // time with what was recorded over it.
+    inputs.addAll(['-stream_loop', '-1', '-i', sound]);
+    graph.add('[${next++}:a]${soundPartFilter(d)}[a1]');
     mix.add('[a1]');
   }
   graph.add(
@@ -362,6 +361,36 @@ List<String> exportArgs(
     _n(d.seconds),
     ...encodeArgs(videoCodec, out, hd: d.hd),
   ];
+}
+
+/// The added sound's filters in the finished video: the part from
+/// [EditDraft.soundOffset] (coming in late when that is below zero), its
+/// volume, and any fade in or out.
+String soundPartFilter(EditDraft d) {
+  final len = d.seconds;
+  final offset = d.soundOffset;
+  final parts = <String>[];
+  if (offset >= 0) {
+    parts.add('atrim=${_n(offset)}:${_n(offset + len)}');
+    parts.add('asetpts=PTS-STARTPTS');
+  } else {
+    final late = -offset;
+    parts.add('atrim=0:${_n((len - late).clamp(0.1, len))}');
+    parts.add('asetpts=PTS-STARTPTS');
+    final ms = (late * 1000).round();
+    parts.add('adelay=$ms|$ms');
+  }
+  parts.add(_audioFmt);
+  parts.add('volume=${_n(d.soundVolume)}');
+  final fade = (len / 4).clamp(0.1, 1.5);
+  if (d.soundFadeIn) {
+    final from = offset < 0 ? -offset : 0.0;
+    parts.add('afade=t=in:st=${_n(from)}:d=${_n(fade)}');
+  }
+  if (d.soundFadeOut) {
+    parts.add('afade=t=out:st=${_n(len - fade)}:d=${_n(fade)}');
+  }
+  return parts.join(',');
 }
 
 /// Beauty, then the colour filter, then the effect, on input 0's video.
@@ -481,14 +510,21 @@ List<String> captionAudioArgs(EditDraft d, String out) {
 const maxSoundSeconds = 60;
 
 /// Turns a song file or a video's audio into an AAC sound (.m4a) to upload:
-/// no picture, stereo 44.1 kHz, at most [maxSoundSeconds] long.
-List<String> soundExtractArgs(String input, String out) => [
+/// no picture, stereo 44.1 kHz, the [seconds] from [start] (at most
+/// [maxSoundSeconds]).
+List<String> soundExtractArgs(
+  String input,
+  String out, {
+  double start = 0,
+  double seconds = maxSoundSeconds * 1.0,
+}) => [
   '-y',
+  if (start > 0) ...['-ss', _n(start)],
   '-i',
   input,
   '-vn',
   '-t',
-  '$maxSoundSeconds',
+  _n(seconds.clamp(1, maxSoundSeconds).toDouble()),
   '-c:a',
   'aac',
   '-b:a',

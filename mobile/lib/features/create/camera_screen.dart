@@ -17,6 +17,7 @@ import 'face_tracker.dart';
 import 'filters.dart';
 import 'live_look.dart';
 import 'sound_picker.dart';
+import 'sound_trim.dart';
 
 /// Picks a video from the phone's gallery.
 typedef PickVideo = Future<XFile?> Function(ImageSource source);
@@ -94,6 +95,16 @@ class _CameraScreenState extends State<CameraScreen>
 
   PickedSound? _sound;
   VideoPlayerController? _soundPlayer;
+
+  /// The part of the sound picked with "Adjust sound" starts here (seconds),
+  /// and a copy of the sound on the phone, once fetched.
+  double _soundStart = 0;
+  String? _soundFile;
+
+  /// Record your voice too while a sound plays. Off by default, as in
+  /// TikTok: the phone's speaker would be picked up and the sound would be
+  /// heard twice in the video.
+  bool _mic = false;
   VideoPlayerController? _remixPlayer;
 
   String? _busy;
@@ -300,9 +311,64 @@ class _CameraScreenState extends State<CameraScreen>
         await p.dispose();
         return;
       }
+      await p.setLooping(true);
       _soundPlayer = p;
     } catch (_) {
       // Recording still works; the sound is added in the editor.
+    }
+  }
+
+  /// Where the sound is at [videoSeconds] into the video (it repeats when
+  /// the video is longer than the sound).
+  Duration _soundAt(double videoSeconds) {
+    var at = _soundStart + videoSeconds;
+    final length = _soundPlayer?.value.duration.inMilliseconds ?? 0;
+    if (length > 500) at %= length / 1000;
+    return Duration(milliseconds: (at * 1000).round());
+  }
+
+  /// "Adjust sound": choose which part of the sound plays (before recording).
+  Future<void> _adjustSound() async {
+    final s = _sound;
+    if (s == null || _recording || _clips.isNotEmpty) return;
+    final tools = mediaToolsOf(context);
+    setState(() => _busy = 'Getting the sound');
+    try {
+      _soundFile ??= await tools.download(s.audioUrl, _soundExtension(s));
+    } catch (_) {
+      _soundFile = null;
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+    final file = _soundFile;
+    if (file == null || !mounted) {
+      _snack("Couldn't get that sound. Check your connection.");
+      return;
+    }
+    await _soundPlayer?.pause();
+    var total = s.seconds.toDouble();
+    try {
+      final info = await tools.probe(file);
+      if (info.seconds > 0) total = info.seconds;
+    } catch (_) {}
+    if (!mounted) return;
+    final cut = await adjustSound(
+      context,
+      path: file,
+      soundSeconds: total,
+      length: _limit,
+      start: _soundStart,
+    );
+    if (cut != null && mounted) setState(() => _soundStart = cut.start);
+  }
+
+  Future<void> _toggleMic() async {
+    setState(() => _mic = !_mic);
+    if (_mic) {
+      _snack(
+        'Your voice is recorded too. Use headphones so the sound '
+        "isn't picked up twice.",
+      );
     }
   }
 
@@ -376,7 +442,7 @@ class _CameraScreenState extends State<CameraScreen>
     final sound = _soundPlayer;
     if (sound != null) {
       await sound.setPlaybackSpeed(1 / _speed);
-      await sound.seekTo(at);
+      await sound.seekTo(_soundAt(_recordedSeconds));
       await sound.play();
     }
     final remix = _remixPlayer;
@@ -420,6 +486,9 @@ class _CameraScreenState extends State<CameraScreen>
             seconds: seconds,
             speed: _speed,
             mirrored: _front,
+            // With a sound and the mic off, the clip's own audio (the
+            // sound from the speaker, picked up again) is left out.
+            hasAudio: _sound == null || _mic,
           ),
         ),
       );
@@ -508,7 +577,13 @@ class _CameraScreenState extends State<CameraScreen>
             ..hd = _hd
             ..effectId = _effectId
             ..beauty = _beauty;
-      if (_sound != null) draft.originalVolume = 0.5;
+      if (_sound != null) {
+        draft
+          ..soundStart = _soundStart
+          ..soundPath = _soundFile
+          // Recorded with the mic on: keep the voice, under the sound.
+          ..originalVolume = clips.any((c) => c.hasAudio) ? 0.5 : 1;
+      }
       if (_duet) draft.duetOf = widget.remix;
       if (_stitch) draft.stitchOf = widget.remix;
       final reply = widget.replyTo;
@@ -582,7 +657,13 @@ class _CameraScreenState extends State<CameraScreen>
     if (_recording || _duet) return;
     final picked = await pickSound(context, current: _sound);
     if (picked == null || !mounted) return;
-    setState(() => _sound = picked);
+    setState(() {
+      if (picked.id != _sound?.id) {
+        _soundStart = 0;
+        _soundFile = null;
+      }
+      _sound = picked;
+    });
     await _loadSound();
   }
 
@@ -740,11 +821,31 @@ class _CameraScreenState extends State<CameraScreen>
             ),
             const Spacer(),
             if (!_duet && !_stitch)
-              _Pill(
-                key: const Key('camera_add_sound'),
-                icon: Icons.music_note,
-                label: _sound?.label ?? 'Add sound',
-                onTap: _chooseSound,
+              Flexible(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: _Pill(
+                        key: const Key('camera_add_sound'),
+                        icon: Icons.music_note,
+                        label: _sound?.label ?? 'Add sound',
+                        onTap: _chooseSound,
+                      ),
+                    ),
+                    if (_sound != null && _clips.isEmpty && !_recording)
+                      IconButton(
+                        key: const Key('sound_adjust'),
+                        tooltip: 'Adjust sound',
+                        onPressed: _adjustSound,
+                        icon: const Icon(
+                          Icons.content_cut,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                  ],
+                ),
               )
             else
               _Pill(
@@ -821,6 +922,14 @@ class _CameraScreenState extends State<CameraScreen>
                                 : _Panel.faces,
                           ),
                         ),
+                        if (_sound != null && !_duet)
+                          ToolButton(
+                            key: const Key('tool_mic'),
+                            icon: _mic ? Icons.mic : Icons.mic_off,
+                            label: _mic ? 'Mic on' : 'Mic off',
+                            active: _mic,
+                            onTap: _toggleMic,
+                          ),
                         ToolButton(
                           key: const Key('tool_timer'),
                           icon: Icons.timer_outlined,
@@ -1533,4 +1642,10 @@ class _LiveEffectsPanel extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A file extension for downloading [s] (most sounds are .m4a or .mp3).
+String _soundExtension(PickedSound s) {
+  final ext = s.audioUrl.split('?').first.split('.').last;
+  return ext.length <= 4 ? ext : 'mp3';
 }

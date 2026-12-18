@@ -96,6 +96,7 @@ model User {
   capsuleItems       CapsuleItem[]             @relation("capsuleItems")
   choicePicks        ChoicePick[]
   choiceProgress     ChoiceProgress[]
+  soundSaves         SoundSave[]
 
   @@index([username])
 }
@@ -472,11 +473,25 @@ model Sound {
   ownerId    String?
   createdAt  DateTime @default(now())
 
-  owner            User?     @relation(fields: [ownerId], references: [id])
+  owner            User?       @relation(fields: [ownerId], references: [id])
   videos           Video[]
   sharedInMessages Message[]
+  saves            SoundSave[]
 
   @@index([title])
+}
+
+/// A sound someone added to their Favorites in the sound picker.
+model SoundSave {
+  userId    String
+  soundId   String
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sound Sound @relation(fields: [soundId], references: [id], onDelete: Cascade)
+
+  @@id([userId, soundId])
+  @@index([userId, createdAt])
 }
 
 // ---------------------------------------------------------------------------

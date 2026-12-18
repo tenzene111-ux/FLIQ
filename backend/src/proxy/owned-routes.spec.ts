@@ -85,6 +85,10 @@ describe('isOwnedRoute', () => {
     ['DELETE', '/api/live/live1/remind'],
     ['POST', '/api/live/live1/reconnect'],
     ['GET', '/api/pk/pk1/relay'],
+    ['GET', '/api/sounds'],
+    ['GET', '/api/sounds/s1'],
+    ['POST', '/api/sounds/s1/save'],
+    ['DELETE', '/api/sounds/s1/save'],
   ])('answers %s %s itself', (method, path) => {
     expect(isOwnedRoute(method, path)).toBe(true);
   });
@@ -112,6 +116,8 @@ describe('isOwnedRoute', () => {
     ['GET', '/api/notifications/read-all'],
     ['POST', '/api/push/hook'],
     ['GET', '/health'],
+    ['POST', '/api/sounds'],
+    ['PUT', '/api/sounds/s1/save'],
   ])('passes %s %s to the website', (method, path) => {
     expect(isOwnedRoute(method, path)).toBe(false);
   });

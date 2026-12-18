@@ -135,4 +135,42 @@ void main() {
     expect(graph, contains('volume=0.800'));
     expect(graph, contains('amix=inputs=2:duration=first'));
   });
+
+  test('the added sound stays in time with what was recorded', () {
+    // Recorded over the sound from 12 s in; then the first 2 s are trimmed.
+    final d = EditDraft(basePath: 'base.mp4', baseSeconds: 10)
+      ..trimStart = 2
+      ..trimEnd = 8
+      ..soundPath = 'sound.m4a'
+      ..soundStart = 12;
+    final args = exportArgs(d, 'out.mp4');
+    expect(
+      args,
+      containsAllInOrder(['-stream_loop', '-1', '-i', 'sound.m4a']),
+    );
+    final graph = args[args.indexOf('-filter_complex') + 1];
+    expect(graph, contains('atrim=14.000:20.000'));
+    expect(graph, isNot(contains('afade')));
+  });
+
+  test('a sound that starts after the video comes in late', () {
+    final d = EditDraft(basePath: 'base.mp4', baseSeconds: 10)
+      ..soundPath = 'sound.m4a'
+      ..soundStart = -3;
+    final graph = soundPartFilter(d);
+    expect(graph, startsWith('atrim=0:7.000'));
+    expect(graph, contains('adelay=3000|3000'));
+  });
+
+  test('fades the sound in and out', () {
+    final d = EditDraft(basePath: 'base.mp4', baseSeconds: 10)
+      ..soundPath = 'sound.m4a'
+      ..soundFadeIn = true
+      ..soundFadeOut = true
+      ..soundVolume = 1.5;
+    final graph = soundPartFilter(d);
+    expect(graph, contains('volume=1.500'));
+    expect(graph, contains('afade=t=in:st=0.000:d=1.500'));
+    expect(graph, contains('afade=t=out:st=8.500:d=1.500'));
+  });
 }

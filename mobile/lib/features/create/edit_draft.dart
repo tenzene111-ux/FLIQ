@@ -140,6 +140,9 @@ class PickedSound {
     required this.audioUrl,
     this.coverUrl,
     this.seconds = 30,
+    this.videoCount = 0,
+    this.isSaved = false,
+    this.trending = false,
   });
 
   factory PickedSound.fromJson(Map<String, dynamic> j) => PickedSound(
@@ -149,6 +152,21 @@ class PickedSound {
     audioUrl: (j['audioUrl'] as String?) ?? '',
     coverUrl: j['coverUrl'] as String?,
     seconds: (j['duration'] as num?)?.toInt() ?? 30,
+    videoCount: (j['videoCount'] as num?)?.toInt() ?? 0,
+    isSaved: j['isSaved'] == true,
+    trending: j['trending'] == true,
+  );
+
+  PickedSound copyWith({bool? isSaved}) => PickedSound(
+    id: id,
+    title: title,
+    artist: artist,
+    audioUrl: audioUrl,
+    coverUrl: coverUrl,
+    seconds: seconds,
+    videoCount: videoCount,
+    isSaved: isSaved ?? this.isSaved,
+    trending: trending,
   );
 
   final String id;
@@ -157,6 +175,12 @@ class PickedSound {
   final String audioUrl;
   final String? coverUrl;
   final int seconds;
+
+  /// How many videos use it, whether you saved it to Favorites, and whether
+  /// it's being used a lot right now.
+  final int videoCount;
+  final bool isSaved;
+  final bool trending;
 
   String get label => artist.isEmpty ? title : '$title · $artist';
 }
@@ -237,6 +261,20 @@ class EditDraft {
   String? soundPath;
   double originalVolume = 1;
   double soundVolume = 1;
+
+  /// The point in [sound] that plays with the first moment of the joined
+  /// video (seconds): the part picked with "Adjust sound", or where the
+  /// camera started the sound while recording. Trimming the video's start
+  /// moves the sound with it, so it stays in time with what was recorded.
+  double soundStart = 0;
+
+  /// Where the sound starts in the finished (trimmed) video. Below zero, the
+  /// sound comes in that many seconds after the video starts.
+  double get soundOffset => soundStart + trimStart;
+
+  /// Fade the added sound in at the start and out at the end.
+  bool soundFadeIn = false;
+  bool soundFadeOut = false;
 
   /// A voice-over recorded over the trimmed video (starts at [trimStart]).
   String? voicePath;

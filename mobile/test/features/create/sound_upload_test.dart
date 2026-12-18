@@ -77,6 +77,8 @@ Future<PickedSound?> _uploadThroughPicker(
   _Server server, {
   required FakeMediaTools tools,
   required String from,
+  int? pickLength,
+  Offset dragBy = Offset.zero,
 }) async {
   final song = File('${Directory.systemTemp.createTempSync().path}/My Song.mp3')
     ..writeAsBytesSync(List.filled(64, 3));
@@ -109,9 +111,17 @@ Future<PickedSound?> _uploadThroughPicker(
   await tester.pumpAndSettle();
   expect(find.text('Dragon Beat'), findsOneWidget);
 
-  await tester.tap(find.byKey(const Key('upload_sound')));
-  await tester.pumpAndSettle();
   await tester.tap(find.byKey(Key(from)));
+  await tester.pumpAndSettle();
+  // Choose which part to keep, on the waveform.
+  expect(find.text('Choose the part to use'), findsOneWidget);
+  if (pickLength != null) {
+    await tester.tap(find.byKey(Key('sound_length_$pickLength')));
+    await tester.pump();
+  }
+  await tester.drag(find.byKey(const Key('sound_waveform')), dragBy);
+  await tester.pump();
+  await tester.tap(find.byKey(const Key('sound_trim_done')));
   await tester.pumpAndSettle();
   expect(find.text('Name your sound'), findsOneWidget);
   await tester.enterText(find.byKey(const Key('sound_name')), 'My Song');
@@ -129,7 +139,14 @@ Future<PickedSound?> _uploadThroughPicker(
 void main() {
   test('sound extract keeps only the first minute of audio as AAC', () {
     final a = soundExtractArgs('in.mp3', 'out.m4a');
-    expect(a, containsAllInOrder(['-i', 'in.mp3', '-vn', '-t', '60']));
+    expect(a, containsAllInOrder(['-i', 'in.mp3', '-vn', '-t', '60.000']));
+    expect(a, isNot(contains('-ss')));
+    final part = soundExtractArgs('in.mp3', 'out.m4a', start: 30, seconds: 15);
+    expect(part, containsAllInOrder(['-ss', '30.000', '-i', 'in.mp3']));
+    expect(part, containsAllInOrder(['-t', '15.000']));
+    // Never more than a minute.
+    final long = soundExtractArgs('in.mp3', 'out.m4a', seconds: 300);
+    expect(long, containsAllInOrder(['-t', '60.000']));
     expect(a, containsAllInOrder(['-c:a', 'aac']));
     expect(a.last, 'out.m4a');
   });
@@ -144,7 +161,10 @@ void main() {
       from: 'sound_from_file',
     );
 
-    expect(tools.runs.single, contains('-vn'));
+    // The waveform is read, then the whole 42 s song is kept.
+    expect(tools.runs.first, contains('s16le'));
+    expect(tools.runs.last, containsAllInOrder(['-vn', '-t', '42.000']));
+    expect(tools.runs.last, isNot(contains('-ss')));
     expect(server.seen, contains('PUT r2.test/put'));
     final body = jsonDecode(server.bodies['POST /api/sounds']!) as Map;
     expect(body['title'], 'My Song');
@@ -158,16 +178,25 @@ void main() {
     tester,
   ) async {
     final server = _Server(directOn: false);
+    final tools95 = FakeMediaTools(seconds: 95);
     final sound = await _uploadThroughPicker(
       tester,
       server,
-      tools: FakeMediaTools(seconds: 95),
+      tools: tools95,
       from: 'sound_from_video',
+      pickLength: 30,
+      // Drag the 30 s window towards the end of the 95 s sound.
+      dragBy: const Offset(400, 0),
     );
+    final extract = tools95.runs.last;
+    final ss = double.parse(extract[extract.indexOf('-ss') + 1]);
+    expect(ss, greaterThan(10));
+    expect(ss, lessThanOrEqualTo(65));
+    expect(extract, containsAllInOrder(['-t', '30.000']));
     expect(server.seen, isNot(contains('PUT r2.test/put')));
-    // Sent as a form with the file; longer videos are cut to a minute.
+    // Sent as a form with the file, as long as the chosen part.
     expect(server.bodies['POST /api/sounds'], contains('name="duration"'));
-    expect(server.bodies['POST /api/sounds'], contains('60'));
+    expect(server.bodies['POST /api/sounds'], contains('30'));
     expect(sound?.id, 'new1');
   });
 

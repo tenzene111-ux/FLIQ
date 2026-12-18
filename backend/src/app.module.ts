@@ -16,9 +16,10 @@ import { NotificationsController } from './inbox/notifications.controller.js';
 import { RoomToolsController } from './live/room-tools.controller.js';
 import { CapsulesController } from './future/capsules.controller.js';
 import { ChoicesController } from './future/choices.controller.js';
+import { SoundsController } from './sounds/sounds.controller.js';
 
 @Module({
-  controllers: [HealthController, AuthController, FeedController, VideosController, UsersController, LiveController, LiveHostController, PkController, WalletController, AnalyticsController, InboxController, NotificationsController, RoomToolsController, CapsulesController, ChoicesController],
+  controllers: [HealthController, AuthController, FeedController, VideosController, UsersController, LiveController, LiveHostController, PkController, WalletController, AnalyticsController, InboxController, NotificationsController, RoomToolsController, CapsulesController, ChoicesController, SoundsController],
   providers: [{ provide: APP_FILTER, useClass: ApiErrorFilter }],
 })
 export class AppModule {}
