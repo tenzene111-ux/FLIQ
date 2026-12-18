@@ -1,3 +1,4 @@
+import '../cocreate/co_project_screen.dart';
 import '../dna/lineage_screen.dart';
 
 import 'dart:async';
@@ -169,6 +170,15 @@ class _HomeShellState extends State<_HomeShell> {
     final callId = tap.callId;
     if (callId != null) {
       _ring(callId, name: tap.title);
+      return;
+    }
+    final coProjectId = tap.coProjectId;
+    if (coProjectId != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => CoProjectScreen(projectId: coProjectId),
+        ),
+      );
       return;
     }
     final dnaVideoId = tap.dnaVideoId;

@@ -122,6 +122,7 @@ class UploadsApi {
     PostOptions? options,
     void Function(double fraction)? onProgress,
     void Function()? onProcessing,
+    Future<void> Function(String videoId)? onPosted,
     int maxChecks = 60,
   }) async {
     final fields = <String, String>{
@@ -149,10 +150,17 @@ class UploadsApi {
         fileField: 'video',
         onProgress: onProgress,
       );
+      final id = (data['video'] as Map?)?['id'] as String?;
+      if (id != null) await onPosted?.call(id);
       return (data['video'] as Map?)?['status'] as String? ?? 'published';
     }
 
-    await client.postForm('/videos', fields: {...fields, 'streamUid': uid});
+    final made = await client.postForm(
+      '/videos',
+      fields: {...fields, 'streamUid': uid},
+    );
+    final madeId = (made['video'] as Map?)?['id'] as String?;
+    if (madeId != null) await onPosted?.call(madeId);
     onProcessing?.call();
     for (var i = 0; i < maxChecks; i++) {
       final status = (await client.get('/uploads/video/$uid'))['status'];

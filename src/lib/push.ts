@@ -132,6 +132,7 @@ const NOTIFICATION_TEXT: Record<string, (c: string) => string> = {
   capsule_collab: (c) => `invited you to add to a time capsule: ${c}`,
   capsule_cancelled: (c) => `cancelled a time capsule: ${c}`,
   dna: (c) => c,
+  cocreate: (c) => c,
 };
 
 /** Builds and sends the push for a saved notification or message. */
@@ -165,6 +166,7 @@ export async function pushForRow(kind: "notification" | "message", id: string) {
         ...(n.liveStreamId ? { liveId: n.liveStreamId } : {}),
         ...(n.capsuleId ? { capsuleId: n.capsuleId } : {}),
         ...(n.type === "dna" && n.videoId ? { dnaVideoId: n.videoId } : {}),
+        ...(n.coProjectId ? { coProjectId: n.coProjectId } : {}),
       },
     });
   }

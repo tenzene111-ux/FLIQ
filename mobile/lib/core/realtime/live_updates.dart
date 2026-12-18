@@ -38,7 +38,7 @@ abstract class RealtimeConnector {
 class SupabaseRealtimeConnector implements RealtimeConnector {
   const SupabaseRealtimeConnector();
 
-  static const events = ['notification', 'message', 'read'];
+  static const events = ['notification', 'message', 'read', 'project'];
 
   @override
   Future<Future<void> Function()> connect({

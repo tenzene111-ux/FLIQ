@@ -307,6 +307,7 @@ const EVENT_TEXT: Record<string, (d: Record<string, unknown>) => string> = {
   claim_opened: () => "Copyright claim opened",
   claim_countered: () => "The creator answered the copyright claim",
   claim_withdrawn: () => "Copyright claim withdrawn",
+  cocreated: (d) => `Made together in a FLIQ CO-CREATE project with ${Number(d.people ?? 0)} ${Number(d.people ?? 0) === 1 ? "person" : "people"}`,
   claim_resolved: (d) => (d.decision === "upheld" ? "Copyright claim upheld: video taken down" : "Copyright claim rejected"),
 };
 

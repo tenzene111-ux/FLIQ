@@ -1,3 +1,4 @@
+import '../cocreate/co_projects_screen.dart';
 import '../future/future_screen.dart';
 
 import 'package:flutter/material.dart';
@@ -155,6 +156,18 @@ class CreateScreen extends StatelessWidget {
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => const FutureScreen(),
+                    ),
+                  ),
+                ),
+                _Option(
+                  key: const Key('create_together'),
+                  icon: Icons.groups_2_outlined,
+                  title: 'Create together',
+                  subtitle: 'Edit one video with friends, with comments, versions and shared credit',
+                  cta: 'Open',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const CoProjectsScreen(),
                     ),
                   ),
                 ),

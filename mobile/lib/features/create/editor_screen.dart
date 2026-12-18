@@ -12,6 +12,8 @@ import '../../core/networking/api_client.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/fliq_widgets.dart';
+import '../cocreate/co_editor_bar.dart';
+import '../cocreate/co_session.dart';
 import 'camera_screen.dart' show FilterStrip;
 import 'clips_screen.dart';
 import 'create_tools.dart';
@@ -35,9 +37,17 @@ import 'voice.dart';
 /// you can drag, trim, a sound and its volume. "Next" makes the finished
 /// video on the phone and opens the post screen. Pops with the post status.
 class EditorScreen extends StatefulWidget {
-  const EditorScreen({super.key, required this.draft, this.draftId});
+  const EditorScreen({
+    super.key,
+    required this.draft,
+    this.draftId,
+    this.session,
+  });
 
   final EditDraft draft;
+
+  /// Set when editing a shared FLIQ CO-CREATE project with others.
+  final CoSession? session;
 
   /// Set when the editor was opened from a saved draft.
   final String? draftId;
@@ -83,7 +93,32 @@ class _EditorScreenState extends State<EditorScreen> {
     _openVideo();
     _openSound();
     if (d.voicePath != null) _openVoice();
+    final s = widget.session;
+    if (s != null) {
+      s.onRemote = _applyRemote;
+      s.onConflicts = (c) => showCoConflicts(context, c);
+      s.addListener(_coChanged);
+      s.start();
+      s.localChanged(draftToJson(d));
+    }
   }
+
+  // ---- Shared projects ----
+
+  void _coChanged() {
+    if (mounted) super.setState(() {});
+  }
+
+  /// Puts a change someone else saved into the open edit.
+  Future<void> _applyRemote(Map<String, Object?> local) async {
+    if (!mounted || _recording) return;
+    await _restore(jsonEncode(local));
+    _history.record(_snap());
+  }
+
+  /// Where the preview is, for comments about a moment.
+  double get _nowSeconds =>
+      (_video?.value.position.inMilliseconds ?? 0) / 1000.0;
 
   // ---- Undo / redo ----
 
@@ -94,7 +129,9 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   void setState(VoidCallback fn) {
     super.setState(fn);
-    if (!_restoring && _active == null) _history.record(_snap());
+    if (!_restoring && _active == null && _history.record(_snap())) {
+      widget.session?.localChanged(draftToJson(d));
+    }
   }
 
   Future<void> _undo() => _restore(_history.undo());
@@ -185,6 +222,14 @@ class _EditorScreenState extends State<EditorScreen> {
 
   @override
   void dispose() {
+    final s = widget.session;
+    if (s != null) {
+      s
+        ..removeListener(_coChanged)
+        ..onRemote = null
+        ..onConflicts = null;
+      unawaited(s.close());
+    }
     _video?.removeListener(_loop);
     _video?.dispose();
     _sound?.dispose();
@@ -1368,6 +1413,39 @@ class _EditorScreenState extends State<EditorScreen> {
 
   // ---- Export ----
 
+  String get _nextLabel {
+    final s = widget.session;
+    if (s == null || s.isOwner) return 'Next';
+    return s.suggestOnly ? 'Suggest' : 'Done';
+  }
+
+  /// Next posts it; in a shared project only the owner posts, editors are
+  /// done (their changes are already saved), commenters send a suggestion.
+  Future<void> _nextAction() async {
+    final s = widget.session;
+    if (s == null || s.isOwner) return _next();
+    if (!s.suggestOnly) {
+      await s.saveNow();
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+    final note = await askSuggestionNote(context);
+    if (note == null || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    setState(() => _busy = 'Sending your suggestion');
+    try {
+      await s.suggest(note, draftToJson(d));
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Suggestion sent to the editors.')),
+      );
+      nav.pop();
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
   Future<void> _next() async {
     if (_recording) await _stopVoiceOver();
     if (!mounted) return;
@@ -1423,6 +1501,9 @@ class _EditorScreenState extends State<EditorScreen> {
             seconds: d.seconds,
             coverPath: cover,
             draft: d,
+            onPosted: widget.session?.isOwner == true
+                ? widget.session!.publish
+                : null,
           ),
         ),
       );
@@ -1566,12 +1647,12 @@ class _EditorScreenState extends State<EditorScreen> {
                           const Spacer(),
                         const SizedBox(width: 12),
                         SizedBox(
-                          width: 130,
+                          width: _nextLabel == 'Suggest' ? 160 : 130,
                           child: GradientButton(
                             key: const Key('editor_next'),
-                            label: 'Next',
+                            label: _nextLabel,
                             height: 46,
-                            onPressed: _next,
+                            onPressed: _nextAction,
                           ),
                         ),
                       ],
@@ -1580,6 +1661,19 @@ class _EditorScreenState extends State<EditorScreen> {
                 ],
               ),
             ),
+            if (widget.session != null)
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 12, top: 52),
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: CoEditorBar(
+                      session: widget.session!,
+                      nowSeconds: () => _nowSeconds,
+                    ),
+                  ),
+                ),
+              ),
             SafeArea(
               child: Align(
                 alignment: Alignment.topLeft,

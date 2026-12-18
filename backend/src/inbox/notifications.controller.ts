@@ -31,6 +31,7 @@ interface Item {
   video: VideoBrief;
   liveStream: LiveBrief;
   capsuleId?: string | null;
+  coProjectId?: string | null;
   actorIds?: Set<string>;
 }
 
@@ -96,6 +97,7 @@ export class NotificationsController {
           video: n.video,
           liveStream: n.liveStream,
           capsuleId: n.capsuleId,
+          coProjectId: n.coProjectId,
         });
       }
     }
