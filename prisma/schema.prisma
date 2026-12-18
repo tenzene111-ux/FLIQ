@@ -94,6 +94,8 @@ model User {
   capsules           TimeCapsule[]             @relation("capsuleOwner")
   capsuleMemberships CapsuleMember[]           @relation("capsuleMember")
   capsuleItems       CapsuleItem[]             @relation("capsuleItems")
+  choicePicks        ChoicePick[]
+  choiceProgress     ChoiceProgress[]
 
   @@index([username])
 }
@@ -261,7 +263,7 @@ model Video {
   captions         String? // JSON array of {start,end,text} segments from speech-to-text, null if not generated
   location         String?
   soundId          String?
-  status           String    @default("published") // published | processing | removed | draft
+  status           String    @default("published") // published | processing | removed | draft | branch (a CHOICE clip, only shown inside its story)
   isRepostOfId     String?
   duetOfId         String?
   stitchOfId       String?
@@ -294,6 +296,13 @@ model Video {
   sharedInMessages Message[]        @relation("sharedVideoMessages")
   collectionItems  CollectionItem[]
   promotions       Promotion[]
+  // CHOICE: this video as the start of a branching story, and as a step in one.
+  choiceStory      ChoiceEdge[]     @relation("choiceRoot")
+  choicesOut       ChoiceEdge[]     @relation("choicesOut")
+  choicesIn        ChoiceEdge[]     @relation("choicesIn")
+  choiceScenes     ChoiceScene[]    @relation("choiceSceneStory")
+  choiceSceneOf    ChoiceScene[]    @relation("choiceSceneClip")
+  choiceProgress   ChoiceProgress[]
 
   @@index([userId])
   @@index([createdAt])
@@ -1120,4 +1129,78 @@ model CapsuleItem {
 
   @@index([capsuleId])
   @@index([addedById])
+}
+
+/// CHOICE: a choice button at the end of one clip of a branching story that
+/// plays another clip. The story starts at a published video (the root); the
+/// clips after it are the creator's own videos, usually with status "branch".
+model ChoiceEdge {
+  id          String   @id @default(cuid())
+  rootVideoId String
+  fromVideoId String
+  toVideoId   String
+  label       String
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  root  Video        @relation("choiceRoot", fields: [rootVideoId], references: [id], onDelete: Cascade)
+  from  Video        @relation("choicesOut", fields: [fromVideoId], references: [id], onDelete: Cascade)
+  to    Video        @relation("choicesIn", fields: [toVideoId], references: [id], onDelete: Cascade)
+  picks ChoicePick[]
+
+  @@unique([rootVideoId, toVideoId])
+  @@index([fromVideoId])
+  @@index([toVideoId])
+}
+
+/// One viewer's tap on a choice (counted once per viewer).
+model ChoicePick {
+  edgeId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  edge ChoiceEdge @relation(fields: [edgeId], references: [id], onDelete: Cascade)
+  user User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([edgeId, userId])
+  @@index([userId])
+}
+
+/// CHOICE: how one clip of a story behaves. Choices show at [showAt] seconds
+/// (null: when the clip ends). With a [countdown], the viewer has that many
+/// seconds to pick before [defaultToVideoId] (or the first choice) plays. A
+/// clip with no choices is an ending, optionally named by [endingTitle].
+model ChoiceScene {
+  id               String  @id @default(cuid())
+  rootVideoId      String
+  videoId          String
+  showAt           Int?
+  countdown        Int?
+  defaultToVideoId String?
+  endingTitle      String?
+
+  root  Video @relation("choiceSceneStory", fields: [rootVideoId], references: [id], onDelete: Cascade)
+  video Video @relation("choiceSceneClip", fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([rootVideoId, videoId])
+}
+
+/// CHOICE: where a viewer is in a story, so they can carry on later, and
+/// whether (and at which ending) they finished it.
+model ChoiceProgress {
+  rootVideoId    String
+  userId         String
+  currentVideoId String
+  path           String[]  @default([]) // choice ids picked, in order
+  restarts       Int       @default(0)
+  startedAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  completedAt    DateTime?
+  endingVideoId  String?
+
+  root Video @relation(fields: [rootVideoId], references: [id], onDelete: Cascade)
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([rootVideoId, userId])
+  @@index([userId])
 }

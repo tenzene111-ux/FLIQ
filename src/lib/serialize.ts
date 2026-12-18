@@ -48,7 +48,7 @@ export function videoInclude(viewerId?: string | null) {
       include: { votes: viewerId ? { where: { userId: viewerId }, select: { option: true } } : false },
     },
     photos: { orderBy: { order: "asc" } },
-    _count: { select: { likes: true, comments: true, shares: true, saves: true, reposts: true } },
+    _count: { select: { likes: true, comments: true, shares: true, saves: true, reposts: true, choicesOut: true } },
     likes: viewerId ? { where: { userId: viewerId }, select: { id: true } } : false,
     saves: viewerId ? { where: { userId: viewerId }, select: { id: true } } : false,
     reposts: viewerId ? { where: { userId: viewerId }, select: { id: true } } : false,
@@ -105,6 +105,8 @@ export function serializeVideo(v: VideoWithRelations, followingIds?: Set<string>
         }
       : null,
     sound: v.sound ? serializeSound(v.sound) : null,
+    // CHOICE: how many choice buttons show when this clip ends.
+    choiceCount: v._count.choicesOut,
     hashtags: v.hashtags.map((h) => h.hashtag.tag),
     counts: {
       views: base.views,

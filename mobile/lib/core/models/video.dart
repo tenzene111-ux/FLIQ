@@ -35,6 +35,8 @@ class FliqVideo {
     this.allowDownload = true,
     this.replyTo,
     this.poll,
+    this.choiceCount = 0,
+    this.status = 'published',
   });
 
   factory FliqVideo.fromJson(Map<String, dynamic> j) {
@@ -76,6 +78,8 @@ class FliqVideo {
       allowDownload: (j['allowDownload'] as bool?) ?? true,
       replyTo: VideoReplyTo.fromJson(j['replyTo']),
       poll: VideoPoll.fromJson(j['poll']),
+      choiceCount: (j['choiceCount'] as num?)?.toInt() ?? 0,
+      status: (j['status'] as String?) ?? 'published',
     );
   }
 
@@ -119,6 +123,13 @@ class FliqVideo {
   int reposts;
   bool isSaved;
   bool isReposted;
+
+  /// FLIQ CHOICE: how many choice buttons show when this clip ends (0: an
+  /// ordinary video).
+  final int choiceCount;
+
+  /// published | processing | branch (a CHOICE clip) | draft ...
+  final String status;
 
   bool get isPhoto => postType == 'photo';
 

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import '../models/caption.dart';
+import '../models/video.dart';
 import '../networking/api_client.dart';
 import '../networking/api_exception.dart';
 
@@ -83,6 +84,35 @@ class UploadsApi {
   /// file uploads; [onProcessing] is called once it waits for Cloudflare.
   /// Returns the post's status: "published", "draft", or "processing" if
   /// Cloudflare is still busy after the wait (it goes live by itself later).
+  /// Uploads a clip for a FLIQ CHOICE story. It's posted with status
+  /// "branch", so it never shows in feeds or on profiles, only in the story.
+  /// Returns the new video (its status is "processing" while Cloudflare
+  /// encodes it).
+  Future<FliqVideo> postChoiceClip({
+    required UploadFile file,
+    required String caption,
+    int? durationSeconds,
+    void Function(double fraction)? onProgress,
+  }) async {
+    final fields = <String, String>{
+      'postType': 'video',
+      'caption': caption,
+      'status': 'branch',
+      'allowDuet': 'false',
+      'allowStitch': 'false',
+      if (durationSeconds != null) 'duration': '$durationSeconds',
+    };
+    final uid = await _uploadToStream(file, onProgress);
+    final data = await client.postForm(
+      '/videos',
+      fields: {...fields, 'streamUid': ?uid},
+      file: uid == null ? file : null,
+      fileField: 'video',
+      onProgress: uid == null ? onProgress : null,
+    );
+    return FliqVideo.fromJson((data['video'] as Map).cast<String, dynamic>());
+  }
+
   Future<String> postVideo({
     required UploadFile file,
     required String caption,

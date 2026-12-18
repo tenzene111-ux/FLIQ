@@ -6,6 +6,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonOk, withErrorHandling, withAuth } from "@/lib/api";
 import { videoInclude, serializeVideo } from "@/lib/serialize";
 import { getFollowingIdSet } from "@/lib/social";
+import { deleteStoryClips } from "@/lib/choices";
 import { extractHashtags, extractMentions } from "@/lib/utils";
 
 export const GET = withErrorHandling<{ id: string }>(async (_req, { params }) => {
@@ -28,6 +29,8 @@ export const DELETE = withAuth<{ id: string }>(async (_req, { user, params }) =>
   if (!video) return jsonError("Video not found", 404);
   if (video.userId !== user.id) return jsonError("You can only delete your own videos", 403);
 
+  // A CHOICE story's own clips can't be seen anywhere else, so they go too.
+  await deleteStoryClips(video.id, user.id);
   await prisma.video.delete({ where: { id: video.id } });
   return jsonOk({ ok: true });
 });

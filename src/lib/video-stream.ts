@@ -184,7 +184,7 @@ export async function finishDirectUpload(videoId: string, known?: StreamVideo) {
   if (!stream.readyToStream || !stream.playback?.hls) return "processing";
 
   const mp4 = video.videoUrl ?? (await requestMp4(video.streamUid));
-  const target = video.publishOnReady === "draft" ? "draft" : "published";
+  const target = video.publishOnReady === "draft" || video.publishOnReady === "branch" ? video.publishOnReady : "published";
   // Only one caller gets to publish (the webhook and a status check can race).
   const { count } = await prisma.video.updateMany({
     where: { id: video.id, status: "processing" },
@@ -200,6 +200,11 @@ export async function finishDirectUpload(videoId: string, known?: StreamVideo) {
   if (count === 1 && target === "published") {
     const { afterPublish } = await import("@/lib/publish");
     await afterPublish(video.id, { moderate: true });
+  }
+  // A CHOICE clip doesn't go to followers, but is still safety-checked.
+  if (count === 1 && target === "branch") {
+    const { moderateNewPost } = await import("@/lib/moderation");
+    await moderateNewPost(video.id).catch(() => {});
   }
   return target;
 }

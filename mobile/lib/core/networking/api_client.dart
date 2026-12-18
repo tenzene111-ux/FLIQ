@@ -44,6 +44,9 @@ class ApiClient {
     Map<String, dynamic>? body,
   }) => _send('PATCH', path, body: body ?? const {});
 
+  Future<Map<String, dynamic>> put(String path, {Map<String, dynamic>? body}) =>
+      _send('PUT', path, body: body ?? const {});
+
   Future<Map<String, dynamic>> delete(String path) => _send('DELETE', path);
 
   Future<Map<String, dynamic>> deleteWithBody(
@@ -217,6 +220,7 @@ class ApiClient {
         'GET' => _client.get(uri, headers: headers),
         'POST' => _client.post(uri, headers: headers, body: encoded),
         'PATCH' => _client.patch(uri, headers: headers, body: encoded),
+        'PUT' => _client.put(uri, headers: headers, body: encoded),
         'DELETE' => _client.delete(uri, headers: headers, body: encoded),
         _ => throw UnsupportedError('Unsupported method: $method'),
       };

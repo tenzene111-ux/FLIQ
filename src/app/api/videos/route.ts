@@ -31,7 +31,9 @@ export const POST = withAuth(async (req, { user }) => {
   const allowReuse = form.get("allowReuse") !== "false";
   const soundId = form.get("soundId") ? String(form.get("soundId")) : null;
   const cover = form.get("cover") ? String(form.get("cover")) : null;
-  const status = String(form.get("status")) === "draft" ? "draft" : "published";
+  // "branch": a CHOICE clip, only shown inside its story (never in feeds or on profiles).
+  const requestedStatus = String(form.get("status"));
+  const status = requestedStatus === "draft" ? "draft" : requestedStatus === "branch" ? "branch" : "published";
 
   let duetOfId: string | undefined;
   const requestedDuetOfId = form.get("duetOfId") ? String(form.get("duetOfId")) : null;
@@ -204,10 +206,10 @@ export const POST = withAuth(async (req, { user }) => {
   }
 
   // Adaptive streaming: encode in the background so posting stays instant.
-  if (status === "published" && postType === "video" && !streamVideo) after(() => sendToStream(video.id));
+  if (status !== "draft" && postType === "video" && !streamVideo) after(() => sendToStream(video.id));
   // Safety: check the cover/photos in the background; flagged captions go to review.
   // (Direct uploads are checked when they go live, in finishDirectUpload.)
-  if (status === "published" && !streamVideo) after(() => moderateNewPost(video.id));
+  if (status !== "draft" && !streamVideo) after(() => moderateNewPost(video.id));
   if (captionVerdict.verdict === "review") {
     after(() => autoReport({ targetType: "video", videoId: video.id, reportedUserId: user.id, verdict: captionVerdict }));
   }
