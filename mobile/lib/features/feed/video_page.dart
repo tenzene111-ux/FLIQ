@@ -17,6 +17,8 @@ import '../create/create_screen.dart' show startRemix;
 import '../create/camera_screen.dart';
 import '../choice/choice_editor.dart';
 import '../choice/choice_player.dart';
+import '../dna/lineage_screen.dart';
+import '../dna/video_gift_sheet.dart';
 import '../create/edit_draft.dart' show CommentReply, RemixKind;
 import '../profile/profile_screen.dart';
 import '../sounds/sound_screen.dart';
@@ -513,6 +515,30 @@ class _VideoPageState extends State<VideoPage> {
                   _toggleSave();
                 },
               ),
+              ListTile(
+                key: const Key('more_dna'),
+                leading: const Icon(Icons.account_tree_outlined),
+                title: const Text('Credits & lineage'),
+                subtitle: Text(
+                  _isOwn
+                      ? 'Credits, remix rights, gift shares, history'
+                      : 'Where this video comes from and who made it',
+                ),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  _openDna();
+                },
+              ),
+              if (!_isOwn && v.status == 'published')
+                ListTile(
+                  key: const Key('more_gift'),
+                  leading: const Icon(Icons.card_giftcard_rounded),
+                  title: const Text('Send a gift'),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    showVideoGiftSheet(context, v.id);
+                  },
+                ),
               if (_isOwn && v.postType == 'video' && v.status == 'published')
                 ListTile(
                   key: const Key('more_choice_story'),
@@ -589,6 +615,15 @@ class _VideoPageState extends State<VideoPage> {
         ),
       ),
     );
+  }
+
+  Future<void> _openDna() async {
+    await _player?.pause();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => LineageScreen(videoId: v.id)),
+    );
+    if (mounted && widget.isActive && !_userPaused) _player?.play();
   }
 
   Future<void> _remix(RemixKind kind) async {

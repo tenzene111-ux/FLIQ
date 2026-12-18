@@ -131,6 +131,7 @@ const NOTIFICATION_TEXT: Record<string, (c: string) => string> = {
   capsule_invite: (c) => `sealed a time capsule for you: ${c}. It stays locked until its date.`,
   capsule_collab: (c) => `invited you to add to a time capsule: ${c}`,
   capsule_cancelled: (c) => `cancelled a time capsule: ${c}`,
+  dna: (c) => c,
 };
 
 /** Builds and sends the push for a saved notification or message. */
@@ -148,7 +149,9 @@ export async function pushForRow(kind: "notification" | "message", id: string) {
         ? `Your time capsule is open: ${n.commentText ?? ""}`
         : n.type === "capsule_failed"
           ? `We couldn't deliver your time capsule to ${n.commentText ?? "someone"}.`
-          : n.type === "capsule_cancelled" && !n.actor
+          : n.type === "dna" && !n.actor
+            ? n.commentText || "You have a new update."
+            : n.type === "capsule_cancelled" && !n.actor
             ? `A time capsule for you was cancelled: ${n.commentText ?? ""}`
             : text
           ? `${name} ${text(n.commentText ?? "")}`
@@ -161,6 +164,7 @@ export async function pushForRow(kind: "notification" | "message", id: string) {
         type: n.type,
         ...(n.liveStreamId ? { liveId: n.liveStreamId } : {}),
         ...(n.capsuleId ? { capsuleId: n.capsuleId } : {}),
+        ...(n.type === "dna" && n.videoId ? { dnaVideoId: n.videoId } : {}),
       },
     });
   }

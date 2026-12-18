@@ -1,3 +1,4 @@
+import '../dna/lineage_screen.dart';
 import '../future/capsule_screen.dart';
 
 import 'dart:async';
@@ -399,7 +400,13 @@ class _InboxScreenState extends State<InboxScreen>
           final actor = n.actor;
           return ListTile(
             tileColor: n.isRead ? null : const Color(0x148B5CF6),
-            onTap: n.capsuleId != null
+            onTap: n.isDna && n.videoId != null
+                ? () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => LineageScreen(videoId: n.videoId!),
+                    ),
+                  )
+                : n.capsuleId != null
                 ? () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => CapsuleScreen(capsuleId: n.capsuleId!),
@@ -412,7 +419,16 @@ class _InboxScreenState extends State<InboxScreen>
                       builder: (_) => ProfileScreen(username: actor.username),
                     ),
                   ),
-            leading: n.capsuleId != null && actor == null
+            leading: n.isDna && actor == null
+                ? const CircleAvatar(
+                    radius: 24,
+                    backgroundColor: FliqColors.purple,
+                    child: Icon(
+                      Icons.account_tree_rounded,
+                      color: Colors.white,
+                    ),
+                  )
+                : n.capsuleId != null && actor == null
                 ? const CircleAvatar(
                     radius: 24,
                     backgroundColor: FliqColors.purple,

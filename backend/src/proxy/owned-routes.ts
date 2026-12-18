@@ -81,6 +81,10 @@ const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   [['GET', 'PUT', 'DELETE'], new RegExp(`^/api/videos/${SEGMENT}/choices$`)],
   [['POST'], new RegExp(`^/api/videos/${SEGMENT}/choices/(?:pick|progress)$`)],
   [['GET'], new RegExp(`^/api/videos/${SEGMENT}/choices/analytics$`)],
+  // FLIQ DNA: lineage, credits, rights, remix requests, claims, video gifts.
+  [['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], new RegExp(`^/api/videos/${SEGMENT}/dna(?:/[^?]*)?$`)],
+  [['GET', 'POST'], /^\/api\/dna\/[^?]+$/],
+  [['GET', 'POST'], /^\/api\/admin\/dna\/[^?]+$/],
   // The sound library and Favorites (uploading a sound stays on the website).
   [['GET'], /^\/api\/sounds$/],
   [['GET'], new RegExp(`^/api/sounds/${SEGMENT}$`)],

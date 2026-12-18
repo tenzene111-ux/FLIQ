@@ -97,6 +97,10 @@ model User {
   choicePicks        ChoicePick[]
   choiceProgress     ChoiceProgress[]
   soundSaves         SoundSave[]
+  remixRequests      RemixRequest[]            @relation("remixRequester")
+  contributions      VideoContributor[]        @relation("contributor")
+  revenueShares      RevenueShare[]
+  copyrightClaims    CopyrightClaim[]          @relation("claimant")
 
   @@index([username])
 }
@@ -268,19 +272,24 @@ model Video {
   isRepostOfId     String?
   duetOfId         String?
   stitchOfId       String?
+  // DNA: a remix that reuses another video's footage, and the permission it used.
+  remixOfId        String?
+  remixRequestId   String?   @unique
   replyToCommentId String? // a video made to answer a comment
   isPinned         Boolean   @default(false)
   pinnedAt         DateTime?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  sound            Sound?           @relation(fields: [soundId], references: [id])
-  duetOf           Video?           @relation("VideoDuets", fields: [duetOfId], references: [id], onDelete: SetNull)
-  duets            Video[]          @relation("VideoDuets")
-  stitchOf         Video?           @relation("VideoStitches", fields: [stitchOfId], references: [id], onDelete: SetNull)
-  stitches         Video[]          @relation("VideoStitches")
-  replyToComment   Comment?         @relation("CommentVideoReplies", fields: [replyToCommentId], references: [id], onDelete: SetNull)
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sound            Sound?             @relation(fields: [soundId], references: [id])
+  duetOf           Video?             @relation("VideoDuets", fields: [duetOfId], references: [id], onDelete: SetNull)
+  duets            Video[]            @relation("VideoDuets")
+  stitchOf         Video?             @relation("VideoStitches", fields: [stitchOfId], references: [id], onDelete: SetNull)
+  stitches         Video[]            @relation("VideoStitches")
+  remixOf          Video?             @relation("VideoRemixes", fields: [remixOfId], references: [id], onDelete: SetNull)
+  remixes          Video[]            @relation("VideoRemixes")
+  replyToComment   Comment?           @relation("CommentVideoReplies", fields: [replyToCommentId], references: [id], onDelete: SetNull)
   photos           PostPhoto[]
   poll             VideoPoll?
   hashtags         VideoHashtag[]
@@ -294,16 +303,24 @@ model Video {
   analytics        VideoAnalytics?
   reports          Report[]
   notInterested    NotInterested[]
-  sharedInMessages Message[]        @relation("sharedVideoMessages")
+  sharedInMessages Message[]          @relation("sharedVideoMessages")
   collectionItems  CollectionItem[]
   promotions       Promotion[]
   // CHOICE: this video as the start of a branching story, and as a step in one.
-  choiceStory      ChoiceEdge[]     @relation("choiceRoot")
-  choicesOut       ChoiceEdge[]     @relation("choicesOut")
-  choicesIn        ChoiceEdge[]     @relation("choicesIn")
-  choiceScenes     ChoiceScene[]    @relation("choiceSceneStory")
-  choiceSceneOf    ChoiceScene[]    @relation("choiceSceneClip")
+  choiceStory      ChoiceEdge[]       @relation("choiceRoot")
+  choicesOut       ChoiceEdge[]       @relation("choicesOut")
+  choicesIn        ChoiceEdge[]       @relation("choicesIn")
+  choiceScenes     ChoiceScene[]      @relation("choiceSceneStory")
+  choiceSceneOf    ChoiceScene[]      @relation("choiceSceneClip")
   choiceProgress   ChoiceProgress[]
+  // DNA: rights, credits, remix permissions, claims and earnings.
+  rights           VideoRights?
+  remixRequests    RemixRequest[]     @relation("remixSource")
+  contributors     VideoContributor[]
+  attributions     VideoAttribution[]
+  revenueShares    RevenueShare[]
+  copyrightClaims  CopyrightClaim[]
+  giftTransactions GiftTransaction[]
 
   @@index([userId])
   @@index([createdAt])
@@ -878,6 +895,7 @@ model GiftTransaction {
   senderId      String
   recipientId   String
   liveStreamId  String?
+  videoId       String? // DNA: a gift sent to a video; its diamonds are split by the video's agreed shares
   giftId        String
   quantity      Int      @default(1)
   coinAmount    Int
@@ -888,10 +906,12 @@ model GiftTransaction {
   sender     User        @relation("giftSender", fields: [senderId], references: [id], onDelete: Cascade)
   recipient  User        @relation("giftRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
   liveStream LiveStream? @relation(fields: [liveStreamId], references: [id], onDelete: SetNull)
+  video      Video?      @relation(fields: [videoId], references: [id], onDelete: SetNull)
   gift       Gift        @relation(fields: [giftId], references: [id], onDelete: Restrict)
 
   @@index([recipientId])
   @@index([liveStreamId])
+  @@index([videoId])
 }
 
 model CreateEvent {
@@ -1218,4 +1238,135 @@ model ChoiceProgress {
 
   @@id([rootVideoId, userId])
   @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// FLIQ DNA: where a video comes from, who made it, what others may do with
+// it, and who earns from it. See src/lib/dna.ts and docs/fliq-dna.md.
+// ---------------------------------------------------------------------------
+
+// What the owner lets others do with a video, beyond the allowDuet /
+// allowStitch / allowSoundReuse / allowDownload switches on Video itself.
+model VideoRights {
+  videoId       String   @id
+  remixPolicy   String   @default("open") // open | approval | off: duets, stitches and remixes
+  requireCredit Boolean  @default(true) // remixes must show "Original by"
+  remixSharePct Int      @default(0) // share of a remix's video gifts the owner asks for when approving
+  updatedAt     DateTime @updatedAt
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+}
+
+// Asking to duet, stitch or remix a video whose owner approves each one.
+model RemixRequest {
+  id            String    @id @default(cuid())
+  sourceVideoId String
+  requesterId   String
+  kind          String // duet | stitch | remix
+  note          String?
+  sharePct      Int       @default(0) // agreed share of the remix's video gifts for the original's owner
+  status        String    @default("pending") // pending | approved | declined | cancelled | used
+  usedVideoId   String?
+  decidedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  source    Video @relation("remixSource", fields: [sourceVideoId], references: [id], onDelete: Cascade)
+  requester User  @relation("remixRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+
+  @@index([sourceVideoId, status])
+  @@index([requesterId])
+}
+
+// People credited on a video. A share only counts once they accept it.
+model VideoContributor {
+  id          String    @id @default(cuid())
+  videoId     String
+  userId      String
+  role        String // co_creator | editor | camera | music | writer | featured | other
+  sharePct    Int       @default(0)
+  status      String    @default("invited") // invited | accepted | declined
+  invitedById String
+  respondedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  user  User  @relation("contributor", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([videoId, userId])
+  @@index([userId])
+}
+
+// Links to where something in the video came from (outside FLIQ too).
+model VideoAttribution {
+  id        String   @id @default(cuid())
+  videoId   String
+  label     String
+  url       String
+  addedById String
+  createdAt DateTime @default(now())
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId])
+}
+
+// One person's part of a video gift, paid by its agreed shares.
+model RevenueShare {
+  id                String   @id @default(cuid())
+  giftTransactionId String
+  videoId           String
+  userId            String
+  reason            String // owner | contributor | original
+  sharePct          Int
+  diamonds          Int
+  createdAt         DateTime @default(now())
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([giftTransactionId, userId])
+  @@index([userId, createdAt])
+  @@index([videoId])
+}
+
+// "This video uses my work": the owner can answer, FLIQ's team decides.
+model CopyrightClaim {
+  id              String    @id @default(cuid())
+  videoId         String
+  claimantId      String
+  originalVideoId String?
+  originalUrl     String?
+  description     String
+  status          String    @default("open") // open | countered | upheld | rejected | withdrawn
+  counterText     String?
+  counteredAt     DateTime?
+  resolution      String?
+  resolvedById    String?
+  resolvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  video    Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  claimant User  @relation("claimant", fields: [claimantId], references: [id], onDelete: Cascade)
+
+  @@index([videoId])
+  @@index([claimantId])
+  @@index([status, createdAt])
+}
+
+// The creation history of a video. Rows can only be added, never changed or
+// removed (the database refuses), and each row's hash covers the one before
+// it, so any change made outside the app shows up when the chain is checked.
+// No foreign keys: the history stays when the video or an account goes.
+model LineageEvent {
+  id        String   @id @default(cuid())
+  videoId   String
+  seq       Int      @default(0) // set by the database
+  type      String // created | permissions | credit_invited | credit_answered | credit_changed | credit_left | remix_requested | remix_decided | remixed | attribution_added | attribution_removed | claim_opened | claim_countered | claim_withdrawn | claim_resolved
+  actorId   String?
+  data      Json
+  prevHash  String   @default("") // set by the database
+  hash      String   @default("") // set by the database
+  createdAt DateTime @default(now())
+
+  @@unique([videoId, seq])
 }

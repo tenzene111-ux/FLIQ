@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { recordCreation, remixPermission } from "@/lib/dna";
 import { after } from "next/server";
 import { prisma } from "@/lib/db";
 import { finishDirectUpload, isStreamEnabled, ownStreamVideo, sendToStream } from "@/lib/video-stream";
@@ -35,22 +36,23 @@ export const POST = withAuth(async (req, { user }) => {
   const requestedStatus = String(form.get("status"));
   const status = requestedStatus === "draft" ? "draft" : requestedStatus === "branch" ? "branch" : "published";
 
+  // Duets, stitches and remixes follow the original's DNA rights: its
+  // switches, and whether its creator lets anyone remix, asks first, or not at all.
   let duetOfId: string | undefined;
-  const requestedDuetOfId = form.get("duetOfId") ? String(form.get("duetOfId")) : null;
-  if (requestedDuetOfId) {
-    const original = await prisma.video.findUnique({ where: { id: requestedDuetOfId } });
-    if (original && original.status === "published" && original.allowDuet && original.postType === "video") {
-      duetOfId = original.id;
-    }
-  }
-
   let stitchOfId: string | undefined;
-  const requestedStitchOfId = form.get("stitchOfId") ? String(form.get("stitchOfId")) : null;
-  if (requestedStitchOfId) {
-    const original = await prisma.video.findUnique({ where: { id: requestedStitchOfId } });
-    if (original && original.status === "published" && original.allowStitch && original.postType === "video") {
-      stitchOfId = original.id;
-    }
+  let remixOfId: string | undefined;
+  let remixRequestId: string | undefined;
+  for (const kind of ["duet", "stitch", "remix"] as const) {
+    const requested = form.get(`${kind}OfId`) ? String(form.get(`${kind}OfId`)) : null;
+    if (!requested || duetOfId || stitchOfId || remixOfId) continue;
+    const original = await prisma.video.findUnique({ where: { id: requested } });
+    if (!original || original.status !== "published" || original.postType !== "video") continue;
+    const allowed = await remixPermission(original, user.id, kind);
+    if (!allowed.ok) return jsonError(allowed.error, 403);
+    if (kind === "duet") duetOfId = original.id;
+    else if (kind === "stitch") stitchOfId = original.id;
+    else remixOfId = original.id;
+    remixRequestId = allowed.requestId ?? undefined;
   }
 
   // "Reply with video": only the creator of the commented video can answer a
@@ -172,6 +174,8 @@ export const POST = withAuth(async (req, { user }) => {
       ...(streamVideo ? { streamUid: streamVideo.uid, publishOnReady: status } : {}),
       duetOfId,
       stitchOfId,
+      remixOfId,
+      remixRequestId,
       replyToCommentId,
       poll: poll ? { create: { ...poll, counts: poll.options.map(() => 0) } } : undefined,
       analytics: { create: {} },
@@ -191,6 +195,9 @@ export const POST = withAuth(async (req, { user }) => {
     },
     include: videoInclude(user.id),
   });
+
+  // DNA: the first line of its history (and the remix permission it used).
+  await recordCreation(video.id).catch((err) => console.error(`[dna] couldn't record ${video.id}`, err));
 
   let finalVideo = video;
   if (streamVideo) {

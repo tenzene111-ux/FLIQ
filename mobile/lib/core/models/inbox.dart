@@ -404,6 +404,7 @@ class FliqNotification {
     this.videoThumb,
     this.liveId,
     this.capsuleId,
+    this.videoId,
   });
 
   factory FliqNotification.fromJson(Map<String, dynamic> j) {
@@ -421,6 +422,7 @@ class FliqNotification {
       videoThumb: AppConfig.mediaUrl(video?['thumbnailUrl'] as String?),
       liveId: live?['status'] == 'live' ? live!['id'] as String? : null,
       capsuleId: j['capsuleId'] as String?,
+      videoId: video?['id'] as String?,
     );
   }
 
@@ -438,6 +440,12 @@ class FliqNotification {
   /// The FLIQ FUTURE time capsule this is about (opened, invited, ...).
   final String? capsuleId;
 
+  /// The video a notification is about (DNA updates open its lineage).
+  final String? videoId;
+
+  /// A FLIQ DNA update (credits, remix requests, claims, video gifts).
+  bool get isDna => type == 'dna';
+
   /// "Alex, Maya and 3 others liked your video."
   String get sentence {
     if (type == 'capsule' && actor == null) {
@@ -445,6 +453,9 @@ class FliqNotification {
     }
     if (type == 'capsule_failed') {
       return "We couldn't deliver your time capsule to ${commentText ?? 'someone'}.";
+    }
+    if (type == 'dna' && actor == null) {
+      return commentText ?? 'You have a new update.';
     }
     if (type == 'capsule_cancelled' && actor == null) {
       return 'A time capsule for you was cancelled: ${commentText ?? ''}';
