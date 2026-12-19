@@ -63,7 +63,7 @@ class _CaptionTextState extends State<CaptionText> {
       out.add(
         TextSpan(
           text: widget.text.substring(m.start, end),
-          style: const TextStyle(fontWeight: FontWeight.w700),
+          style: const TextStyle(fontWeight: FontWeight.w500),
           recognizer: r,
         ),
       );

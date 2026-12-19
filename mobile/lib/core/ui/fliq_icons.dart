@@ -55,7 +55,7 @@ class FliqIcon extends StatelessWidget {
     super.key,
     this.size = 26,
     this.color = Colors.white,
-    this.strokeWidth = 1.8,
+    this.strokeWidth = 2.0,
     this.filled = false,
     this.gradient,
     this.shadow = false,

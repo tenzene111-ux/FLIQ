@@ -437,8 +437,8 @@ class _BottomBar extends StatelessWidget {
                           button: true,
                           label: 'Create',
                           child: Container(
-                            width: 54,
-                            height: 40,
+                            width: 48,
+                            height: 42,
                             decoration: BoxDecoration(
                               gradient: const LinearGradient(
                                 begin: Alignment.topLeft,
@@ -489,7 +489,7 @@ class _BottomBar extends StatelessWidget {
                         : Avatar(
                             url: me!.avatarUrl,
                             name: me!.displayName,
-                            size: 28,
+                            size: 24,
                           ),
                     onTap: () => onTab(3),
                   ),
@@ -536,9 +536,15 @@ class _NavItem extends StatelessWidget {
         child: Opacity(opacity: active ? 1 : 0.8, child: avatar),
       );
     } else {
+      // Active: filled with the brand gradient; inactive: muted outline.
       mark = active
-          ? FliqIcon(glyph, gradient: fliqGlassGradient, strokeWidth: 2.2)
-          : FliqIcon(glyph, color: const Color(0x9EFFFFFF));
+          ? FliqIcon(
+              glyph,
+              size: 24,
+              gradient: fliqGlassGradient,
+              filled: glyph != FliqGlyph.discover,
+            )
+          : FliqIcon(glyph, size: 24, color: const Color(0xB3FFFFFF));
     }
     if (badge > 0) {
       mark = Badge(
