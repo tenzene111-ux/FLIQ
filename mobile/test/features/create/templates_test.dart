@@ -23,7 +23,7 @@ void main() {
     final a = photoClipArgs('p.jpg', 'out.mp4', 2);
     final g = a[a.indexOf('-filter_complex') + 1];
     expect(g, contains('zoompan='));
-    expect(g, contains('d=60:s=720x1280:fps=30'));
+    expect(g, contains('d=60:s=1080x1920:fps=30'));
     expect(a, contains('-an'));
   });
 

@@ -243,8 +243,8 @@ class EditDraft {
 
   String filterId = 'none';
 
-  /// Made at 1080x1920 (HD) instead of 720x1280.
-  bool hd = false;
+  /// Made at 1080x1920 (HD, the default) instead of 720x1280.
+  bool hd = true;
   int get width => hd ? 1080 : 720;
   int get height => hd ? 1920 : 1280;
 

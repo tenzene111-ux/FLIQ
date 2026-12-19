@@ -69,7 +69,8 @@ final videoEffects = <VideoEffect>[
       i,
       o,
       "crop=w=iw-40:h=ih-40:x='20+20*sin(t*37)':y='20+20*cos(t*29)',"
-      'scale=720:1280',
+      // Back to the size it was before the crop (720p or 1080p).
+      'scale=iw+40:ih+40',
     ),
   ),
   VideoEffect(

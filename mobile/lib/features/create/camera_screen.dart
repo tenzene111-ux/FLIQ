@@ -67,7 +67,7 @@ class _CameraScreenState extends State<CameraScreen>
   bool _front = true;
   bool _flash = false;
   bool _grid = false;
-  bool _hd = false;
+  bool _hd = true;
   double _zoom = 1;
   double _minZoom = 1;
   double _maxZoom = 1;
@@ -190,7 +190,8 @@ class _CameraScreenState extends State<CameraScreen>
     await old?.dispose();
     final controller = CameraController(
       description,
-      ResolutionPreset.high,
+      // 1080p, so HD videos are filmed in HD (high is only 720p).
+      ResolutionPreset.veryHigh,
       enableAudio: true,
       imageFormatGroup: faceFrameFormat,
     );

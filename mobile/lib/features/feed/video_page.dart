@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -865,9 +867,7 @@ class _VideoPageState extends State<VideoPage> {
   Widget _media() {
     if (v.isPhoto) {
       return PageView(
-        children: [
-          for (final url in v.photos) Image.network(url, fit: BoxFit.cover),
-        ],
+        children: [for (final url in v.photos) _PhotoSlide(url: url)],
       );
     }
     final p = _player;
@@ -1758,6 +1758,38 @@ class _FullScreenVideoState extends State<FullScreenVideo> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// One photo of a photo post, shown whole (not cropped and blown up to fill
+/// the screen), over a blurred copy of itself, like TikTok.
+class _PhotoSlide extends StatelessWidget {
+  const _PhotoSlide({required this.url});
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ImageFiltered(
+          imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          child: Image.network(
+            url,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.low,
+            errorBuilder: (_, _, _) => const ColoredBox(color: Colors.black),
+          ),
+        ),
+        const ColoredBox(color: Color(0x33000000)),
+        Image.network(
+          url,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.high,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        ),
+      ],
     );
   }
 }
