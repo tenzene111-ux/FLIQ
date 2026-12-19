@@ -104,6 +104,8 @@ model User {
   credentials        Credential[]              @relation("credentialHolder")
   vouchesGiven       CredentialVouch[]         @relation("voucher")
   proofShares        ProofShare[]
+  memoryItems        MemoryItem[]
+  memorySettings     MemorySettings?
   proofSettings      ProofSettings?
   revenueShares      RevenueShare[]
   copyrightClaims    CopyrightClaim[]          @relation("claimant")
@@ -1583,11 +1585,53 @@ model ProofFlag {
 }
 
 model ProofSettings {
-  userId            String  @id
+  userId           String  @id
   /// Show public credentials on the profile.
-  showOnProfile     Boolean @default(true)
+  showOnProfile    Boolean @default(true)
   /// Who sees who you've worked with: private | followers | public
-  collabVisibility  String  @default("private")
+  collabVisibility String  @default("private")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// FLIQ MEMORY: one thing from a person's own FLIQ history (a video they liked,
+/// saved, watched or posted, a comment they wrote, a chat message) written as
+/// searchable text. Only its owner can search it. `embedding` is the OpenAI
+/// embedding (float32 little-endian) when AI search is on.
+model MemoryItem {
+  id             String   @id @default(cuid())
+  userId         String
+  /// liked | saved | watched | posted | comment | message
+  source         String
+  /// The video, comment or message this is about.
+  refId          String
+  videoId        String?
+  conversationId String?
+  /// The other person (creator of the video, sender of the message).
+  personId       String?
+  text           String
+  happenedAt     DateTime
+  embedding      Bytes?
+  /// The person chose to forget it: kept only so it isn't added again.
+  forgotten      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, source, refId])
+  @@index([userId, happenedAt])
+}
+
+/// FLIQ MEMORY settings: off until the person turns it on.
+model MemorySettings {
+  userId        String    @id
+  enabled       Boolean   @default(false)
+  /// Sources the person allows: liked, saved, watched, posted, comment, message.
+  sources       String[]  @default(["liked", "saved", "watched", "posted", "comment"])
+  paused        Boolean   @default(false)
+  lastIndexedAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

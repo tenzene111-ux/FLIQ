@@ -90,6 +90,7 @@ jobs:
           PORT=54321 node scripts/test/fake-supabase-auth.mjs > fake-supabase.log 2>&1 &
           PORT=54322 node scripts/test/fake-cloudflare.mjs > fake-cloudflare.log 2>&1 &
           PORT=54323 node scripts/test/fake-fcm.mjs > fake-fcm.log 2>&1 &
+          PORT=54324 node scripts/test/fake-openai.mjs > fake-openai.log 2>&1 &
           FIREBASE_SERVICE_ACCOUNT="$(node scripts/test/fake-fcm.mjs --account)" npx next start -p 3000 > server.log 2>&1 &
           npx --yes wait-on@8 -t 60000 http-get://localhost:3000/login
       - name: API checks
@@ -109,7 +110,8 @@ jobs:
         working-directory: backend
         run: |
           npm run build
-          WEBSITE_URL=http://localhost:3000 PORT=4000 node dist/main.js > ../api.log 2>&1 &
+          # The API talks to the fake OpenAI, so FLIQ MEMORY's search by meaning is checked too.
+          OPENAI_API_KEY=sk-test OPENAI_API_BASE=http://localhost:54324/v1 WEBSITE_URL=http://localhost:3000 PORT=4000 node dist/main.js > ../api.log 2>&1 &
           npx --yes wait-on@8 -t 60000 http-get://localhost:4000/api/health
       - name: API gives the same answers as the website
         working-directory: backend
@@ -148,6 +150,10 @@ jobs:
         run: |
           WEBSITE=http://localhost:3000 node scripts/test/proof-check.mjs
           WEBSITE=http://localhost:4000 node scripts/test/proof-check.mjs
+      - name: Private search (FLIQ MEMORY), website by words and the API by meaning
+        run: |
+          WEBSITE=http://localhost:3000 node scripts/test/memory-check.mjs
+          EXPECT_AI=1 WEBSITE=http://localhost:4000 node scripts/test/memory-check.mjs
       - name: Server log
         if: failure()
         run: |
