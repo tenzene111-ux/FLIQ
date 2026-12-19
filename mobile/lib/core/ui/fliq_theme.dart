@@ -59,7 +59,7 @@ abstract final class FliqColors {
 abstract final class FliqSizes {
   static const radiusSm = 10.0;
   static const radius = 14.0;
-  static const radiusLg = 20.0;
+  static const radiusLg = 16.0;
   static const pad = 16.0;
   static const pill = 999.0;
 }
@@ -110,7 +110,7 @@ abstract final class FliqTheme {
         centerTitle: true,
         titleTextStyle: TextStyle(
           fontFamily: fontFamily,
-          fontSize: 17,
+          fontSize: 18,
           fontWeight: FontWeight.w700,
           color: Colors.white,
         ),
@@ -123,8 +123,8 @@ abstract final class FliqTheme {
           shape: rounded,
           textStyle: const TextStyle(
             fontFamily: fontFamily,
-            fontWeight: FontWeight.w700,
-            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            fontSize: 16,
           ),
         ),
       ),
@@ -137,6 +137,7 @@ abstract final class FliqTheme {
           textStyle: const TextStyle(
             fontFamily: fontFamily,
             fontWeight: FontWeight.w600,
+            fontSize: 15,
           ),
         ),
       ),

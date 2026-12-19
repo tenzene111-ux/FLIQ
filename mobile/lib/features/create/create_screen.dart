@@ -144,7 +144,7 @@ class _CreateScreenState extends State<CreateScreen> {
           const _Glow(FliqColors.cyan, left: -60, top: 560, size: 320),
           SafeArea(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [
                 _RecordCard(onRecord: _video, onLive: _live),
                 const SizedBox(height: 14),
@@ -182,12 +182,10 @@ class _CreateScreenState extends State<CreateScreen> {
                 ),
                 const SizedBox(height: 26),
                 const Text(
-                  'MORE WAYS TO CREATE',
+                  'More ways to create',
                   style: TextStyle(
-                    color: FliqColors.muted,
-                    fontSize: 11,
+                    fontSize: 18,
                     fontWeight: FontWeight.w700,
-                    letterSpacing: 1.6,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -259,7 +257,7 @@ class _Glass extends StatelessWidget {
     super.key,
     required this.child,
     required this.onTap,
-    this.radius = 22,
+    this.radius = 16,
     this.padding = const EdgeInsets.all(16),
     this.height,
   });
@@ -368,12 +366,12 @@ class _RecordCard extends StatelessWidget {
           const Spacer(),
           const Text(
             'Record video',
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 2),
           const Text(
             'Tap to open the camera, or upload clips',
-            style: TextStyle(color: FliqColors.muted, fontSize: 13),
+            style: TextStyle(color: FliqColors.muted, fontSize: 12),
           ),
         ],
       ),
@@ -396,7 +394,7 @@ class _Shortcut extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _Glass(
-      radius: 18,
+      radius: 16,
       padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 6),
       onTap: onTap,
       child: Column(
@@ -432,7 +430,7 @@ class _MoreRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _Glass(
-      radius: 18,
+      radius: 16,
       padding: const EdgeInsets.all(14),
       onTap: onTap,
       child: Row(
@@ -446,13 +444,13 @@ class _MoreRow extends StatelessWidget {
                 Text(
                   title,
                   style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
                 Text(
                   subtitle,
-                  style: const TextStyle(color: FliqColors.muted, fontSize: 11),
+                  style: const TextStyle(color: FliqColors.muted, fontSize: 12),
                 ),
               ],
             ),
