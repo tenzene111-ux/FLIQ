@@ -7,6 +7,7 @@ import { AppModule } from './app.module.js';
 import { websiteProxy } from './proxy/website-proxy.js';
 import { deliverDueScheduled, wipeExpiredMessages } from './core/messaging.js';
 import { releaseDueCapsules } from './core/capsules.js';
+import { indexDueUsers } from './core/memory.js';
 
 export async function createApp() {
   const websiteUrl = process.env.WEBSITE_URL;
@@ -45,4 +46,10 @@ if (process.env.NODE_ENV !== 'test') {
       console.warn('Message timers failed:', err instanceof Error ? err.message : err),
     );
   }, 30_000).unref();
+
+  // Every minute: add new history to the private search index of people who
+  // turned on FLIQ MEMORY (and embed it when OpenAI is set up).
+  setInterval(() => {
+    indexDueUsers().catch((err) => console.warn('Memory indexing failed:', err instanceof Error ? err.message : err));
+  }, 60_000).unref();
 }

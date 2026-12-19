@@ -58,7 +58,7 @@ async function callModeration(input: ModerationInput[]): Promise<Verdict> {
   const key = process.env.OPENAI_API_KEY;
   if (!key || input.length === 0) return { verdict: "allow" };
   try {
-    const res = await fetch("https://api.openai.com/v1/moderations", {
+    const res = await fetch(`${(process.env.OPENAI_API_BASE ?? "https://api.openai.com/v1").replace(/\/$/, "")}/moderations`, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({ model: "omni-moderation-latest", input }),

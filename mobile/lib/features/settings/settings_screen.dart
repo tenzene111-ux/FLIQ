@@ -12,6 +12,7 @@ import '../../core/ui/fliq_theme.dart';
 import '../dna/dna_inbox_screen.dart';
 import '../creator/creator_screen.dart' show CreatorScreen, openOnWebsite;
 import '../profile/profile_screen.dart';
+import '../memory/memory_screen.dart';
 import 'edit_profile_screen.dart';
 import 'screen_time.dart';
 import 'settings_pages.dart';
@@ -131,6 +132,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.hourglass_bottom_rounded,
             label: 'Screen Time',
             onTap: () => _push(const ScreenTimeScreen()),
+          ),
+          _Row(
+            key: const Key('settings_memory'),
+            icon: Icons.manage_search,
+            label: 'FLIQ Memory',
+            onTap: () => _push(const MemoryScreen()),
           ),
           _Row(
             key: const Key('settings_proof'),

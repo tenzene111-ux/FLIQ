@@ -13,6 +13,7 @@ import '../feed/video_grid.dart';
 import '../feed/video_pager_screen.dart';
 import '../profile/profile_screen.dart';
 import '../sounds/sound_screen.dart';
+import '../memory/memory_screen.dart';
 import 'discover_screen.dart' show HashtagTile;
 import 'video_list_screen.dart';
 
@@ -83,8 +84,17 @@ class _SearchScreenState extends State<SearchScreen> {
       backgroundColor: FliqColors.background,
       appBar: AppBar(
         titleSpacing: 0,
+        actions: [
+          IconButton(
+            key: const Key('search_memory'),
+            tooltip: 'Search your memory',
+            icon: const Icon(Icons.manage_search),
+            onPressed: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const MemoryScreen())),
+          ),
+        ],
         title: Padding(
-          padding: const EdgeInsets.only(right: 16),
+          padding: const EdgeInsets.only(right: 4),
           child: TextField(
             key: const Key('search_field'),
             controller: _query,
