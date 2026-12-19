@@ -1494,6 +1494,10 @@ class _EditorScreenState extends State<EditorScreen> {
       }
       if (!mounted) return;
       setState(() => _busy = null);
+      // The local draft is only deleted once the background upload has gone
+      // through, so a failed post can still be opened from Drafts.
+      final store = draftStoreOf(context);
+      final draftId = _draftId;
       final status = await Navigator.of(context).push<String>(
         MaterialPageRoute(
           builder: (_) => PostScreen.video(
@@ -1504,17 +1508,12 @@ class _EditorScreenState extends State<EditorScreen> {
             onPosted: widget.session?.isOwner == true
                 ? widget.session!.publish
                 : null,
+            afterPost: draftId == null ? null : () => store.delete(draftId),
           ),
         ),
       );
       if (status != null && mounted) {
-        final id = _draftId;
-        if (id != null) {
-          try {
-            await draftStoreOf(context).delete(id);
-          } catch (_) {}
-        }
-        if (mounted) Navigator.of(context).pop(status);
+        Navigator.of(context).pop(status);
       } else if (mounted) {
         setState(() => _playing = true);
         await _restart();

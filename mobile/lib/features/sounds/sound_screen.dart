@@ -8,6 +8,7 @@ import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/fliq_widgets.dart';
 import '../create/camera_screen.dart';
 import '../create/edit_draft.dart';
+import '../create/post_queue.dart' show kPostQueued;
 import '../feed/format.dart';
 import '../feed/video_grid.dart';
 import '../feed/video_pager_screen.dart';
@@ -70,7 +71,7 @@ class _SoundScreenState extends State<SoundScreen> {
         builder: (_) => CameraScreen(sound: s),
       ),
     );
-    if (status != null && mounted) {
+    if (status != null && status != kPostQueued && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(

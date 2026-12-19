@@ -6,15 +6,16 @@ import 'package:provider/provider.dart';
 
 import '../../core/data/uploads_api.dart';
 import '../../core/networking/api_client.dart';
-import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/fliq_widgets.dart';
 import 'edit_draft.dart';
 import 'editor_screen.dart' show dataUrlOf;
+import 'post_queue.dart';
 
 /// The last step, like the website's post page: caption, cover, who can
 /// watch, comments / duet / stitch / downloads, then Post or save to Drafts.
-/// Pops with the post's status ("published", "draft" or "processing").
+/// Post and Drafts hand the upload to the [PostQueue] and pop with
+/// [kPostQueued] straight away; the upload carries on in the background.
 class PostScreen extends StatefulWidget {
   const PostScreen.video({
     super.key,
@@ -23,6 +24,7 @@ class PostScreen extends StatefulWidget {
     this.coverPath,
     this.draft,
     this.onPosted,
+    this.afterPost,
   }) : photos = const [];
 
   const PostScreen.photos({super.key, required this.photos})
@@ -30,7 +32,8 @@ class PostScreen extends StatefulWidget {
       seconds = 0,
       coverPath = null,
       draft = null,
-      onPosted = null;
+      onPosted = null,
+      afterPost = null;
 
   final String? videoPath;
   final double seconds;
@@ -41,6 +44,10 @@ class PostScreen extends StatefulWidget {
   /// Called with the new video's id once it's created (shared projects
   /// link it to the project).
   final Future<void> Function(String videoId)? onPosted;
+
+  /// Runs once the background upload has gone through (the editor deletes
+  /// the local draft here, so a failed post can still be opened again).
+  final Future<void> Function()? afterPost;
 
   bool get isPhoto => videoPath == null;
 
@@ -56,10 +63,7 @@ class _PostScreenState extends State<PostScreen> {
   bool _duet = true;
   bool _stitch = true;
   bool _download = true;
-  bool _busy = false;
-  bool _processing = false;
-  double _progress = 0;
-  String? _error;
+  bool _submitted = false;
   late final List<XFile> _photos = List.of(widget.photos);
 
   @override
@@ -84,39 +88,38 @@ class _PostScreenState extends State<PostScreen> {
     return 'image/jpeg';
   }
 
-  Future<void> _submit({required bool draft}) async {
-    setState(() {
-      _busy = true;
-      _processing = false;
-      _progress = 0;
-      _error = null;
-    });
+  /// Hands the post to the [PostQueue] and closes: the upload (and the wait
+  /// for Cloudflare) carries on in the background while the person goes
+  /// back to the app, and a chip on the home screen shows how it's going.
+  void _submit({required bool draft}) {
+    if (_submitted) return;
+    _submitted = true;
     final uploads = context.read<UploadsApi>();
+    final queue = context.read<PostQueue>();
     final d = widget.draft;
-    try {
-      final options = PostOptions(
-        caption: _caption.text.trim(),
-        location: _location.text.trim(),
-        privacy: _privacy,
-        allowComments: _comments,
-        allowDuet: _duet,
-        allowStitch: _stitch,
-        allowDownload: _download,
-        draft: draft,
-        soundId: d?.sound?.id,
-        duetOfId: d?.duetOf?.videoId,
-        stitchOfId: d?.stitchOf?.videoId,
-        replyToCommentId: d?.replyTo?.commentId,
-        poll: d?.poll?.toJson(),
-        captions: d?.finalCaptions ?? const [],
-        coverDataUrl: widget.coverPath == null
-            ? null
-            : await dataUrlOf(widget.coverPath!, 'image/jpeg'),
-      );
-      final String status;
-      if (widget.isPhoto) {
+    final coverPath = widget.coverPath;
+    final options = PostOptions(
+      caption: _caption.text.trim(),
+      location: _location.text.trim(),
+      privacy: _privacy,
+      allowComments: _comments,
+      allowDuet: _duet,
+      allowStitch: _stitch,
+      allowDownload: _download,
+      draft: draft,
+      soundId: d?.sound?.id,
+      duetOfId: d?.duetOf?.videoId,
+      stitchOfId: d?.stitchOf?.videoId,
+      replyToCommentId: d?.replyTo?.commentId,
+      poll: d?.poll?.toJson(),
+      captions: d?.finalCaptions ?? const [],
+    );
+    final PostRunner run;
+    if (widget.isPhoto) {
+      final photos = List.of(_photos);
+      run = (onProgress, _) async {
         final files = <UploadFile>[];
-        for (final p in _photos) {
+        for (final p in photos) {
           files.add(
             UploadFile(
               name: p.name,
@@ -126,64 +129,59 @@ class _PostScreenState extends State<PostScreen> {
             ),
           );
         }
-        status = await uploads.postPhotos(
+        return uploads.postPhotos(
           photos: files,
           options: options,
-          onProgress: (f) {
-            if (mounted) setState(() => _progress = f);
-          },
+          onProgress: onProgress,
         );
-      } else {
-        final file = File(widget.videoPath!);
-        status = await uploads.postVideo(
+      };
+    } else {
+      final path = widget.videoPath!;
+      final seconds = widget.seconds.round().clamp(1, 600);
+      final onPosted = widget.onPosted;
+      run = (onProgress, onProcessing) async {
+        final file = File(path);
+        final withCover = coverPath == null
+            ? options
+            : options.copyWith(
+                coverDataUrl: await dataUrlOf(coverPath, 'image/jpeg'),
+              );
+        return uploads.postVideo(
           file: UploadFile(
             name: 'video.mp4',
             contentType: 'video/mp4',
             length: await file.length(),
             open: file.openRead,
           ),
-          caption: options.caption,
-          options: options,
-          durationSeconds: widget.seconds.round().clamp(1, 600),
-          onProgress: (f) {
-            if (mounted) setState(() => _progress = f);
-          },
-          onProcessing: () {
-            if (mounted) setState(() => _processing = true);
-          },
-          onPosted: widget.onPosted,
+          caption: withCover.caption,
+          options: withCover,
+          durationSeconds: seconds,
+          onProgress: onProgress,
+          onProcessing: onProcessing,
+          onPosted: onPosted,
         );
-      }
-      if (mounted) Navigator.of(context).pop(status);
-    } on ApiException catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = e.message;
-        });
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = "Couldn't post. Check your connection and try again.";
-        });
-      }
+      };
     }
+    queue.add(
+      PostJob(
+        run: run,
+        coverPath: widget.isPhoto
+            ? (_photos.isEmpty ? null : _photos.first.path)
+            : coverPath,
+        isPhoto: widget.isPhoto,
+        isDraft: draft,
+        afterPost: widget.afterPost,
+      ),
+    );
+    Navigator.of(context).pop(kPostQueued);
   }
 
   @override
   Widget build(BuildContext context) {
     final d = widget.draft;
-    return PopScope(
-      canPop: !_busy,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Post'),
-          leading: _busy ? const SizedBox() : const BackButton(),
-        ),
-        body: SafeArea(child: _busy ? _progressView() : _form(d)),
-      ),
+    return Scaffold(
+      appBar: AppBar(title: const Text('Post')),
+      body: SafeArea(child: _form(d)),
     );
   }
 
@@ -301,14 +299,6 @@ class _PostScreenState extends State<PostScreen> {
                 _download,
                 (v) => setState(() => _download = v),
               ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    _error!,
-                    style: const TextStyle(color: FliqColors.danger),
-                  ),
-                ),
             ],
           ),
         ),
@@ -465,41 +455,4 @@ class _PostScreenState extends State<PostScreen> {
     activeTrackColor: FliqColors.magenta,
     onChanged: onChanged,
   );
-
-  Widget _progressView() {
-    return Padding(
-      padding: const EdgeInsets.all(32),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            _processing
-                ? 'Finishing your video…'
-                : 'Uploading ${(_progress * 100).round()}%',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 16),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(99),
-            child: LinearProgressIndicator(
-              value: _processing ? null : _progress,
-              minHeight: 6,
-              color: FliqColors.magenta,
-              backgroundColor: Colors.white12,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _processing
-                ? 'Cloudflare is preparing it for smooth playback. This usually takes under a minute.'
-                : 'Keep FLIQ open until the upload finishes.',
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: FliqColors.muted),
-          ),
-        ],
-      ),
-    );
-  }
 }

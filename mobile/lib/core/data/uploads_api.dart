@@ -51,6 +51,25 @@ class PostOptions {
   /// Auto captions for the finished video (shown to viewers).
   final List<CaptionSegment> captions;
 
+  /// The same options with a cover added (made just before uploading).
+  PostOptions copyWith({String? coverDataUrl}) => PostOptions(
+    caption: caption,
+    privacy: privacy,
+    allowComments: allowComments,
+    allowDuet: allowDuet,
+    allowStitch: allowStitch,
+    allowDownload: allowDownload,
+    draft: draft,
+    soundId: soundId,
+    duetOfId: duetOfId,
+    stitchOfId: stitchOfId,
+    replyToCommentId: replyToCommentId,
+    poll: poll,
+    coverDataUrl: coverDataUrl ?? this.coverDataUrl,
+    captions: captions,
+    location: location,
+  );
+
   Map<String, String> get fields => {
     'caption': caption,
     'privacy': privacy,
