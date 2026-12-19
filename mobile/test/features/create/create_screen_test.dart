@@ -155,7 +155,7 @@ void main() {
       (r) => result = r,
     );
 
-    expect(find.text('What do you want to create?'), findsOneWidget);
+    expect(find.text('Record video'), findsOneWidget);
     await tester.tap(find.byKey(const Key('create_video')));
     await _settle(tester);
 

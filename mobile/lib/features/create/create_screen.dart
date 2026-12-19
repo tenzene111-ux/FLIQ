@@ -1,6 +1,8 @@
 import '../cocreate/co_projects_screen.dart';
 import '../future/future_screen.dart';
 
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -9,6 +11,7 @@ import '../../core/ui/fliq_theme.dart';
 import '../live/live_list_screen.dart';
 import 'camera_screen.dart';
 import 'create_tools.dart';
+import 'drafts.dart';
 import 'drafts_screen.dart';
 import 'edit_draft.dart';
 import 'post_screen.dart';
@@ -21,9 +24,11 @@ typedef PickPhotos = Future<List<XFile>> Function();
 
 Future<List<XFile>> _pickPhotos() => ImagePicker().pickMultiImage(limit: 35);
 
-/// "What do you want to create?", as on the website: Video, Photo or LIVE.
+/// "What do you want to create?": the Glass look. A big Record card with a
+/// Go LIVE pill, shortcuts for Photo, Templates and Drafts, then "More ways to
+/// create" (Create together, Time capsule, and new features as they land).
 /// Pops with the post's status once something is posted.
-class CreateScreen extends StatelessWidget {
+class CreateScreen extends StatefulWidget {
   const CreateScreen({
     super.key,
     this.pickVideo,
@@ -33,24 +38,46 @@ class CreateScreen extends StatelessWidget {
   final PickVideo? pickVideo;
   final PickPhotos pickPhotos;
 
-  Future<void> _video(BuildContext context) async {
+  @override
+  State<CreateScreen> createState() => _CreateScreenState();
+}
+
+class _CreateScreenState extends State<CreateScreen> {
+  int _draftCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _countDrafts();
+  }
+
+  Future<void> _countDrafts() async {
+    try {
+      final list = await draftStoreOf(context).list();
+      if (mounted) setState(() => _draftCount = list.length);
+    } catch (_) {
+      // No drafts folder yet: no number on the Drafts button.
+    }
+  }
+
+  Future<void> _video() async {
     final status = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => pickVideo == null
+        builder: (_) => widget.pickVideo == null
             ? const CameraScreen()
-            : CameraScreen(pickVideo: pickVideo!),
+            : CameraScreen(pickVideo: widget.pickVideo!),
       ),
     );
-    if (status != null && context.mounted) Navigator.of(context).pop(status);
+    if (status != null && mounted) Navigator.of(context).pop(status);
   }
 
-  Future<void> _photos(BuildContext context) async {
+  Future<void> _photos() async {
     final List<XFile> photos;
     try {
-      photos = await pickPhotos();
+      photos = await widget.pickPhotos();
     } catch (_) {
-      if (context.mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -61,36 +88,44 @@ class CreateScreen extends StatelessWidget {
       }
       return;
     }
-    if (photos.isEmpty || !context.mounted) return;
+    if (photos.isEmpty || !mounted) return;
     final status = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => PostScreen.photos(photos: photos)),
     );
-    if (status != null && context.mounted) Navigator.of(context).pop(status);
+    if (status != null && mounted) Navigator.of(context).pop(status);
   }
 
-  Future<void> _templates(BuildContext context) async {
+  Future<void> _templates() async {
     final status = await Navigator.of(
       context,
     ).push<String>(MaterialPageRoute(builder: (_) => const TemplatesScreen()));
-    if (status != null && context.mounted) Navigator.of(context).pop(status);
+    if (status != null && mounted) Navigator.of(context).pop(status);
   }
 
-  Future<void> _drafts(BuildContext context) async {
+  Future<void> _drafts() async {
     final status = await Navigator.of(context)
         .push<String>(MaterialPageRoute(builder: (_) => const DraftsScreen()));
-    if (status != null && context.mounted) Navigator.of(context).pop(status);
+    if (status != null && mounted) Navigator.of(context).pop(status);
+    _countDrafts();
   }
 
-  void _live(BuildContext context) {
+  void _live() {
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => const LiveListScreen(isVisible: true)),
     );
   }
 
+  void _open(Widget screen) =>
+      Navigator.of(context)
+          .push(MaterialPageRoute<void>(builder: (_) => screen));
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: FliqColors.background,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
+        backgroundColor: Colors.transparent,
         automaticallyImplyLeading: false,
         centerTitle: true,
         title: const Text('Create'),
@@ -102,84 +137,113 @@ class CreateScreen extends StatelessWidget {
           ),
         ],
       ),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 48),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+      body: Stack(
+        children: [
+          const _Glow(FliqColors.purple, left: -120, top: 40, size: 380),
+          const _Glow(FliqColors.pink, left: 180, top: 260, size: 340),
+          const _Glow(FliqColors.cyan, left: -60, top: 560, size: 320),
+          SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
               children: [
-                const Text(
-                  'What do you want to create?',
-                  style: TextStyle(color: FliqColors.muted, fontSize: 14),
-                ),
-                const SizedBox(height: 18),
-                _Option(
-                  key: const Key('create_video'),
-                  icon: Icons.videocam_outlined,
-                  title: 'Video',
-                  subtitle: 'Record a new video or upload existing clips',
-                  cta: 'Record',
-                  onTap: () => _video(context),
-                ),
-                _Option(
-                  key: const Key('create_photo'),
-                  icon: Icons.photo_camera_outlined,
-                  title: 'Photo',
-                  subtitle: 'Select images from your gallery',
-                  cta: 'Create',
-                  onTap: () => _photos(context),
-                ),
-                _Option(
-                  key: const Key('create_templates'),
-                  icon: Icons.auto_awesome_mosaic_outlined,
-                  title: 'Templates',
-                  subtitle: 'Drop in photos or clips for a ready-made video',
-                  cta: 'Browse',
-                  onTap: () => _templates(context),
-                ),
-                _Option(
-                  key: const Key('create_drafts'),
-                  icon: Icons.bookmarks_outlined,
-                  title: 'Drafts',
-                  subtitle: 'Keep editing videos you saved',
-                  cta: 'Open',
-                  onTap: () => _drafts(context),
-                ),
-                _Option(
-                  key: const Key('create_future'),
-                  icon: Icons.hourglass_top_rounded,
-                  title: 'Time capsule',
-                  subtitle:
-                      'Seal a video, photo or note to open on a future date',
-                  cta: 'Open',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const FutureScreen(),
+                _RecordCard(onRecord: _video, onLive: _live),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _Shortcut(
+                        key: const Key('create_photo'),
+                        icon: Icons.photo_camera_outlined,
+                        label: 'Photo',
+                        onTap: _photos,
+                      ),
                     ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _Shortcut(
+                        key: const Key('create_templates'),
+                        icon: Icons.auto_awesome_mosaic_outlined,
+                        label: 'Templates',
+                        onTap: _templates,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _Shortcut(
+                        key: const Key('create_drafts'),
+                        icon: Icons.bookmarks_outlined,
+                        label: _draftCount > 0
+                            ? 'Drafts · $_draftCount'
+                            : 'Drafts',
+                        onTap: _drafts,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 26),
+                const Text(
+                  'MORE WAYS TO CREATE',
+                  style: TextStyle(
+                    color: FliqColors.muted,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.6,
                   ),
                 ),
-                _Option(
+                const SizedBox(height: 10),
+                _MoreRow(
                   key: const Key('create_together'),
                   icon: Icons.groups_2_outlined,
                   title: 'Create together',
-                  subtitle: 'Edit one video with friends, with comments, versions and shared credit',
-                  cta: 'Open',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const CoProjectsScreen(),
-                    ),
-                  ),
+                  subtitle: 'Edit one video with friends, with shared credit',
+                  onTap: () => _open(const CoProjectsScreen()),
                 ),
-                _Option(
-                  key: const Key('create_live'),
-                  icon: Icons.sensors,
-                  title: 'LIVE',
-                  subtitle: 'Start a live broadcast for your followers',
-                  cta: 'Go LIVE',
-                  danger: true,
-                  onTap: () => _live(context),
+                const SizedBox(height: 10),
+                _MoreRow(
+                  key: const Key('create_future'),
+                  icon: Icons.hourglass_top_rounded,
+                  title: 'Time capsule',
+                  subtitle: 'Seal a video, photo or note until a future date',
+                  onTap: () => _open(const FutureScreen()),
                 ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A soft coloured light behind the glass.
+class _Glow extends StatelessWidget {
+  const _Glow(
+    this.color, {
+    required this.left,
+    required this.top,
+    required this.size,
+  });
+
+  final Color color;
+  final double left;
+  final double top;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      left: left,
+      top: top,
+      child: IgnorePointer(
+        child: Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: RadialGradient(
+              colors: [
+                color.withValues(alpha: 0.5),
+                color.withValues(alpha: 0),
               ],
             ),
           ),
@@ -189,90 +253,212 @@ class CreateScreen extends StatelessWidget {
   }
 }
 
-class _Option extends StatelessWidget {
-  const _Option({
+/// Frosted see-through panel.
+class _Glass extends StatelessWidget {
+  const _Glass({
+    super.key,
+    required this.child,
+    required this.onTap,
+    this.radius = 22,
+    this.padding = const EdgeInsets.all(16),
+    this.height,
+  });
+
+  final Widget child;
+  final VoidCallback onTap;
+  final double radius;
+  final EdgeInsets padding;
+  final double? height;
+
+  @override
+  Widget build(BuildContext context) {
+    final shape = BorderRadius.circular(radius);
+    return ClipRRect(
+      borderRadius: shape,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: Material(
+          type: MaterialType.transparency,
+          child: Ink(
+            height: height,
+            decoration: BoxDecoration(
+              borderRadius: shape,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Colors.white.withValues(alpha: 0.14),
+                  Colors.white.withValues(alpha: 0.04),
+                ],
+              ),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+            ),
+            child: InkWell(
+              borderRadius: shape,
+              onTap: onTap,
+              child: Padding(padding: padding, child: child),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RecordCard extends StatelessWidget {
+  const _RecordCard({required this.onRecord, required this.onLive});
+
+  final VoidCallback onRecord;
+  final VoidCallback onLive;
+
+  @override
+  Widget build(BuildContext context) {
+    return _Glass(
+      key: const Key('create_video'),
+      height: 190,
+      onTap: onRecord,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: FliqColors.brandDiagonal,
+                ),
+                child: const Icon(
+                  Icons.videocam_rounded,
+                  color: Colors.white,
+                  size: 30,
+                ),
+              ),
+              const Spacer(),
+              Material(
+                color: FliqColors.danger,
+                shape: const StadiumBorder(),
+                child: InkWell(
+                  key: const Key('create_live'),
+                  customBorder: const StadiumBorder(),
+                  onTap: onLive,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.sensors, size: 16, color: Colors.white),
+                        SizedBox(width: 5),
+                        Text(
+                          'Go LIVE',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Spacer(),
+          const Text(
+            'Record video',
+            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'Tap to open the camera, or upload clips',
+            style: TextStyle(color: FliqColors.muted, fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Shortcut extends StatelessWidget {
+  const _Shortcut({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return _Glass(
+      radius: 18,
+      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 6),
+      onTap: onTap,
+      child: Column(
+        children: [
+          Icon(icon, color: Colors.white, size: 26),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MoreRow extends StatelessWidget {
+  const _MoreRow({
     super.key,
     required this.icon,
     required this.title,
     required this.subtitle,
-    required this.cta,
     required this.onTap,
-    this.danger = false,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
-  final String cta;
   final VoidCallback onTap;
-  final bool danger;
 
   @override
   Widget build(BuildContext context) {
-    final accent = danger ? FliqColors.danger : FliqColors.cyan;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Material(
-        color: FliqColors.surface2,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: FliqColors.border),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Row(
+    return _Glass(
+      radius: 18,
+      padding: const EdgeInsets.all(14),
+      onTap: onTap,
+      child: Row(
+        children: [
+          Icon(icon, color: FliqColors.cyan, size: 24),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Container(
-                  width: 54,
-                  height: 54,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    color: danger
-                        ? FliqColors.danger.withValues(alpha: 0.15)
-                        : null,
-                    gradient: danger ? null : FliqColors.brandSoft,
-                  ),
-                  child: Icon(icon, color: accent, size: 26),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w700,
-                          fontSize: 16,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: const TextStyle(
-                          color: FliqColors.muted2,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
                 Text(
-                  cta,
-                  style: TextStyle(
-                    color: accent,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
+                  title,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
                   ),
+                ),
+                Text(
+                  subtitle,
+                  style: const TextStyle(color: FliqColors.muted, fontSize: 11),
                 ),
               ],
             ),
           ),
-        ),
+          const Icon(Icons.chevron_right, color: FliqColors.muted2),
+        ],
       ),
     );
   }
