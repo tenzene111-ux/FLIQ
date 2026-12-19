@@ -133,6 +133,7 @@ const NOTIFICATION_TEXT: Record<string, (c: string) => string> = {
   capsule_cancelled: (c) => `cancelled a time capsule: ${c}`,
   dna: (c) => c,
   cocreate: (c) => c,
+  proof: (c) => c,
 };
 
 /** Builds and sends the push for a saved notification or message. */
@@ -150,7 +151,7 @@ export async function pushForRow(kind: "notification" | "message", id: string) {
         ? `Your time capsule is open: ${n.commentText ?? ""}`
         : n.type === "capsule_failed"
           ? `We couldn't deliver your time capsule to ${n.commentText ?? "someone"}.`
-          : n.type === "dna" && !n.actor
+          : (n.type === "dna" || n.type === "proof") && !n.actor
             ? n.commentText || "You have a new update."
             : n.type === "capsule_cancelled" && !n.actor
             ? `A time capsule for you was cancelled: ${n.commentText ?? ""}`

@@ -1,3 +1,5 @@
+import '../proof/profile_proof.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -384,6 +386,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ),
                 ProfileCapsulesChip(username: p.user.username),
+                ProfileProofChip(username: p.user.username, isMe: p.isOwn),
               ],
             ),
           ),

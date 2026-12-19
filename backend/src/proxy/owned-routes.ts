@@ -87,6 +87,7 @@ const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   [['GET', 'POST'], /^\/api\/admin\/dna\/[^?]+$/],
   // FLIQ CO-CREATE shared projects.
   [['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], /^\/api\/cocreate(?:\/[^?]*)?$/],
+  [['GET', 'POST', 'PATCH', 'DELETE'], /^\/api\/proof(?:\/[^?]*)?$/],
   // The sound library and Favorites (uploading a sound stays on the website).
   [['GET'], /^\/api\/sounds$/],
   [['GET'], new RegExp(`^/api/sounds/${SEGMENT}$`)],
