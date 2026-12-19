@@ -183,10 +183,7 @@ class _CreateScreenState extends State<CreateScreen> {
                 const SizedBox(height: 26),
                 const Text(
                   'More ways to create',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 10),
                 _MoreRow(
