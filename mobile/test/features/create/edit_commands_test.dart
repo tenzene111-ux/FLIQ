@@ -144,7 +144,10 @@ void main() {
       ..soundPath = 'sound.m4a'
       ..soundStart = 12;
     final args = exportArgs(d, 'out.mp4');
-    expect(args, containsAllInOrder(['-stream_loop', '-1', '-i', 'sound.m4a']));
+    expect(
+      args,
+      containsAllInOrder(['-stream_loop', '-1', '-i', 'sound.m4a']),
+    );
     final graph = args[args.indexOf('-filter_complex') + 1];
     expect(graph, contains('atrim=14.000:20.000'));
     expect(graph, isNot(contains('afade')));
