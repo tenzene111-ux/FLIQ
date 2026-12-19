@@ -10,14 +10,24 @@ const check = (ok, what) => {
 };
 const json = async (res) => res.json().catch(() => ({}));
 
+// The website allows 20 sign-ins a minute, and the earlier checks in CI use
+// some of them, so wait and try again when sign-in is busy.
 async function signIn(identifier) {
-  const res = await fetch(`${WEBSITE}/api/auth/login`, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-fliq-client": "mobile" },
-    body: JSON.stringify({ identifier, password: "Password123!" }),
-  });
-  const data = await json(res);
-  return { auth: { authorization: `Bearer ${data.token}` }, user: data.user };
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const res = await fetch(`${WEBSITE}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-fliq-client": "mobile" },
+      body: JSON.stringify({ identifier, password: "Password123!" }),
+    });
+    if (res.status === 429) {
+      await new Promise((r) => setTimeout(r, 10_000));
+      continue;
+    }
+    const data = await json(res);
+    if (!data.token) throw new Error(`Couldn't sign in as ${identifier} (${res.status})`);
+    return { auth: { authorization: `Bearer ${data.token}` }, user: data.user };
+  }
+  throw new Error(`Sign-in stayed busy for ${identifier}`);
 }
 const { auth, user } = await signIn("demo@fliq.app");
 const other = await signIn("ava@fliq.app");
