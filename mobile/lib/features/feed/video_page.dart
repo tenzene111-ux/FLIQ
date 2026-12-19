@@ -1166,7 +1166,7 @@ class _VideoPageState extends State<VideoPage> {
                 style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.w600,
-                  fontSize: 15,
+                  fontSize: 16,
                   shadows: shadow,
                 ),
               ),
@@ -1263,8 +1263,8 @@ class _VideoPageState extends State<VideoPage> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w400,
                       ),
                     ),
                   ),
@@ -1295,7 +1295,7 @@ class _VideoPageState extends State<VideoPage> {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 13,
+                      fontSize: 12,
                       shadows: shadow,
                     ),
                   ),
@@ -1337,7 +1337,7 @@ class _RailButton extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget i = FliqIcon(
       glyph,
-      size: 31,
+      size: 30,
       color: color,
       filled: filled,
       gradient: gradient,
@@ -1373,7 +1373,7 @@ class _RailButton extends StatelessWidget {
                     formatCount(n),
                     style: const TextStyle(
                       color: Colors.white,
-                      fontSize: 12.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       shadows: [Shadow(blurRadius: 6, color: Colors.black54)],
                     ),

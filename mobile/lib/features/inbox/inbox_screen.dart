@@ -18,6 +18,7 @@ import '../stories/story_tray.dart';
 import '../profile/profile_screen.dart';
 import 'inbox_organise.dart';
 import '../discover/search_screen.dart';
+import '../../core/ui/fliq_icons.dart';
 import '../../core/ui/fliq_widgets.dart';
 import '../../core/ui/fliq_theme.dart';
 
@@ -227,7 +228,7 @@ class _InboxScreenState extends State<InboxScreen>
                     child: Text(
                       'Inbox',
                       style: TextStyle(
-                        fontSize: 26,
+                        fontSize: 24,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -235,13 +236,13 @@ class _InboxScreenState extends State<InboxScreen>
                   IconButton(
                     key: const Key('inbox_search'),
                     tooltip: 'Search messages',
-                    icon: const Icon(Icons.search_rounded, size: 26),
+                    icon: const FliqIcon(FliqGlyph.search, size: 24),
                     onPressed: () => _push(const MessageSearchScreen()),
                   ),
                   IconButton(
                     key: const Key('new_message_button'),
                     tooltip: 'New message',
-                    icon: const Icon(Icons.edit_square, size: 26),
+                    icon: const Icon(Icons.edit_outlined, size: 24),
                     onPressed: _newMenu,
                   ),
                 ],
@@ -465,6 +466,7 @@ class _InboxScreenState extends State<InboxScreen>
               n.sentence,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w400),
             ),
             subtitle: Text(
               timeAgo(n.createdAt),

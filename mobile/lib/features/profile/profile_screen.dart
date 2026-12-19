@@ -201,7 +201,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             IconButton(
               key: const Key('profile_qr'),
               tooltip: 'FLIQ code',
-              icon: const Icon(Icons.qr_code_2_rounded, size: 26),
+              icon: const Icon(Icons.qr_code_2_rounded, size: 24),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => ProfileQrScreen(
@@ -216,7 +216,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             IconButton(
               key: const Key('creator_tools_button'),
               tooltip: 'Creator tools',
-              icon: const Icon(Icons.bar_chart_rounded, size: 28),
+              icon: const Icon(Icons.bar_chart_rounded, size: 24),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const CreatorScreen()),
               ),
@@ -225,7 +225,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             IconButton(
               key: const Key('settings_button'),
               tooltip: 'Settings',
-              icon: const Icon(Icons.settings_outlined, size: 28),
+              icon: const Icon(Icons.settings_outlined, size: 24),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
               ),
@@ -234,7 +234,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             IconButton(
               key: const Key('profile_more'),
               tooltip: 'More',
-              icon: const Icon(Icons.more_horiz, size: 28),
+              icon: const Icon(Icons.more_horiz, size: 24),
               onPressed: () => showUserSafetySheet(
                 context,
                 userId: p.user.id,
@@ -295,7 +295,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
             child: Column(
               children: [
                 Avatar(
@@ -312,7 +312,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         p.user.displayName,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 24,
+                          fontSize: 22,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -399,7 +399,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     child: Text(
                       p.user.bio!,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 15, height: 1.35),
+                      style: const TextStyle(fontSize: 14, height: 1.35),
                     ),
                   ),
                 ProfileCapsulesChip(username: p.user.username),
@@ -503,11 +503,11 @@ class _Stat extends StatelessWidget {
       children: [
         Text(
           formatCount(value),
-          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
         Text(
           label,
-          style: const TextStyle(fontSize: 14, color: FliqColors.muted),
+          style: const TextStyle(fontSize: 12, color: FliqColors.muted),
         ),
       ],
     ),

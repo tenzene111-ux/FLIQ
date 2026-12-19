@@ -175,7 +175,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       children: [
         const Text(
           'Discover',
-          style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700),
+          style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 16),
         Row(
@@ -196,7 +196,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.search, size: 20, color: FliqColors.muted2),
+                      Icon(Icons.search, size: 18, color: FliqColors.muted2),
                       SizedBox(width: 10),
                       Expanded(
                         child: Text(
@@ -205,7 +205,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: FliqColors.muted2,
-                            fontSize: 14,
+                            fontSize: 15,
                           ),
                         ),
                       ),
@@ -269,7 +269,7 @@ class _Section extends StatelessWidget {
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
             ),
           ),
           if (onViewAll != null)
@@ -306,7 +306,7 @@ class _ChallengeCard extends StatelessWidget {
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         gradient: FliqColors.brandDiagonal,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Stack(
         children: [
@@ -446,7 +446,7 @@ class _HashtagList extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     decoration: BoxDecoration(
       border: Border.all(color: FliqColors.border),
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(16),
     ),
     clipBehavior: Clip.antiAlias,
     child: Column(
@@ -504,7 +504,7 @@ class HashtagTile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
                 Text(

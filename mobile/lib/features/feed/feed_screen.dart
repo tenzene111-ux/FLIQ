@@ -191,7 +191,7 @@ class _FeedScreenState extends State<FeedScreen> {
                             onPressed: _openSearch,
                             icon: const FliqIcon(
                               FliqGlyph.search,
-                              size: 25,
+                              size: 24,
                               shadow: true,
                             ),
                           ),
