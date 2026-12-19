@@ -1601,7 +1601,7 @@ model ProofSettings {
 model MemoryItem {
   id             String   @id @default(cuid())
   userId         String
-  /// liked | saved | watched | posted | comment | message
+  /// liked | saved | watched | posted | comment | collection | message
   source         String
   /// The video, comment or message this is about.
   refId          String
@@ -1627,7 +1627,10 @@ model MemorySettings {
   userId        String    @id
   enabled       Boolean   @default(false)
   /// Sources the person allows: liked, saved, watched, posted, comment, message.
-  sources       String[]  @default(["liked", "saved", "watched", "posted", "comment"])
+  sources       String[]  @default(["liked", "saved", "watched", "posted", "comment", "collection"])
+  /// Chats the person explicitly allowed into their memory. Messages from any
+  /// other chat are never read.
+  chatIds       String[]  @default([])
   paused        Boolean   @default(false)
   lastIndexedAt DateTime?
   createdAt     DateTime  @default(now())

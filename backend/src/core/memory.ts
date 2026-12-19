@@ -11,9 +11,13 @@ import { prisma } from "../prisma/client.js";
 // Shared by the website and the AWS API (backend/src/core/memory.ts). The AWS
 // API runs indexDueUsers() in the background.
 
-export const SOURCES = ["liked", "saved", "watched", "posted", "comment", "message"] as const;
+export const SOURCES = ["liked", "saved", "watched", "posted", "comment", "collection", "message"] as const;
 export type Source = (typeof SOURCES)[number];
-export const DEFAULT_SOURCES: Source[] = ["liked", "saved", "watched", "posted", "comment"];
+export const DEFAULT_SOURCES: Source[] = ["liked", "saved", "watched", "posted", "comment", "collection"];
+/** Sources the person switches on and off. Chats are allowed one by one instead. */
+export const TOGGLE_SOURCES = SOURCES.filter((s) => s !== "message");
+/** Most chats one person can allow. */
+export const MAX_CHATS = 50;
 
 export const EMBED_MODEL = "text-embedding-3-small";
 export const EMBED_DIMS = 256;
@@ -110,6 +114,7 @@ const SOURCE_VERB: Record<Source, string> = {
   watched: "You watched",
   posted: "You posted",
   comment: "You commented on",
+  collection: "You added to a collection",
   message: "Chat",
 };
 
@@ -127,7 +132,7 @@ type Row = {
 // --------------------------------------------------------------------------
 // Collecting a person's history
 
-async function collect(userId: string, sources: Source[], since: Date): Promise<Row[]> {
+async function collect(userId: string, sources: Source[], since: Date, chatIds: string[]): Promise<Row[]> {
   const rows: Row[] = [];
   const on = new Set(sources);
   const videoRow = (source: Source, refId: string, v: VideoRow, at: Date, extra = ""): Row => ({
@@ -195,8 +200,31 @@ async function collect(userId: string, sources: Source[], since: Date): Promise<
     });
     for (const c of comments) rows.push(videoRow("comment", c.id, c.video, c.createdAt, `"${c.text.slice(0, 200)}" — `));
   }
-  if (on.has("message")) {
-    const mine = await prisma.conversationParticipant.findMany({ where: { userId }, select: { conversationId: true } });
+  if (on.has("collection")) {
+    const items = await prisma.collectionItem.findMany({
+      where: { collection: { userId }, createdAt: { gte: since } },
+      orderBy: { createdAt: "desc" },
+      take: PER_SOURCE,
+      select: {
+        id: true,
+        createdAt: true,
+        collection: { select: { name: true } },
+        video: { select: { id: true, caption: true, location: true, postType: true, ...videoInclude } },
+      },
+    });
+    for (const c of items) {
+      rows.push({
+        ...videoRow("collection", c.id, c.video, c.createdAt),
+        text: clip(`You added to your collection "${c.collection.name}": ${describeVideo(c.video)}`),
+      });
+    }
+  }
+  // Chats: only the ones the person allowed one by one, and only while they're still in them.
+  if (chatIds.length) {
+    const mine = await prisma.conversationParticipant.findMany({
+      where: { userId, conversationId: { in: chatIds } },
+      select: { conversationId: true },
+    });
     const ids = mine.map((m) => m.conversationId);
     if (ids.length) {
       const messages = await prisma.message.findMany({
@@ -259,12 +287,13 @@ export async function settingsOf(userId: string) {
       enabled: false,
       sources: DEFAULT_SOURCES as string[],
       paused: false,
+      chatIds: [] as string[],
       lastIndexedAt: null as Date | null,
     }
   );
 }
 
-export const allowedSources = (sources: string[]) => sources.filter((s): s is Source => (SOURCES as readonly string[]).includes(s));
+export const allowedSources = (sources: string[]) => sources.filter((s): s is Source => (TOGGLE_SOURCES as readonly string[]).includes(s));
 
 /** Adds new history for one person and embeds what isn't embedded yet. */
 export async function indexUser(userId: string): Promise<{ added: number; embedded: number }> {
@@ -274,7 +303,7 @@ export async function indexUser(userId: string): Promise<{ added: number; embedd
   const floor = new Date(Date.now() - HISTORY_DAYS * DAY);
   // Overlap a little with the last pass so nothing slips between them.
   const since = s.lastIndexedAt && s.lastIndexedAt > floor ? new Date(s.lastIndexedAt.getTime() - 10 * 60 * 1000) : floor;
-  const rows = await collect(userId, allowedSources(s.sources), since);
+  const rows = await collect(userId, allowedSources(s.sources), since, s.chatIds);
   let added = 0;
   if (rows.length) {
     const r = await prisma.memoryItem.createMany({ data: rows, skipDuplicates: true });
@@ -441,17 +470,18 @@ export type MemoryHit = {
   conversationId: string | null;
   personId: string | null;
   score: number;
+  /** Words from the question found in it. */
+  matched: string[];
+  /** How close in meaning it is to the question (0-1), when searching by meaning. */
+  similarity: number | null;
 };
 
-export function wordScore(words: string[], text: string) {
-  if (!words.length) return 0;
+export function matchedWords(words: string[], text: string) {
   const t = text.toLowerCase();
-  let hits = 0;
-  for (const w of words) {
-    const stem = w.length > 4 ? w.replace(/(ing|ed|es|s)$/, "") : w;
-    if (t.includes(stem)) hits++;
-  }
-  return hits / words.length;
+  return words.filter((w) => t.includes(w.length > 4 ? w.replace(/(ing|ed|es|s)$/, "") : w));
+}
+export function wordScore(words: string[], text: string) {
+  return words.length ? matchedWords(words, text).length / words.length : 0;
 }
 
 /** Search one person's own memory. Returns hits newest-best first, before visibility checks. */
@@ -479,20 +509,22 @@ export async function searchMemory(userId: string, u: Understood, limit = 30): P
     }
   }
   const scored: MemoryHit[] = [];
-  for (const i of items) {
-    const kw = wordScore(u.words, i.text);
+  for (const { embedding, ...i } of items) {
+    const matched = matchedWords(u.words, i.text);
+    const kw = u.words.length ? matched.length / u.words.length : 0;
     let score: number;
+    let similarity: number | null = null;
     if (!u.words.length) score = 1;
     else if (query) {
-      const vec = fromBytes(i.embedding);
-      const sim = vec ? cosine(query, vec) : 0;
-      score = 0.75 * sim + 0.25 * kw;
-      if (sim < 0.3 && kw === 0) continue;
+      const vec = fromBytes(embedding);
+      similarity = vec ? cosine(query, vec) : 0;
+      score = 0.75 * similarity + 0.25 * kw;
+      if (similarity < 0.3 && kw === 0) continue;
     } else {
       score = kw;
       if (kw === 0) continue;
     }
-    scored.push({ ...i, sources: [i.source], score });
+    scored.push({ ...i, sources: [i.source], score, matched, similarity });
   }
   scored.sort((a, b) => b.score - a.score || b.happenedAt.getTime() - a.happenedAt.getTime());
   // One result per video (a video you liked and watched shows once).

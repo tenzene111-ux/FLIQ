@@ -22,13 +22,22 @@ class _MemoryServer {
   bool enabled;
   bool paused = false;
   bool aiSearch;
-  List<String> sources = ['liked', 'saved', 'watched', 'posted', 'comment'];
+  List<String> sources = [
+    'liked',
+    'saved',
+    'collection',
+    'watched',
+    'posted',
+    'comment',
+  ];
+  List<String> chatIds = [];
   int total = 0;
 
   Map<String, dynamic> overview() => {
     'enabled': enabled,
     'paused': paused,
     'sources': sources,
+    'chatIds': chatIds,
     'aiSearch': aiSearch,
     'lastIndexedAt': enabled ? '2026-12-19T09:00:00Z' : null,
     'counts': {
@@ -38,9 +47,10 @@ class _MemoryServer {
         'watched',
         'posted',
         'comment',
-        'message',
+        'collection',
       ])
         s: sources.contains(s) ? total ~/ 2 : 0,
+      'message': chatIds.isEmpty ? 0 : 3,
     },
     'total': total,
     'embedded': aiSearch ? total : 0,
@@ -65,6 +75,15 @@ class _MemoryServer {
       'user': userJson(id: 'id-noah', username: 'noah'),
     },
     'person': userJson(id: 'id-noah', username: 'noah'),
+    'why': chat
+        ? [
+            'Noah sent this on 18 Dec 2026',
+            'From your chat "Noah", which you allowed',
+          ]
+        : [
+            'You liked this on 18 Dec 2026',
+            'It\'s close in meaning to “cooking”',
+          ],
   };
 
   http.Client get client => MockClient((req) async {
@@ -82,6 +101,8 @@ class _MemoryServer {
       if (body['paused'] is bool) paused = body['paused'] as bool;
       if (body['sources'] is List)
         sources = (body['sources'] as List).cast<String>();
+      if (body['chatIds'] is List)
+        chatIds = (body['chatIds'] as List).cast<String>();
       if (!enabled) total = 0;
       out = overview();
     } else if (req.method == 'POST' && p == '/memory/refresh') {
@@ -105,6 +126,32 @@ class _MemoryServer {
               : [],
         },
         'results': [result(chat ? 'r2' : 'r1', chat: chat)],
+      };
+    } else if (req.method == 'GET' && p == '/memory/chats') {
+      out = {
+        'max': 50,
+        'chats': [
+          {
+            'id': 'c1',
+            'title': 'Noah',
+            'isGroup': false,
+            'allowed': chatIds.contains('c1'),
+          },
+          {
+            'id': 'c2',
+            'title': 'Family',
+            'isGroup': true,
+            'allowed': chatIds.contains('c2'),
+          },
+        ],
+      };
+    } else if (req.method == 'GET' && p == '/search') {
+      out = {
+        'users': [],
+        'videos': [],
+        'photos': [],
+        'sounds': [],
+        'hashtags': [],
       };
     } else if (req.method == 'DELETE' && p.startsWith('/memory/items/')) {
       out = {'forgotten': true};
@@ -264,8 +311,9 @@ void main() {
     await tester.pumpWidget(_app(server, const MemoryScreen()));
     await _settle(tester);
     await _tap(tester, find.byKey(const Key('memory_settings')));
-    await _tap(tester, find.byKey(const Key('memory_source_message')));
-    expect(server.sources, contains('message'));
+    expect(find.byKey(const Key('memory_source_message')), findsNothing);
+    await _tap(tester, find.byKey(const Key('memory_source_collection')));
+    expect(server.sources, isNot(contains('collection')));
     await _tap(tester, find.byKey(const Key('memory_source_watched')));
     expect(server.sources, isNot(contains('watched')));
     await _tap(tester, find.byKey(const Key('memory_pause')));
@@ -293,5 +341,78 @@ void main() {
     await _settle(tester);
     await _tap(tester, find.byKey(const Key('search_memory')));
     expect(find.byType(MemoryScreen), findsOneWidget);
+  });
+
+  testWidgets('results say why they matched', (tester) async {
+    final server = _MemoryServer(enabled: true)..total = 12;
+    await tester.pumpWidget(_app(server, const MemoryScreen()));
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('memory_example_cooking')));
+    expect(find.byKey(const Key('memory_why_r1')), findsOneWidget);
+    expect(
+      find.textContaining('You liked this on 18 Dec 2026'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('chats go in only when you pick them, one by one', (
+    tester,
+  ) async {
+    final server = _MemoryServer(enabled: true)..total = 12;
+    await tester.pumpWidget(_app(server, const MemoryScreen()));
+    await _settle(tester);
+    await _tap(tester, find.byKey(const Key('memory_settings')));
+    expect(
+      find.textContaining('Chats only go in when you pick them'),
+      findsOneWidget,
+    );
+    await _tap(tester, find.byKey(const Key('memory_chats')));
+    expect(_calls(server), contains('GET /memory/chats'));
+    await _tap(tester, find.byKey(const Key('memory_chat_c1')));
+    await _tap(tester, find.byKey(const Key('memory_chats_save')));
+    expect(server.chatIds, ['c1']);
+    expect(find.textContaining('1 chosen by you'), findsOneWidget);
+  });
+
+  testWidgets('opening with a question searches it straight away', (
+    tester,
+  ) async {
+    final server = _MemoryServer(enabled: true)..total = 12;
+    await tester.pumpWidget(
+      _app(server, const MemoryScreen(initialQuery: 'the video Noah sent me')),
+    );
+    await _settle(tester);
+    expect(_calls(server), contains('POST /memory/search'));
+    expect(find.byKey(const Key('memory_result_r2')), findsOneWidget);
+  });
+
+  testWidgets('Search shows your memory when you press search', (tester) async {
+    final server = _MemoryServer(enabled: true)..total = 12;
+    await tester.pumpWidget(_app(server, const SearchScreen()));
+    await _settle(tester);
+    await tester.enterText(find.byKey(const Key('search_field')), 'cooking');
+    await _settle(tester, 6);
+    expect(find.byKey(const Key('search_memory_run')), findsOneWidget);
+    expect(_calls(server), isNot(contains('POST /memory/search')));
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await _settle(tester);
+    expect(find.text('From your memory'), findsOneWidget);
+    expect(find.byKey(const Key('search_memory_r1')), findsOneWidget);
+    await _tap(tester, find.byKey(const Key('search_memory_all')));
+    expect(find.byType(MemoryScreen), findsOneWidget);
+  });
+
+  testWidgets('Search shows nothing from memory when it is off', (
+    tester,
+  ) async {
+    final server = _MemoryServer();
+    await tester.pumpWidget(_app(server, const SearchScreen()));
+    await _settle(tester);
+    await tester.enterText(find.byKey(const Key('search_field')), 'cooking');
+    await _settle(tester, 6);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await _settle(tester);
+    expect(find.byKey(const Key('search_memory_run')), findsNothing);
+    expect(_calls(server), isNot(contains('POST /memory/search')));
   });
 }

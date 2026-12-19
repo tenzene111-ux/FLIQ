@@ -1,13 +1,15 @@
 /// FLIQ MEMORY: private search of your own FLIQ history.
 library;
 
+/// Kinds you switch on or off. Chats aren't here: each chat is allowed on
+/// its own (MemoryOverview.chatIds).
 const memorySources = [
   'liked',
   'saved',
+  'collection',
   'watched',
   'posted',
   'comment',
-  'message',
 ];
 
 const memorySourceLabel = {
@@ -16,7 +18,8 @@ const memorySourceLabel = {
   'watched': 'Videos you watched',
   'posted': 'Your own posts',
   'comment': 'Your comments',
-  'message': 'Your chats',
+  'collection': 'Your collections',
+  'message': 'Chats you allowed',
 };
 
 const memorySourceShort = {
@@ -25,6 +28,7 @@ const memorySourceShort = {
   'watched': 'Watched',
   'posted': 'Posted',
   'comment': 'Comment',
+  'collection': 'Collection',
   'message': 'Chat',
 };
 
@@ -42,6 +46,8 @@ class MemoryOverview {
     required this.counts,
     required this.total,
     required this.embedded,
+    this.chatIds = const [],
+    this.maxChats = 50,
     this.lastIndexedAt,
   });
 
@@ -52,6 +58,10 @@ class MemoryOverview {
   final Map<String, int> counts;
   final int total;
   final int embedded;
+
+  /// Chats you allowed one by one. No chat is read without this.
+  final List<String> chatIds;
+  final int maxChats;
   final DateTime? lastIndexedAt;
 
   factory MemoryOverview.fromJson(Map<String, dynamic> j) => MemoryOverview(
@@ -65,6 +75,8 @@ class MemoryOverview {
     },
     total: (j['total'] as num?)?.toInt() ?? 0,
     embedded: (j['embedded'] as num?)?.toInt() ?? 0,
+    chatIds: _strings(j['chatIds']),
+    maxChats: (j['maxChats'] as num?)?.toInt() ?? 50,
     lastIndexedAt: _date(j['lastIndexedAt']),
   );
 }
@@ -125,6 +137,7 @@ class MemoryResult {
     this.commentId,
     this.video,
     this.person,
+    this.why = const [],
   });
 
   final String id;
@@ -137,6 +150,9 @@ class MemoryResult {
   final String? commentId;
   final MemoryVideo? video;
   final MemoryPerson? person;
+
+  /// Plain reasons this came up, like "You liked this on 12 Dec 2026".
+  final List<String> why;
 
   factory MemoryResult.fromJson(Map<String, dynamic> j) => MemoryResult(
     id: '${j['id']}',
@@ -153,6 +169,28 @@ class MemoryResult {
     person: j['person'] is Map
         ? MemoryPerson.fromJson((j['person'] as Map).cast<String, dynamic>())
         : null,
+    why: _strings(j['why']),
+  );
+}
+
+/// A chat you can allow into your memory.
+class MemoryChat {
+  const MemoryChat({
+    required this.id,
+    required this.title,
+    required this.isGroup,
+    required this.allowed,
+  });
+  final String id;
+  final String title;
+  final bool isGroup;
+  final bool allowed;
+
+  factory MemoryChat.fromJson(Map<String, dynamic> j) => MemoryChat(
+    id: '${j['id']}',
+    title: '${j['title'] ?? 'Chat'}',
+    isGroup: j['isGroup'] == true,
+    allowed: j['allowed'] == true,
   );
 }
 

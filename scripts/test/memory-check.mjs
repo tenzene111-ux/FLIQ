@@ -1,6 +1,6 @@
 // Checks FLIQ MEMORY against a running website or API: it stays off until the
-// person turns it on, indexes their own likes, saves, views, posts, comments
-// and chats, understands plain questions (who, what, when), never shows anyone
+// person turns it on, indexes their own likes, saves, views, posts, comments,
+// collections and only the chats they allowed one by one, understands plain questions (who, what, when), never shows anyone
 // else's memory, drops things that became private or blocked, and forgets
 // what the person removes or switches off.
 //   WEBSITE=http://localhost:3000 node scripts/test/memory-check.mjs
@@ -72,6 +72,17 @@ const comment = await db.comment.create({ data: { userId: demo.user.id, videoId:
 const chat = await db.conversation.create({
   data: { participants: { create: [{ userId: demo.user.id }, { userId: noah.user.id }] } },
 });
+const otherChat = await db.conversation.create({
+  data: { participants: { create: [{ userId: demo.user.id }, { userId: ava.user.id }] } },
+});
+const secret = await db.message.create({
+  data: { conversationId: otherChat.id, senderId: ava.user.id, text: `secret plans ${tag}` },
+});
+const strangers = await db.conversation.create({
+  data: { participants: { create: [{ userId: noah.user.id }, { userId: ava.user.id }] } },
+});
+const folder = await db.collection.create({ data: { userId: demo.user.id, name: `Recipes ${tag}` } });
+await db.collectionItem.create({ data: { collectionId: folder.id, videoId: momo.id } });
 const sent = await db.message.create({
   data: { conversationId: chat.id, senderId: noah.user.id, type: "post", text: `you have to try this ${tag}`, sharedVideoId: momo.id },
 });
@@ -84,11 +95,20 @@ try {
   check(first.data.aiSearch === EXPECT_AI, `AI search is ${EXPECT_AI ? "on" : "off"} on this server`);
   check((await search(demo, "pasta")).status === 409, "searching before turning it on is refused");
 
-  const on = await call(demo, "PATCH", "/settings", { enabled: true, sources: ["liked", "saved", "watched", "posted", "comment", "message"] });
-  check(on.status === 200 && on.data.enabled && on.data.sources.includes("message"), "turning it on, with chats allowed");
+  const on = await call(demo, "PATCH", "/settings", { enabled: true });
+  check(on.status === 200 && on.data.enabled && on.data.chatIds.length === 0, "turning it on: no chats are allowed yet");
+  check(on.data.sources.includes("collection") && !on.data.sources.includes("message"), "collections are in by default, chats are not");
+  const chats = await call(demo, "GET", "/chats");
+  check(chats.status === 200 && chats.data.chats.some((c) => c.id === chat.id && !c.allowed), "lists your chats so you can allow them one by one");
+  check(!chats.data.chats.some((c) => c.id === strangers.id), "doesn't list chats you're not in");
+  const allow = await call(demo, "PATCH", "/settings", { chatIds: [chat.id, strangers.id] });
+  check(allow.data.chatIds.includes(chat.id) && !allow.data.chatIds.includes(strangers.id), "you can allow your own chat, never someone else's");
   const idx = await call(demo, "POST", "/refresh");
   check(idx.status === 200 && idx.data.added >= 5, `indexing adds your history (${idx.data.added})`);
-  check(idx.data.counts?.liked >= 2 && idx.data.counts?.saved >= 1 && idx.data.counts?.comment >= 1 && idx.data.counts?.message >= 1, "likes, saves, comments and chats are all in it");
+  check(idx.data.counts?.liked >= 2 && idx.data.counts?.saved >= 1 && idx.data.counts?.comment >= 1 && idx.data.counts?.message >= 1, "likes, saves, comments and the allowed chat are all in it");
+  check(idx.data.counts?.collection >= 1, "collections are in it");
+  const stored = await db.memoryItem.findMany({ where: { userId: demo.user.id, source: "message" }, select: { refId: true, conversationId: true } });
+  check(stored.every((m) => m.conversationId === chat.id) && !stored.some((m) => m.refId === secret.id), "a chat you didn't allow is never read");
   if (EXPECT_AI) check(idx.data.embedded >= 5, `and they're embedded for search by meaning (${idx.data.embedded})`);
   const again = await call(demo, "POST", "/refresh");
   check(again.data.added === 0, "indexing again doesn't add the same things twice");
@@ -96,11 +116,18 @@ try {
   // Plain questions.
   const s1 = await search(demo, `pasta ${tag}`);
   check(s1.status === 200 && has(s1, (r) => r.video?.id === pasta.id && r.sources.includes("liked")), "finds a video you liked by a word in it");
+  const why1 = (s1.data.results ?? []).find((r) => r.video?.id === pasta.id)?.why ?? [];
+  check(why1[0]?.startsWith("You liked this on") && why1.some((w) => w.includes("“pasta”")), `says what you did and which words matched (${why1.join(" / ")})`);
   check(s1.data.mode === (EXPECT_AI ? "ai" : "words"), `search mode is "${s1.data.mode}"`);
   const s2 = await search(demo, "the video noah sent me");
   check(s2.data.understood?.people?.some((p) => p.id === noah.user.id), "understands a person's name");
   check(s2.data.understood?.sources?.includes("message"), "understands “sent me” means chats");
   check(has(s2, (r) => r.messageId === sent.id && r.conversationId === chat.id && r.video?.id === momo.id), "finds the video noah sent you, with a link to the chat");
+  const why2 = (s2.data.results ?? []).find((r) => r.messageId === sent.id)?.why ?? [];
+  check(why2.some((w) => w.includes("which you allowed")) && why2.some((w) => w.includes("Noah")), `explains why it matched (${why2.join(" / ")})`);
+  check(!has(await search(demo, `secret plans ${tag}`), (r) => r.messageId === secret.id), "search never finds messages from chats you didn't allow");
+  const inFolder = await search(demo, `recipes ${tag}`);
+  check(has(inFolder, (r) => r.video?.id === momo.id && r.sources.includes("collection")), "finds a video by the name of the collection you put it in");
   const s3 = await search(demo, "videos I liked last month");
   check(s3.data.understood?.when === "last month", "understands “last month”");
   check(has(s3, (r) => r.video?.id === oldDance.id) && !has(s3, (r) => r.video?.id === pasta.id), "only shows likes from last month");
@@ -146,8 +173,13 @@ try {
   await db.memorySettings.update({ where: { userId: demo.user.id }, data: { lastIndexedAt: null } });
   await call(demo, "POST", "/refresh");
   check(!has(await search(demo, `pasta ${tag}`), (r) => r.id === pastaHit.id), "a forgotten thing stays forgotten after indexing again");
-  const offChats = await call(demo, "PATCH", "/settings", { sources: ["liked", "saved", "watched", "posted", "comment"] });
-  check(offChats.data.counts?.message === 0, "switching chats off deletes them from your memory");
+  const exported = await call(demo, "GET", "/export");
+  check(exported.status === 200 && exported.data.items.length > 0 && exported.data.items.every((i) => i.text && !("embedding" in i)), "export gives you everything in your memory as data");
+  check(exported.data.settings?.chatIds?.includes(chat.id), "the export includes your permissions");
+  check((await call(noah, "GET", "/export")).data.items.every((i) => !i.text.includes(`view ${tag} unreal`)), "nobody else's export has your things");
+  check((await call(null, "GET", "/export")).status === 401, "signed out: export needs sign-in");
+  const offChats = await call(demo, "PATCH", "/settings", { chatIds: [] });
+  check(offChats.data.counts?.message === 0, "taking a chat's permission away deletes it from your memory");
   check(!has(await search(demo, "the video noah sent me"), (r) => r.messageId === sent.id), "and they no longer show up");
   const paused = await call(demo, "PATCH", "/settings", { paused: true });
   check(paused.data.paused === true && (await call(demo, "POST", "/refresh")).status === 409, "pausing stops indexing");
@@ -162,8 +194,9 @@ try {
   await db.memoryItem.deleteMany({ where: { userId: { in: [demo.user.id, noah.user.id] } } });
   await db.memorySettings.deleteMany({ where: { userId: { in: [demo.user.id, noah.user.id] } } });
   await db.blockedUser.deleteMany({ where: { blockerId: demo.user.id, blockedId: ava.user.id } });
-  await db.message.deleteMany({ where: { conversationId: chat.id } });
-  await db.conversation.delete({ where: { id: chat.id } });
+  await db.message.deleteMany({ where: { conversationId: { in: [chat.id, otherChat.id, strangers.id] } } });
+  await db.conversation.deleteMany({ where: { id: { in: [chat.id, otherChat.id, strangers.id] } } });
+  await db.collection.deleteMany({ where: { id: folder.id } });
   await db.comment.deleteMany({ where: { id: comment.id } });
   await db.video.deleteMany({ where: { id: { in: [pasta.id, trek.id, momo.id, oldDance.id] } } });
   await db.$disconnect();
