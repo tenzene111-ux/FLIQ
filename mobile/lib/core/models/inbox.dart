@@ -450,6 +450,7 @@ class FliqNotification {
 
   /// A FLIQ DNA update (credits, remix requests, claims, video gifts).
   bool get isDna => type == 'dna';
+  bool get isProof => type == 'proof';
 
   /// "Alex, Maya and 3 others liked your video."
   String get sentence {
@@ -459,7 +460,7 @@ class FliqNotification {
     if (type == 'capsule_failed') {
       return "We couldn't deliver your time capsule to ${commentText ?? 'someone'}.";
     }
-    if (type == 'dna' && actor == null) {
+    if ((type == 'dna' || type == 'proof') && actor == null) {
       return commentText ?? 'You have a new update.';
     }
     if (type == 'capsule_cancelled' && actor == null) {

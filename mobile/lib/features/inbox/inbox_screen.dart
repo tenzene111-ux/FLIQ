@@ -1,3 +1,4 @@
+import '../proof/proof_screen.dart';
 import '../cocreate/co_project_screen.dart';
 import '../dna/lineage_screen.dart';
 import '../future/capsule_screen.dart';
@@ -408,6 +409,10 @@ class _InboxScreenState extends State<InboxScreen>
                           CoProjectScreen(projectId: n.coProjectId!),
                     ),
                   )
+                : n.isProof
+                ? () => Navigator.of(
+                    context,
+                  ).push(MaterialPageRoute(builder: (_) => const ProofScreen()))
                 : n.isDna && n.videoId != null
                 ? () => Navigator.of(context).push(
                     MaterialPageRoute(
@@ -433,6 +438,15 @@ class _InboxScreenState extends State<InboxScreen>
                     backgroundColor: FliqColors.purple,
                     child: Icon(
                       Icons.account_tree_rounded,
+                      color: Colors.white,
+                    ),
+                  )
+                : n.isProof && actor == null
+                ? const CircleAvatar(
+                    radius: 24,
+                    backgroundColor: FliqColors.purple,
+                    child: Icon(
+                      Icons.workspace_premium_rounded,
                       color: Colors.white,
                     ),
                   )

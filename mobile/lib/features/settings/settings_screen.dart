@@ -1,3 +1,5 @@
+import '../proof/proof_screen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -129,6 +131,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.hourglass_bottom_rounded,
             label: 'Screen Time',
             onTap: () => _push(const ScreenTimeScreen()),
+          ),
+          _Row(
+            key: const Key('settings_proof'),
+            icon: Icons.workspace_premium_outlined,
+            label: 'Credentials (FLIQ PROOF)',
+            onTap: () => _push(const ProofScreen()),
           ),
           _Row(
             key: const Key('settings_dna'),

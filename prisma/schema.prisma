@@ -101,6 +101,10 @@ model User {
   contributions      VideoContributor[]        @relation("contributor")
   coProjects         CoProject[]               @relation("coProjectOwner")
   coMemberships      CoProjectMember[]         @relation("coMember")
+  credentials        Credential[]              @relation("credentialHolder")
+  vouchesGiven       CredentialVouch[]         @relation("voucher")
+  proofShares        ProofShare[]
+  proofSettings      ProofSettings?
   revenueShares      RevenueShare[]
   copyrightClaims    CopyrightClaim[]          @relation("claimant")
 
@@ -1466,4 +1470,124 @@ model CoProjectSuggestion {
   project CoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@index([projectId, status])
+}
+
+// ---------------------------------------------------------------------------
+// FLIQ PROOF: credentials the holder controls. No score: each credential is
+// a fact (a skill people you worked with vouched for, a project you finished,
+// an achievement FLIQ or the team gave), signed so anyone can check it.
+
+model Credential {
+  id            String    @id @default(cuid())
+  holderId      String
+  /// skill | project | achievement
+  kind          String
+  title         String
+  detail        String?
+  /// Facts behind it (video id, role, rule name...). Part of the signature.
+  claims        Json      @default("{}")
+  /// peer (vouched skill) | system (from FLIQ activity) | team (an admin)
+  issuer        String
+  issuedById    String?
+  /// pending | active | flagged | revoked
+  status        String    @default("pending")
+  /// private | followers | public
+  visibility    String    @default("private")
+  /// Public check code: /proof/v/<code>.
+  code          String    @unique
+  signature     String?
+  /// One credential per fact, e.g. "cocreate:<projectId>" or "achievement:first_video".
+  sourceKey     String?
+  issuedAt      DateTime?
+  expiresAt     DateTime?
+  revokedAt     DateTime?
+  revokedReason String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  holder  User              @relation("credentialHolder", fields: [holderId], references: [id], onDelete: Cascade)
+  vouches CredentialVouch[]
+  asks    CredentialAsk[]
+  flags   ProofFlag[]
+
+  @@unique([holderId, sourceKey])
+  @@index([holderId, status])
+}
+
+/// Someone the holder worked with, asked to vouch for a skill.
+model CredentialAsk {
+  id           String   @id @default(cuid())
+  credentialId String
+  userId       String
+  /// waiting | vouched | declined
+  status       String   @default("waiting")
+  createdAt    DateTime @default(now())
+
+  credential Credential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+
+  @@unique([credentialId, userId])
+  @@index([userId, status])
+}
+
+model CredentialVouch {
+  id           String   @id @default(cuid())
+  credentialId String
+  voucherId    String
+  /// How they worked together: cocreate | credit
+  relation     String
+  note         String?
+  createdAt    DateTime @default(now())
+
+  credential Credential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  voucher    User       @relation("voucher", fields: [voucherId], references: [id], onDelete: Cascade)
+
+  @@unique([credentialId, voucherId])
+  @@index([voucherId, createdAt])
+}
+
+/// A link that shows only the credentials the holder picked.
+model ProofShare {
+  id             String    @id @default(cuid())
+  ownerId        String
+  token          String    @unique
+  label          String?
+  credentialIds  String[]
+  includeCollabs Boolean   @default(false)
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  views          Int       @default(0)
+  createdAt      DateTime  @default(now())
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+}
+
+/// A fraud rule tripped, or someone reported a credential. The team decides.
+model ProofFlag {
+  id           String    @id @default(cuid())
+  credentialId String
+  /// reciprocal | burst | report
+  reason       String
+  detail       String?
+  reporterId   String?
+  /// open | cleared | upheld
+  status       String    @default("open")
+  decidedById  String?
+  decidedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  credential Credential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+model ProofSettings {
+  userId            String  @id
+  /// Show public credentials on the profile.
+  showOnProfile     Boolean @default(true)
+  /// Who sees who you've worked with: private | followers | public
+  collabVisibility  String  @default("private")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

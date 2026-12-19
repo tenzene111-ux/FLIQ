@@ -1,3 +1,4 @@
+import '../proof/proof_screen.dart';
 import '../cocreate/co_project_screen.dart';
 import '../dna/lineage_screen.dart';
 
@@ -182,6 +183,11 @@ class _HomeShellState extends State<_HomeShell> {
           builder: (_) => CoProjectScreen(projectId: coProjectId),
         ),
       );
+      return;
+    }
+    if (tap.isProof) {
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => const ProofScreen()));
       return;
     }
     final dnaVideoId = tap.dnaVideoId;
