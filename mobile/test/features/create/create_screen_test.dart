@@ -8,6 +8,7 @@ import 'package:fliq_mobile/features/create/edit_draft.dart';
 import 'package:fliq_mobile/core/networking/api_client.dart';
 import 'package:fliq_mobile/features/create/create_screen.dart';
 import 'package:fliq_mobile/features/create/media_tools.dart';
+import 'package:fliq_mobile/features/create/post_queue.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -87,11 +88,15 @@ Future<void> _open(
   _Server server,
   FakeMediaTools tools,
   Widget screen,
-  void Function(String?) onResult,
-) async {
+  void Function(String?) onResult, {
+  PostQueue? queue,
+}) async {
   await tester.pumpWidget(
     MultiProvider(
       providers: [
+        ChangeNotifierProvider<PostQueue>.value(
+          value: queue ?? PostQueue(keepDoneFor: Duration.zero),
+        ),
         Provider<UploadsApi>.value(
           value: UploadsApi(server.api, pollEvery: Duration.zero),
         ),
@@ -136,6 +141,9 @@ void main() {
     addTearDown(tester.view.reset);
     final server = _Server();
     final tools = FakeMediaTools();
+    final queue = PostQueue(keepDoneFor: const Duration(hours: 1));
+    final events = <PostEvent>[];
+    queue.events.listen(events.add);
     String? result;
     await tester.pumpWidget(const SizedBox());
     await _open(
@@ -153,6 +161,7 @@ void main() {
         ),
       ),
       (r) => result = r,
+      queue: queue,
     );
 
     expect(find.text('Record video'), findsOneWidget);
@@ -233,7 +242,12 @@ void main() {
     expect(post, contains('name="soundId"'));
     expect(post, contains('name="location"'));
     expect(post, contains('name="allowDuet"'));
-    expect(result, 'published');
+    // The post screen closed straight away; the upload finished in the
+    // background and the queue reported it.
+    expect(result, kPostQueued);
+    expect(queue.jobs.single.phase, PostPhase.done);
+    expect(queue.jobs.single.status, 'published');
+    expect(events.single.failed, isFalse);
   });
 
   testWidgets('pick photos and post them', (tester) async {
@@ -283,7 +297,7 @@ void main() {
     expect(post, contains('name="postType"\r\n\r\nphoto'));
     expect(post, contains('https://pub.test/p0.jpg'));
     expect('name="photoUrls"'.allMatches(post), hasLength(2));
-    expect(result, 'published');
+    expect(result, kPostQueued);
   });
 
   testWidgets('duet downloads the video and opens the split camera', (

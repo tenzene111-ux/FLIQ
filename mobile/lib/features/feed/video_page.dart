@@ -15,6 +15,7 @@ import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/safety.dart';
 import '../create/create_screen.dart' show startRemix;
 import '../create/camera_screen.dart';
+import '../create/post_queue.dart' show kPostQueued;
 import '../choice/choice_editor.dart';
 import '../choice/choice_player.dart';
 import '../dna/lineage_screen.dart';
@@ -707,7 +708,8 @@ class _VideoPageState extends State<VideoPage> {
         ),
       ),
     );
-    if (status == null) return;
+    // Queued posts say when they're done from the home screen.
+    if (status == null || status == kPostQueued) return;
     messenger.showSnackBar(
       SnackBar(
         content: Text(
