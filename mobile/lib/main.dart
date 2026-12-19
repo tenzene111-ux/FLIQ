@@ -16,6 +16,7 @@ import 'core/realtime/live_updates.dart';
 import 'core/storage/token_storage.dart';
 import 'core/ui/fliq_theme.dart';
 import 'core/ui/fliq_widgets.dart';
+import 'features/create/post_queue.dart';
 import 'features/auth/login_screen.dart';
 import 'features/home/home_screen.dart';
 
@@ -73,6 +74,8 @@ class FliqApp extends StatelessWidget {
           create: (_) =>
               AuthRepository(apiClient: client, tokenStorage: tokenStorage),
         ),
+        // Background posting: outlives the screens it was started from.
+        ChangeNotifierProvider<PostQueue>(create: (_) => PostQueue()),
         ChangeNotifierProvider<ScreenTime>(
           create: (_) => ScreenTime()..start(),
         ),

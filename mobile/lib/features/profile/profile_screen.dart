@@ -1,4 +1,4 @@
-import '../proof/profile_proof.dart';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -18,7 +18,9 @@ import '../inbox/chat_screen.dart';
 import '../feed/video_grid.dart';
 import '../feed/video_pager_screen.dart';
 import '../creator/creator_screen.dart';
+import '../create/post_queue.dart';
 import '../future/profile_capsules.dart';
+import '../proof/profile_proof.dart';
 import '../settings/edit_profile_screen.dart';
 import '../settings/settings_screen.dart';
 import '../../core/ui/fliq_widgets.dart';
@@ -54,10 +56,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late String _tab = widget.initialTab;
   bool _tabLoading = false;
 
+  StreamSubscription<PostEvent>? _posts;
+
   @override
   void initState() {
     super.initState();
     _load();
+    // Your own profile (the home tab) picks up a new post once its
+    // background upload is done.
+    if (!widget.showBack) {
+      _posts = context.read<PostQueue?>()?.events.listen((e) {
+        if (!e.failed && mounted) _load();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _posts?.cancel();
+    super.dispose();
   }
 
   Future<void> _load() async {

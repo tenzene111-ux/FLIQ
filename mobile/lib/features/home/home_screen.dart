@@ -17,6 +17,8 @@ import '../../core/push/push_messaging.dart';
 import '../../core/realtime/live_updates.dart';
 import '../calls/call_screen.dart';
 import '../create/create_screen.dart';
+import '../create/post_progress_chip.dart';
+import '../create/post_queue.dart';
 import '../links/open_link.dart';
 import '../feed/feed_screen.dart';
 import '../future/capsule_screen.dart';
@@ -68,6 +70,7 @@ class _HomeShellState extends State<_HomeShell> {
     _startPush();
     _startLinks();
     _listenForCalls();
+    _listenForPosts();
     _screenTime = context.read<ScreenTime>()
       ..onAlert = (alert) {
         if (mounted) showScreenTimeAlert(context, alert);
@@ -216,6 +219,55 @@ class _HomeShellState extends State<_HomeShell> {
     }
   }
 
+  /// Tells the person when a background post is done, or failed (with
+  /// Retry). The chip shows progress until then.
+  void _listenForPosts() {
+    final queue = context.read<PostQueue>();
+    _subs.add(
+      queue.events.listen((e) {
+        if (!mounted) return;
+        final job = e.job;
+        final messenger = ScaffoldMessenger.of(context);
+        messenger.hideCurrentSnackBar();
+        if (e.failed) {
+          messenger.showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 8),
+              content: Text(
+                job.error ?? "Couldn't post. Check your connection.",
+              ),
+              action: SnackBarAction(
+                label: 'Retry',
+                onPressed: () => queue.retry(job),
+              ),
+            ),
+          );
+          return;
+        }
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(_postedMessage(job.status ?? 'published')),
+            action: job.status == 'draft' || job.status == 'processing'
+                ? null
+                : SnackBarAction(
+                    label: 'View',
+                    onPressed: () {
+                      if (mounted) setState(() => _tab = 3);
+                    },
+                  ),
+          ),
+        );
+      }),
+    );
+  }
+
+  static String _postedMessage(String status) => switch (status) {
+    'published' => 'Posted to FLIQ!',
+    'processing' => 'Still processing. Your post will appear on your profile in a few minutes.',
+    'draft' => 'Saved to your drafts.',
+    _ => 'Saved.',
+  };
+
   Future<void> _openCreate() async {
     final status = await Navigator.of(context).push<String>(
       MaterialPageRoute(
@@ -223,15 +275,10 @@ class _HomeShellState extends State<_HomeShell> {
         builder: (_) => const CreateScreen(),
       ),
     );
-    if (!mounted || status == null) return;
-    final message = switch (status) {
-      'published' => 'Posted to FLIQ!',
-      'processing' => 'Still processing. Your post will appear on your profile in a few minutes.',
-      'draft' => 'Saved to your drafts.',
-      _ => 'Saved.',
-    };
+    // Queued posts report back through the chip and _listenForPosts.
+    if (!mounted || status == null || status == kPostQueued) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+        .showSnackBar(SnackBar(content: Text(_postedMessage(status))));
   }
 
   @override
@@ -253,24 +300,35 @@ class _HomeShellState extends State<_HomeShell> {
     return Scaffold(
       backgroundColor: Colors.black,
       extendBody: _tab == 0,
-      body: IndexedStack(
-        index: _tab,
-        sizing: StackFit.expand,
+      body: Stack(
+        fit: StackFit.expand,
         children: [
-          FeedScreen(isVisible: _tab == 0),
-          DiscoverScreen(isVisible: _tab == 1),
-          InboxScreen(
-            isVisible: _tab == 2,
-            activityRequests: _activityRequests,
+          IndexedStack(
+            index: _tab,
+            sizing: StackFit.expand,
+            children: [
+              FeedScreen(isVisible: _tab == 0),
+              DiscoverScreen(isVisible: _tab == 1),
+              InboxScreen(
+                isVisible: _tab == 2,
+                activityRequests: _activityRequests,
+              ),
+              if (username != null)
+                ProfileScreen(
+                  key: ValueKey(username),
+                  username: username,
+                  showBack: false,
+                )
+              else
+                const SizedBox(),
+            ],
           ),
-          if (username != null)
-            ProfileScreen(
-              key: ValueKey(username),
-              username: username,
-              showBack: false,
-            )
-          else
-            const SizedBox(),
+          // Posts going up in the background, top left like TikTok's.
+          Positioned(
+            left: 12,
+            top: MediaQuery.paddingOf(context).top + 58,
+            child: const PostProgressChips(),
+          ),
         ],
       ),
       bottomNavigationBar: ValueListenableBuilder<bool>(
