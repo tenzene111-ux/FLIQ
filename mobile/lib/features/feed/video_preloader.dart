@@ -2,8 +2,9 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/models/video.dart';
 
-/// Opens a player for [v]: the adaptive Cloudflare Stream version when there
-/// is one, falling back to the original file. Null if neither plays.
+/// Opens a player for [v]: the full-quality MP4 when there is one, falling
+/// back to the adaptive Cloudflare Stream version (the MP4 copy can still be
+/// on its way just after posting). Null if neither plays.
 Future<VideoPlayerController?> openPlayer(FliqVideo v) async {
   final url = v.playbackUrl;
   if (url == null) return null;
@@ -15,8 +16,9 @@ Future<VideoPlayerController?> openPlayer(FliqVideo v) async {
   } catch (_) {
     await first.dispose();
   }
-  if (v.hlsUrl == null || v.videoUrl == null || url == v.videoUrl) return null;
-  final fallback = VideoPlayerController.networkUrl(Uri.parse(v.videoUrl!));
+  final other = url == v.videoUrl ? v.hlsUrl : v.videoUrl;
+  if (other == null || other == url) return null;
+  final fallback = VideoPlayerController.networkUrl(Uri.parse(other));
   try {
     await fallback.initialize();
     await fallback.setLooping(true);

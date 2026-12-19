@@ -216,8 +216,13 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
 
       final out = await tools.tempPath('mp4');
       final ok = await tools.run(
-        (codec) =>
-            joinArgs(clips, out, videoCodec: codec, transition: t.transition),
+        (codec) => joinArgs(
+          clips,
+          out,
+          videoCodec: codec,
+          transition: t.transition,
+          hd: true,
+        ),
         onSeconds: (s) {
           if (mounted) {
             setState(() => _progress = 0.5 + (s / t.seconds).clamp(0, 1) / 2);

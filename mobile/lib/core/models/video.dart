@@ -134,7 +134,11 @@ class FliqVideo {
   bool get isPhoto => postType == 'photo';
 
   /// Adaptive stream when Cloudflare has encoded it, otherwise the original file.
-  String? get playbackUrl => hlsUrl ?? videoUrl;
+  /// What the feed plays: the full-quality MP4 when there is one, else the
+  /// adaptive Cloudflare Stream version. Adaptive (HLS) playback starts on a
+  /// low-quality version and only sharpens after a few seconds, which is most
+  /// of a short video, so it only comes second.
+  String? get playbackUrl => videoUrl ?? hlsUrl;
 }
 
 /// The comment a video was made to answer.

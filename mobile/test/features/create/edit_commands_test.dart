@@ -69,7 +69,7 @@ void main() {
     expect(args, contains('anullsrc=r=44100:cl=stereo'));
     expect(graph, contains('setpts=(PTS-STARTPTS)/2.000,hflip,'));
     expect(graph, contains('concat=n=2:v=1:a=1'));
-    expect(args, containsAllInOrder(['-c:v', 'h264_mediacodec', '-b:v', '6M']));
+    expect(args, containsAllInOrder(['-c:v', 'h264_mediacodec', '-b:v', '8M']));
     expect(args.last, 'out.mp4');
   });
 

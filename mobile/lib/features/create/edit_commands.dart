@@ -44,10 +44,10 @@ List<String> encodeArgs(String videoCodec, String out, {bool hd = false}) => [
   videoCodec,
   if (videoCodec == 'mpeg4') ...[
     '-q:v',
-    hd ? '2' : '3',
+    '2',
   ] else ...[
     '-b:v',
-    hd ? '10M' : '6M',
+    hd ? '12M' : '8M',
   ],
   '-pix_fmt',
   'yuv420p',
@@ -56,7 +56,7 @@ List<String> encodeArgs(String videoCodec, String out, {bool hd = false}) => [
   '-c:a',
   'aac',
   '-b:a',
-  '128k',
+  '192k',
   '-movflags',
   '+faststart',
   '-y',
@@ -347,7 +347,10 @@ List<String> exportArgs(
   graph.add(
     mix.length == 1
         ? '[a0]anull[a]'
-        : '${mix.join()}amix=inputs=${mix.length}:duration=first:normalize=0[a]',
+        // A limiter stops loud parts crackling when the voice and the sound
+        // add up past full volume.
+        : '${mix.join()}amix=inputs=${mix.length}:duration=first:normalize=0,'
+              'alimiter=limit=0.95:level=0[a]',
   );
   return [
     ...inputs,
@@ -446,30 +449,33 @@ List<String> looksPreviewArgs(
   ];
 }
 
-/// A photo turned into a [seconds]-long 720x1280 clip with a slow zoom
+/// A photo turned into a [seconds]-long 1080x1920 (720x1280 without [hd]) clip with a slow zoom
 /// ("Ken Burns"), for templates. No sound track (the join adds silence).
 List<String> photoClipArgs(
   String photo,
   String out,
   double seconds, {
   String videoCodec = 'mpeg4',
+  bool hd = true,
 }) {
   final frames = (seconds * 30).round().clamp(1, 900);
+  final w = hd ? hdW : outW;
+  final h = hd ? hdH : outH;
   return [
     '-i',
     photo,
     '-filter_complex',
-    '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,'
-        'crop=1080:1920,setsar=1,'
+    '[0:v]scale=$w:$h:force_original_aspect_ratio=increase,'
+        'crop=$w:$h,setsar=1,'
         "zoompan=z='min(zoom+0.0015,1.2)':x='iw/2-(iw/zoom/2)':"
-        "y='ih/2-(ih/zoom/2)':d=$frames:s=${outW}x$outH:fps=30,"
+        "y='ih/2-(ih/zoom/2)':d=$frames:s=${w}x$h:fps=30,"
         'format=yuv420p[v]',
     '-map',
     '[v]',
     '-an',
     '-t',
     _n(seconds),
-    ...encodeArgs(videoCodec, out),
+    ...encodeArgs(videoCodec, out, hd: hd),
   ];
 }
 
@@ -528,7 +534,7 @@ List<String> soundExtractArgs(
   '-c:a',
   'aac',
   '-b:a',
-  '128k',
+  '192k',
   '-ac',
   '2',
   '-ar',
@@ -547,9 +553,9 @@ List<String> coverArgs(String video, String out, {double seconds = 0.5}) => [
   '-frames:v',
   '1',
   '-vf',
-  'scale=360:-2',
+  'scale=720:-2',
   '-q:v',
-  '4',
+  '2',
   '-y',
   out,
 ];

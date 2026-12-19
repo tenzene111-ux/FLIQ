@@ -98,7 +98,7 @@ void main() {
     final graph = args[args.indexOf('-filter_complex') + 1];
     expect(graph, contains(r"enable=between(t\,1.000\,3.000)"));
     expect(graph, contains(r"enable=gte(t\,2.000)"));
-    expect(graph, contains('[ovf]null[v]'));
+    expect(graph, contains('[ovf]scale=1080:1920,setsar=1[hdv]'));
     expect(d.texts.first.showsAt(2), isTrue);
     expect(d.texts.first.showsAt(3), isFalse);
   });

@@ -135,7 +135,7 @@ void main() {
     expect(a, containsAllInOrder(['-q:v', '2']));
     expect(
       exportArgs(d, 'o.mp4', videoCodec: 'h264_mediacodec'),
-      containsAllInOrder(['-b:v', '10M']),
+      containsAllInOrder(['-b:v', '12M']),
     );
     final join = joinArgs(
       [RecordedClip(path: 'c', seconds: 2)],
