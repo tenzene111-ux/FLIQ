@@ -37,6 +37,10 @@ enum FliqGlyph {
     '<path d="M6 9.5a6 6 0 1 1 12 0c0 5.5 2.5 7 2.5 7h-17S6 15 6 9.5z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
   ),
   search('<circle cx="11" cy="11" r="6.8"/><path d="m20 20-4-4"/>'),
+  close('<path d="M6 6l12 12M18 6 6 18"/>'),
+  edit(
+    '<path d="M4 20h4L19.2 8.8a2.3 2.3 0 0 0-3.2-3.2L4.8 16.8z"/><path d="m14.5 7 2.5 2.5"/>',
+  ),
   more(
     '<circle cx="5" cy="12" r="1.2" fill="#fff"/><circle cx="12" cy="12" r="1.2" fill="#fff"/><circle cx="19" cy="12" r="1.2" fill="#fff"/>',
   );
@@ -45,7 +49,8 @@ enum FliqGlyph {
   final String shapes;
 
   /// Glyphs that also look right filled in (liked, saved, selected).
-  bool get canFill => this != plus && this != repost && this != more;
+  bool get canFill =>
+      this != plus && this != repost && this != more && this != close;
 }
 
 /// One [FliqGlyph], white lines tinted [color] (or the brand [gradient]).

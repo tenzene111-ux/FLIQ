@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/models/video.dart';
+import '../../core/ui/fliq_icons.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../live/live_list_screen.dart';
 import 'camera_screen.dart';
@@ -133,7 +134,7 @@ class _CreateScreenState extends State<CreateScreen> {
           IconButton(
             key: const Key('create_close'),
             onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(Icons.close),
+            icon: const FliqIcon(FliqGlyph.close, size: 24),
           ),
         ],
       ),
