@@ -1,8 +1,15 @@
+import { z } from "zod";
+import { recordCreation, remixPermission } from "@/lib/dna";
+import { after } from "next/server";
 import { prisma } from "@/lib/db";
+import { finishDirectUpload, isStreamEnabled, ownStreamVideo, sendToStream } from "@/lib/video-stream";
+import { isOwnR2Upload } from "@/lib/r2";
+import { afterPublish } from "@/lib/publish";
+import { checkPost, autoReport, moderateNewPost, blockedMessage } from "@/lib/moderation";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { getStorage, MAX_VIDEO_BYTES, MAX_IMAGE_BYTES, ALLOWED_IMAGE_TYPES } from "@/lib/storage";
-import { extractHashtags, extractMentions } from "@/lib/utils";
-import { generateCaptions } from "@/lib/captions";
+import { extractHashtags } from "@/lib/utils";
+import { cleanCaptions, generateCaptions } from "@/lib/captions";
 import { videoInclude, serializeVideo } from "@/lib/serialize";
 import { getFollowingIdSet } from "@/lib/social";
 
@@ -25,28 +32,56 @@ export const POST = withAuth(async (req, { user }) => {
   const allowReuse = form.get("allowReuse") !== "false";
   const soundId = form.get("soundId") ? String(form.get("soundId")) : null;
   const cover = form.get("cover") ? String(form.get("cover")) : null;
-  const status = String(form.get("status")) === "draft" ? "draft" : "published";
+  // "branch": a CHOICE clip, only shown inside its story (never in feeds or on profiles).
+  const requestedStatus = String(form.get("status"));
+  const status = requestedStatus === "draft" ? "draft" : requestedStatus === "branch" ? "branch" : "published";
 
+  // Duets, stitches and remixes follow the original's DNA rights: its
+  // switches, and whether its creator lets anyone remix, asks first, or not at all.
   let duetOfId: string | undefined;
-  const requestedDuetOfId = form.get("duetOfId") ? String(form.get("duetOfId")) : null;
-  if (requestedDuetOfId) {
-    const original = await prisma.video.findUnique({ where: { id: requestedDuetOfId } });
-    if (original && original.status === "published" && original.allowDuet && original.postType === "video") {
-      duetOfId = original.id;
+  let stitchOfId: string | undefined;
+  let remixOfId: string | undefined;
+  let remixRequestId: string | undefined;
+  for (const kind of ["duet", "stitch", "remix"] as const) {
+    const requested = form.get(`${kind}OfId`) ? String(form.get(`${kind}OfId`)) : null;
+    if (!requested || duetOfId || stitchOfId || remixOfId) continue;
+    const original = await prisma.video.findUnique({ where: { id: requested } });
+    if (!original || original.status !== "published" || original.postType !== "video") continue;
+    const allowed = await remixPermission(original, user.id, kind);
+    if (!allowed.ok) return jsonError(allowed.error, 403);
+    if (kind === "duet") duetOfId = original.id;
+    else if (kind === "stitch") stitchOfId = original.id;
+    else remixOfId = original.id;
+    remixRequestId = allowed.requestId ?? undefined;
+  }
+
+  // "Reply with video": only the creator of the commented video can answer a
+  // comment this way, like TikTok.
+  let replyToCommentId: string | undefined;
+  let replyToCommenterId: string | undefined;
+  const requestedReplyId = form.get("replyToCommentId") ? String(form.get("replyToCommentId")) : null;
+  if (requestedReplyId) {
+    const comment = await prisma.comment.findUnique({
+      where: { id: requestedReplyId },
+      select: { id: true, userId: true, isDeleted: true, isHidden: true, video: { select: { userId: true } } },
+    });
+    if (comment && !comment.isDeleted && !comment.isHidden && comment.video.userId === user.id) {
+      replyToCommentId = comment.id;
+      replyToCommenterId = comment.userId;
     }
   }
 
-  let stitchOfId: string | undefined;
-  const requestedStitchOfId = form.get("stitchOfId") ? String(form.get("stitchOfId")) : null;
-  if (requestedStitchOfId) {
-    const original = await prisma.video.findUnique({ where: { id: requestedStitchOfId } });
-    if (original && original.status === "published" && original.allowStitch && original.postType === "video") {
-      stitchOfId = original.id;
-    }
+  // Poll or question sticker: { kind, question, options }.
+  const poll = parsePoll(form.get("poll"));
+  if (poll) {
+    const pollVerdict = await checkPost([poll.question, ...poll.options].join("\n"), user);
+    if (pollVerdict.verdict === "block") return jsonError(blockedMessage(pollVerdict), 422);
   }
+
+  const captionVerdict = caption ? await checkPost(caption, user) : { verdict: "allow" as const };
+  if (captionVerdict.verdict === "block") return jsonError(blockedMessage(captionVerdict), 422);
 
   const hashtagTags = extractHashtags(caption);
-  const mentionUsernames = extractMentions(caption);
 
   const captionsRequested = form.get("generateCaptions") === "true";
 
@@ -54,9 +89,30 @@ export const POST = withAuth(async (req, { user }) => {
   let thumbnailUrl = cover || "";
   let duration: number;
   let photoUrls: string[] = [];
-  let captions: string | null = null;
+  // Captions the phone app already made (and the creator edited).
+  const sentCaptions = cleanCaptions(form.get("captions"));
+  let captions: string | null = sentCaptions ? JSON.stringify(sentCaptions) : null;
+  // Phase 4 direct uploads: the file already went straight to Cloudflare.
+  const streamUid = form.get("streamUid") ? String(form.get("streamUid")) : null;
+  let streamVideo: Awaited<ReturnType<typeof ownStreamVideo>> = null;
+  const directPhotoUrls = form.getAll("photoUrls").map(String).filter(Boolean);
 
-  if (postType === "photo") {
+  if (postType === "photo" && directPhotoUrls.length) {
+    if (directPhotoUrls.length > MAX_PHOTOS) return jsonError(`You can post up to ${MAX_PHOTOS} photos`, 422);
+    if (!directPhotoUrls.every((u) => isOwnR2Upload(u, "photos", user.id))) return jsonError("Unknown photo upload", 422);
+    photoUrls = directPhotoUrls;
+    thumbnailUrl = thumbnailUrl || photoUrls[0];
+    duration = Math.max(1, Math.round(Number(form.get("duration")) || photoUrls.length * 3));
+  } else if (postType === "video" && streamUid) {
+    if (!isStreamEnabled()) return jsonError("Direct video uploads are off", 422);
+    streamVideo = await ownStreamVideo(streamUid, user.id);
+    if (!streamVideo) return jsonError("Unknown video upload", 422);
+    if (await prisma.video.findUnique({ where: { streamUid }, select: { id: true } })) {
+      return jsonError("This video was already posted", 409);
+    }
+    const rawDuration = Number(form.get("duration"));
+    duration = Number.isFinite(rawDuration) && rawDuration > 0 ? Math.max(1, Math.round(rawDuration)) : 15;
+  } else if (postType === "photo") {
     const photoFiles = form.getAll("photos").filter((f): f is File => f instanceof File);
     if (photoFiles.length === 0) return jsonError("At least one photo is required", 422);
     if (photoFiles.length > MAX_PHOTOS) return jsonError(`You can post up to ${MAX_PHOTOS} photos`, 422);
@@ -89,7 +145,7 @@ export const POST = withAuth(async (req, { user }) => {
     const rawDuration = Number(form.get("duration"));
     duration = Number.isFinite(rawDuration) && rawDuration > 0 ? Math.max(1, Math.round(rawDuration)) : 15;
 
-    if (captionsRequested) {
+    if (captionsRequested && !captions) {
       const segments = await generateCaptions(buffer, `video.${ext}`, file.type || "video/webm");
       captions = segments ? JSON.stringify(segments) : null;
     }
@@ -113,9 +169,15 @@ export const POST = withAuth(async (req, { user }) => {
       allowReuse,
       captions,
       soundId: soundId || undefined,
-      status,
+      // A direct upload waits as "processing" until Stream has encoded it.
+      status: streamVideo ? "processing" : status,
+      ...(streamVideo ? { streamUid: streamVideo.uid, publishOnReady: status } : {}),
       duetOfId,
       stitchOfId,
+      remixOfId,
+      remixRequestId,
+      replyToCommentId,
+      poll: poll ? { create: { ...poll, counts: poll.options.map(() => 0) } } : undefined,
       analytics: { create: {} },
       photos: photoUrls.length ? { create: photoUrls.map((url, order) => ({ url, order })) } : undefined,
       hashtags: {
@@ -134,38 +196,57 @@ export const POST = withAuth(async (req, { user }) => {
     include: videoInclude(user.id),
   });
 
-  if (status === "published" && mentionUsernames.length) {
-    const mentioned = await prisma.user.findMany({ where: { username: { in: mentionUsernames } } });
-    for (const m of mentioned) {
-      if (m.id === user.id) continue;
-      await prisma.notification.create({ data: { recipientId: m.id, actorId: user.id, type: "mention", videoId: video.id } });
-    }
+  // DNA: the first line of its history (and the remix permission it used).
+  await recordCreation(video.id).catch((err) => console.error(`[dna] couldn't record ${video.id}`, err));
+
+  let finalVideo = video;
+  if (streamVideo) {
+    // Already encoded (short clips can be)? Then it goes live right away.
+    const now = await finishDirectUpload(video.id, streamVideo).catch((err) => {
+      console.error(`[stream] couldn't finish ${video.id}`, err);
+      return "processing";
+    });
+    if (now !== "processing") finalVideo = await prisma.video.findUniqueOrThrow({ where: { id: video.id }, include: videoInclude(user.id) });
+  } else if (status === "published") {
+    await afterPublish(video.id);
+    finalVideo = await prisma.video.findUniqueOrThrow({ where: { id: video.id }, include: videoInclude(user.id) });
   }
 
-  // Exposes this video's own audio as a reusable Fliq sound (unless the
-  // creator already picked one from the library, or opted out). The audio
-  // track plays back fine through an <audio> element even though the file
-  // is the whole video container — no separate extraction step needed.
-  let finalVideo = video;
-  if (status === "published" && postType === "video" && !soundId && allowSoundReuse && video.videoUrl) {
-    const originalSound = await prisma.sound.create({
-      data: {
-        title: "original sound",
-        artist: user.displayName,
-        coverUrl: video.thumbnailUrl,
-        audioUrl: video.videoUrl,
-        duration: video.duration,
-        isOriginal: true,
-        ownerId: user.id,
-      },
-    });
-    finalVideo = await prisma.video.update({
-      where: { id: video.id },
-      data: { soundId: originalSound.id },
-      include: videoInclude(user.id),
-    });
+  // Adaptive streaming: encode in the background so posting stays instant.
+  if (status !== "draft" && postType === "video" && !streamVideo) after(() => sendToStream(video.id));
+  // Safety: check the cover/photos in the background; flagged captions go to review.
+  // (Direct uploads are checked when they go live, in finishDirectUpload.)
+  if (status !== "draft" && !streamVideo) after(() => moderateNewPost(video.id));
+  if (captionVerdict.verdict === "review") {
+    after(() => autoReport({ targetType: "video", videoId: video.id, reportedUserId: user.id, verdict: captionVerdict }));
+  }
+
+  if (replyToCommenterId && replyToCommenterId !== user.id && status === "published") {
+    await prisma.notification
+      .create({ data: { recipientId: replyToCommenterId, actorId: user.id, type: "video_reply", videoId: video.id } })
+      .catch(() => {});
   }
 
   const followingIds = await getFollowingIdSet(user.id);
   return jsonOk({ video: serializeVideo(finalVideo, followingIds) }, 201);
 });
+
+const pollSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("poll"),
+    question: z.string().trim().min(1).max(100),
+    options: z.array(z.string().trim().min(1).max(40)).min(2).max(4),
+  }),
+  z.object({ kind: z.literal("question"), question: z.string().trim().min(1).max(100) }),
+]);
+
+function parsePoll(raw: FormDataEntryValue | null): { kind: string; question: string; options: string[] } | null {
+  if (typeof raw !== "string" || !raw) return null;
+  try {
+    const parsed = pollSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) return null;
+    return parsed.data.kind === "poll" ? parsed.data : { ...parsed.data, options: [] };
+  } catch {
+    return null;
+  }
+}

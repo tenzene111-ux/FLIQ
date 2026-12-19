@@ -1,9 +1,12 @@
-import { NextRequest } from "next/server";
+import { sendToStream } from "@/lib/video-stream";
+import { moderateNewPost } from "@/lib/moderation";
+import { NextRequest, after } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonOk, withErrorHandling, withAuth } from "@/lib/api";
 import { videoInclude, serializeVideo } from "@/lib/serialize";
 import { getFollowingIdSet } from "@/lib/social";
+import { deleteStoryClips } from "@/lib/choices";
 import { extractHashtags, extractMentions } from "@/lib/utils";
 
 export const GET = withErrorHandling<{ id: string }>(async (_req, { params }) => {
@@ -26,6 +29,8 @@ export const DELETE = withAuth<{ id: string }>(async (_req, { user, params }) =>
   if (!video) return jsonError("Video not found", 404);
   if (video.userId !== user.id) return jsonError("You can only delete your own videos", 403);
 
+  // A CHOICE story's own clips can't be seen anywhere else, so they go too.
+  await deleteStoryClips(video.id, user.id);
   await prisma.video.delete({ where: { id: video.id } });
   return jsonOk({ ok: true });
 });
@@ -113,6 +118,9 @@ export const PATCH = withAuth<{ id: string }>(async (req: NextRequest, { user, p
       include: videoInclude(user.id),
     });
   }
+
+  if (publish && video.postType === "video") after(() => sendToStream(video.id));
+  if (publish) after(() => moderateNewPost(video.id));
 
   const followingIds = await getFollowingIdSet(user.id);
   return jsonOk({ video: serializeVideo(finalVideo, followingIds) });

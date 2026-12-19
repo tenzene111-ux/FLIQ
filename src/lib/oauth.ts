@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { prisma } from "@/lib/db";
+import { ensureAuthUser, softly, supabaseAuthEnabled } from "@/lib/supabase-auth";
 
 type OAuthProvider = "google" | "apple";
 
@@ -22,6 +23,12 @@ async function uniqueUsernameFrom(base: string) {
 }
 
 export async function findOrCreateOAuthUser(profile: OAuthProfile) {
+  const result = await findOrCreateOAuthUserInner(profile);
+  if (supabaseAuthEnabled()) await softly("link account", () => ensureAuthUser(result.user));
+  return result;
+}
+
+async function findOrCreateOAuthUserInner(profile: OAuthProfile) {
   const existing = await prisma.user.findFirst({
     where: profile.provider === "google" ? { googleId: profile.providerId } : { appleId: profile.providerId },
   });

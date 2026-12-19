@@ -29,6 +29,7 @@ import { useAuthStore } from "@/store/auth";
 import { toast } from "@/store/toast";
 import { cn, formatCount } from "@/lib/utils";
 import type { VideoDTO } from "@/types/models";
+import { useAdaptiveSource } from "@/hooks/useAdaptiveSource";
 import { EyeOff, Flag, Info, Pin, PinOff } from "lucide-react";
 
 export function VideoCard({
@@ -93,18 +94,42 @@ export function VideoCard({
   const isOwn = currentUser?.id === video.user.id;
   const watchStartRef = useRef<number>(0);
   const maxWatchedRef = useRef<number>(0);
+  // Total seconds actually watched this time on screen, loops included, so
+  // rewatches count more than one pass (a strong "I like this" signal).
+  const totalWatchedRef = useRef<number>(0);
+  const lastTimeRef = useRef<number>(0);
 
   function recordView() {
-    const watched = maxWatchedRef.current;
-    if (watched < 1) return;
+    const furthest = maxWatchedRef.current;
+    const total = Math.max(totalWatchedRef.current, furthest);
+    // Only a card that was actually shown counts; a quick swipe-away is still
+    // recorded (it tells the feed what the viewer doesn't want).
+    if (!watchStartRef.current) return;
+    const onScreenSeconds = (Date.now() - watchStartRef.current) / 1000;
+    watchStartRef.current = 0;
+    if (onScreenSeconds < 0.3) return;
     fetch(`/api/videos/${video.id}/view`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ watchSeconds: Math.round(watched), completed: watched >= video.duration - 1 }),
+      body: JSON.stringify({
+        watchSeconds: Math.round(total * 10) / 10,
+        completed: furthest >= video.duration - 1 || total >= video.duration,
+      }),
       keepalive: true,
     }).catch(() => {});
     maxWatchedRef.current = 0;
+    totalWatchedRef.current = 0;
+    lastTimeRef.current = 0;
   }
+
+  // Load the adaptive stream (or original file) only for the card on screen
+  // and the next one up, so scrolling never competes for bandwidth.
+  useAdaptiveSource(videoRef, {
+    hlsUrl: isPhoto || errored ? null : video.hlsUrl,
+    fallbackUrl: video.videoUrl,
+    enabled: !isPhoto && !errored && (isActive || !!preload),
+    active: isActive,
+  });
 
   useEffect(() => {
     if (isPhoto) {
@@ -159,6 +184,9 @@ export function VideoCard({
     if (!el || !el.duration) return;
     setProgress((el.currentTime / el.duration) * 100);
     maxWatchedRef.current = Math.max(maxWatchedRef.current, el.currentTime);
+    const delta = el.currentTime - lastTimeRef.current;
+    if (delta > 0 && delta < 1.5) totalWatchedRef.current += delta; // ignores seeks and the jump back on loop
+    lastTimeRef.current = el.currentTime;
     if (video.captions?.length) {
       const seg = video.captions.find((s) => el.currentTime >= s.start && el.currentTime <= s.end);
       setActiveCaption(seg?.text ?? "");
@@ -289,15 +317,21 @@ export function VideoCard({
       ) : !errored ? (
         <video
           ref={videoRef}
-          src={video.videoUrl ?? undefined}
           poster={video.thumbnailUrl}
           className="absolute inset-0 w-full h-full object-cover"
           loop
           muted={muted}
           playsInline
-          preload={isActive || preload ? "auto" : "metadata"}
+          preload={isActive || preload ? "auto" : "none"}
           onTimeUpdate={handleTimeUpdate}
-          onError={() => setErrored(true)}
+          onPlaying={() => setPlaying(true)}
+          onError={(e) => {
+            const el = e.currentTarget;
+            // A failed adaptive stream switches to the original file instead.
+            if (el.dataset.failingOver) return void delete el.dataset.failingOver;
+            if (video.hlsUrl && el.getAttribute("src") === video.hlsUrl && video.videoUrl) return;
+            setErrored(true);
+          }}
           onClick={handleTap}
           onTouchEnd={handleTap}
         />
@@ -455,6 +489,9 @@ export function VideoCard({
           <Link href={`/profile/${video.user.username}`} className="font-semibold text-[15px] hover:underline" onClick={(e) => e.stopPropagation()}>
             @{video.user.username}
           </Link>
+          {video.promoted && (
+            <span className="text-[10px] font-semibold uppercase tracking-wide bg-white/20 px-1.5 py-0.5 rounded">Promoted</span>
+          )}
           {!isOwn && (
             <button
               onClick={(e) => {

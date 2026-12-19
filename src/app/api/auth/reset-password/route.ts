@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { hashPassword } from "@/lib/auth";
+import { ensureAuthUser, softly, syncAuthPassword } from "@/lib/supabase-auth";
 import { jsonError, jsonOk, withErrorHandling } from "@/lib/api";
 
 const schema = z.object({
@@ -24,6 +25,9 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
     where: { id: user.id },
     data: { passwordHash, resetToken: null, resetTokenExpires: null },
   });
+  await softly<unknown>("update password", () =>
+    user.authUserId ? syncAuthPassword(user.authUserId, passwordHash) : ensureAuthUser({ ...user, passwordHash }),
+  );
 
   return jsonOk({ ok: true });
 });

@@ -10,120 +10,98 @@ import '../helpers/in_memory_token_storage.dart';
 
 void main() {
   group('ApiClient', () {
-    test('GET decodes a successful JSON response', () async {
-      final storage = InMemoryTokenStorage();
-      final client = MockClient((request) async {
-        expect(request.method, 'GET');
-        expect(request.url.path, '/videos/feed/for-you');
-        return http.Response(jsonEncode({'videos': [], 'nextCursor': null}), 200);
+    test('identifies itself as the mobile app and sends JSON', () async {
+      final client = MockClient((r) async {
+        expect(r.headers['x-fliq-client'], 'mobile');
+        expect(r.headers['Content-Type'], startsWith('application/json'));
+        expect(jsonDecode(r.body), {'identifier': 'alice', 'password': 'x'});
+        expect(r.headers.containsKey('Authorization'), isFalse);
+        return http.Response(jsonEncode({'ok': true}), 200);
       });
-      final api = ApiClient(baseUrl: 'http://test', tokenStorage: storage, client: client);
-
-      final result = await api.get('/videos/feed/for-you');
-      expect(result['videos'], isEmpty);
-    });
-
-    test('POST sends a JSON-encoded body', () async {
-      final storage = InMemoryTokenStorage();
-      final client = MockClient((request) async {
-        expect(request.headers['Content-Type'], 'application/json');
-        expect(jsonDecode(request.body), {'email': 'a@b.com', 'password': 'x'});
-        return http.Response(jsonEncode({'accessToken': 'a', 'refreshToken': 'r', 'user': {}}), 200);
-      });
-      final api = ApiClient(baseUrl: 'http://test', tokenStorage: storage, client: client);
-
-      await api.post('/auth/login', body: {'email': 'a@b.com', 'password': 'x'});
-    });
-
-    test('a non-2xx response throws ApiException with the backend message', () async {
-      final storage = InMemoryTokenStorage();
-      final client = MockClient((request) async {
-        return http.Response(jsonEncode({'message': 'Invalid email or password'}), 401);
-      });
-      final api = ApiClient(baseUrl: 'http://test', tokenStorage: storage, client: client);
-
-      await expectLater(
-        api.post('/auth/login', body: {}),
-        throwsA(isA<ApiException>().having((e) => e.message, 'message', 'Invalid email or password')),
+      final api = ApiClient(
+        baseUrl: 'http://test/api',
+        tokenStorage: InMemoryTokenStorage(),
+        client: client,
+      );
+      expect(
+        (await api.post(
+          '/auth/login',
+          body: {'identifier': 'alice', 'password': 'x'},
+        ))['ok'],
+        isTrue,
       );
     });
 
-    test('a validation error array is joined into one message', () async {
-      final storage = InMemoryTokenStorage();
-      final client = MockClient((request) async {
-        return http.Response(
-          jsonEncode({
-            'message': ['email must be an email', 'password must be longer than 8 characters'],
-          }),
-          400,
-        );
+    test('attaches the stored session token', () async {
+      final client = MockClient((r) async {
+        expect(r.url.toString(), 'http://test/api/videos/feed?tab=foryou');
+        expect(r.headers['Authorization'], 'Bearer abc');
+        return http.Response(jsonEncode({'videos': []}), 200);
       });
-      final api = ApiClient(baseUrl: 'http://test', tokenStorage: storage, client: client);
+      final api = ApiClient(
+        baseUrl: 'http://test/api',
+        tokenStorage: InMemoryTokenStorage('abc'),
+        client: client,
+      );
+      await api.get('/videos/feed', query: {'tab': 'foryou'});
+    });
 
+    test("error responses carry the server's message", () async {
+      final client = MockClient(
+        (_) async => http.Response(
+          jsonEncode({'error': 'Invalid email/username or password'}),
+          401,
+        ),
+      );
+      final api = ApiClient(
+        baseUrl: 'http://test',
+        tokenStorage: InMemoryTokenStorage(),
+        client: client,
+      );
       await expectLater(
-        api.post('/auth/register', body: {}),
-        throwsA(isA<ApiException>().having(
-          (e) => e.message,
-          'message',
-          'email must be an email, password must be longer than 8 characters',
-        )),
+        api.post('/auth/login'),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.message,
+            'message',
+            'Invalid email/username or password',
+          ),
+        ),
       );
     });
 
-    test('an authenticated request attaches the stored access token', () async {
-      final storage = InMemoryTokenStorage();
-      await storage.saveTokens(accessToken: 'the-access-token', refreshToken: 'the-refresh-token');
-      final client = MockClient((request) async {
-        expect(request.headers['Authorization'], 'Bearer the-access-token');
-        return http.Response(jsonEncode({'id': 'u1'}), 200);
-      });
-      final api = ApiClient(baseUrl: 'http://test', tokenStorage: storage, client: client);
-
-      await api.get('/auth/me', auth: true);
+    test('a rejected session calls onUnauthorized', () async {
+      var called = false;
+      final client = MockClient(
+        (_) async => http.Response(jsonEncode({'error': 'Not signed in'}), 401),
+      );
+      final api = ApiClient(
+        baseUrl: 'http://test',
+        tokenStorage: InMemoryTokenStorage('old'),
+        client: client,
+      )..onUnauthorized = () => called = true;
+      await expectLater(
+        api.get('/notifications'),
+        throwsA(isA<ApiException>()),
+      );
+      expect(called, isTrue);
     });
 
-    test('a 401 on an authenticated request refreshes once and retries', () async {
-      final storage = InMemoryTokenStorage();
-      await storage.saveTokens(accessToken: 'expired-token', refreshToken: 'valid-refresh-token');
-      var meCallCount = 0;
-
-      final client = MockClient((request) async {
-        if (request.url.path == '/auth/refresh') {
-          expect(jsonDecode(request.body), {'refreshToken': 'valid-refresh-token'});
-          return http.Response(
-            jsonEncode({'accessToken': 'new-access-token', 'refreshToken': 'new-refresh-token'}),
-            200,
-          );
-        }
-        meCallCount++;
-        if (request.headers['Authorization'] == 'Bearer expired-token') {
-          return http.Response(jsonEncode({'message': 'Unauthorized'}), 401);
-        }
-        expect(request.headers['Authorization'], 'Bearer new-access-token');
-        return http.Response(jsonEncode({'id': 'u1'}), 200);
-      });
-      final api = ApiClient(baseUrl: 'http://test', tokenStorage: storage, client: client);
-
-      final result = await api.get('/auth/me', auth: true);
-      expect(result['id'], 'u1');
-      expect(meCallCount, 2); // once with the expired token, once retried with the new one
-      expect(await storage.readAccessToken(), 'new-access-token');
-    });
-
-    test('a failed refresh clears tokens and surfaces the original 401', () async {
-      final storage = InMemoryTokenStorage();
-      await storage.saveTokens(accessToken: 'expired-token', refreshToken: 'also-invalid');
-
-      final client = MockClient((request) async {
-        if (request.url.path == '/auth/refresh') {
-          return http.Response(jsonEncode({'message': 'Invalid or expired refresh token'}), 401);
-        }
-        return http.Response(jsonEncode({'message': 'Unauthorized'}), 401);
-      });
-      final api = ApiClient(baseUrl: 'http://test', tokenStorage: storage, client: client);
-
-      await expectLater(api.get('/auth/me', auth: true), throwsA(isA<ApiException>()));
-      expect(await storage.readAccessToken(), isNull);
+    test('no connection becomes a friendly error', () async {
+      final client = MockClient(
+        (_) async => throw http.ClientException('offline'),
+      );
+      final api = ApiClient(
+        baseUrl: 'http://test',
+        tokenStorage: InMemoryTokenStorage(),
+        client: client,
+      );
+      await expectLater(
+        api.get('/x'),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'statusCode', 0),
+        ),
+      );
     });
   });
 }

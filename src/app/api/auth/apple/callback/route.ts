@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { redirectToApp, redirectToAppError, takeMobileChallenge } from "@/lib/mobile-oauth";
 import { cookies } from "next/headers";
 import jwt from "jsonwebtoken";
 import { createSession } from "@/lib/auth";
@@ -11,8 +12,10 @@ export async function POST(req: NextRequest) {
   const store = await cookies();
   const expectedState = store.get("oauth_state")?.value;
   store.delete("oauth_state");
+  const mobile = await takeMobileChallenge();
 
   if (!code || !state || state !== expectedState) {
+    if (mobile) return redirectToAppError("apple_failed");
     return NextResponse.redirect(new URL("/login?error=apple_failed", req.url));
   }
 
@@ -54,10 +57,12 @@ export async function POST(req: NextRequest) {
       name,
     });
 
+    if (mobile) return redirectToApp(user.id, mobile, isNew);
     await createSession(user.id);
     return NextResponse.redirect(new URL(isNew ? "/onboarding/interests" : "/home", req.url));
   } catch (err) {
     console.error("Apple OAuth callback failed:", err);
+    if (mobile) return redirectToAppError("apple_failed");
     return NextResponse.redirect(new URL("/login?error=apple_failed", req.url));
   }
 }

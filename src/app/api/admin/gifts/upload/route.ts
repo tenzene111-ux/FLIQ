@@ -1,0 +1,51 @@
+import { withAdmin, jsonError, jsonOk } from "@/lib/api";
+import { getStorage } from "@/lib/storage";
+
+// Uploads one file for a gift: its Lottie animation (.json), sound or icon.
+// Returns the public address to save on the gift.
+
+const KINDS = {
+  animation: { types: ["application/json"], maxBytes: 3 * 1024 * 1024, ext: "json" },
+  sound: { types: ["audio/mp4", "audio/x-m4a", "audio/aac", "audio/mpeg"], maxBytes: 2 * 1024 * 1024, ext: "" },
+  icon: { types: ["image/png", "image/webp", "image/gif"], maxBytes: 300 * 1024, ext: "" },
+} as const;
+
+export const POST = withAdmin(async (req) => {
+  const form = await req.formData().catch(() => null);
+  const file = form?.get("file");
+  const kind = form?.get("kind");
+  if (!(file instanceof File)) return jsonError("Choose a file", 422);
+  if (kind !== "animation" && kind !== "sound" && kind !== "icon") return jsonError("Unknown file kind", 422);
+  const rule = KINDS[kind];
+
+  // Browsers often send .json and .m4a files with an empty or odd type.
+  const name = file.name.toLowerCase();
+  const type =
+    kind === "animation" && name.endsWith(".json") ? "application/json"
+    : kind === "sound" && name.endsWith(".m4a") ? "audio/mp4"
+    : kind === "sound" && name.endsWith(".mp3") ? "audio/mpeg"
+    : file.type;
+  if (!(rule.types as readonly string[]).includes(type)) {
+    return jsonError(kind === "animation" ? "Animations must be Lottie .json files" : kind === "sound" ? "Sounds must be .m4a or .mp3" : "Icons must be .png, .webp or .gif", 415);
+  }
+  if (file.size > rule.maxBytes) return jsonError(`That file is too big (limit ${Math.round(rule.maxBytes / 1024)} KB)`, 413);
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+  if (kind === "animation") {
+    // A Lottie file is JSON with a version, a size and layers.
+    const lottie = (() => {
+      try {
+        return JSON.parse(buffer.toString("utf8")) as { v?: unknown; w?: unknown; h?: unknown; layers?: unknown };
+      } catch {
+        return null;
+      }
+    })();
+    if (!lottie || typeof lottie.v !== "string" || typeof lottie.w !== "number" || !Array.isArray(lottie.layers)) {
+      return jsonError("That .json file isn't a Lottie animation", 422);
+    }
+  }
+
+  const ext = rule.ext || (type === "audio/mpeg" ? "mp3" : type === "audio/mp4" || type === "audio/x-m4a" || type === "audio/aac" ? "m4a" : type.split("/")[1]);
+  const { url } = await getStorage().upload(buffer, { folder: `gifts/${kind}`, ext, contentType: type });
+  return jsonOk({ url });
+});

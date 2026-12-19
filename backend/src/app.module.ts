@@ -1,35 +1,29 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
-import { AppController } from './app.controller.js';
-import { AppService } from './app.service.js';
-import { PrismaModule } from './prisma/prisma.module.js';
-import { StorageModule } from './storage/storage.module.js';
-import { RedisModule } from './redis/redis.module.js';
-import { QueueModule } from './queue/queue.module.js';
-import { AuthModule } from './auth/auth.module.js';
-import { VideosModule } from './videos/videos.module.js';
-import { FollowsModule } from './follows/follows.module.js';
-import { EngagementModule } from './engagement/engagement.module.js';
-import { NotificationsModule } from './notifications/notifications.module.js';
-import { HashtagsModule } from './hashtags/hashtags.module.js';
-import { SearchModule } from './search/search.module.js';
+import { APP_FILTER } from '@nestjs/core';
+import { ApiErrorFilter } from './common/error.filter.js';
+import { HealthController } from './health/health.controller.js';
+import { AuthController } from './auth/auth.controller.js';
+import { FeedController } from './videos/feed.controller.js';
+import { VideosController } from './videos/videos.controller.js';
+import { UsersController } from './users/users.controller.js';
+import { LiveController } from './live/live.controller.js';
+import { WalletController } from './live/wallet.controller.js';
+import { LiveHostController } from './live/host.controller.js';
+import { PkController } from './live/pk.controller.js';
+import { AnalyticsController } from './creator/analytics.controller.js';
+import { InboxController } from './inbox/inbox.controller.js';
+import { NotificationsController } from './inbox/notifications.controller.js';
+import { RoomToolsController } from './live/room-tools.controller.js';
+import { CapsulesController } from './future/capsules.controller.js';
+import { ChoicesController } from './future/choices.controller.js';
+import { DnaController } from './future/dna.controller.js';
+import { CoCreateController } from './future/cocreate.controller.js';
+import { ProofController } from './future/proof.controller.js';
+import { MemoryController } from './future/memory.controller.js';
+import { SoundsController } from './sounds/sounds.controller.js';
 
 @Module({
-  imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
-    PrismaModule,
-    StorageModule,
-    RedisModule,
-    QueueModule,
-    AuthModule,
-    NotificationsModule,
-    HashtagsModule,
-    SearchModule,
-    VideosModule,
-    FollowsModule,
-    EngagementModule,
-  ],
-  controllers: [AppController],
-  providers: [AppService],
+  controllers: [HealthController, AuthController, FeedController, VideosController, UsersController, LiveController, LiveHostController, PkController, WalletController, AnalyticsController, InboxController, NotificationsController, RoomToolsController, CapsulesController, ChoicesController, DnaController, CoCreateController, ProofController, MemoryController, SoundsController],
+  providers: [{ provide: APP_FILTER, useClass: ApiErrorFilter }],
 })
 export class AppModule {}

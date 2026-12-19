@@ -22,12 +22,14 @@ import {
   Coins,
   UserPlus2,
   Flag,
+  VolumeX,
 } from "lucide-react";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { Sheet } from "@/components/ui/Sheet";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { useCameraRecorder } from "@/hooks/useCameraRecorder";
+import { useAgoraPlayback, useLiveBroadcast, useLivePlayback } from "@/hooks/useLiveVideo";
 import { useAuthStore } from "@/store/auth";
 import { toast } from "@/store/toast";
 import { ShareMenuSheet } from "@/components/share/ShareMenuSheet";
@@ -35,6 +37,7 @@ import { ReportSheet } from "@/components/moderation/ReportSheet";
 import { GuestInviteSheet } from "@/components/live/GuestInviteSheet";
 import { ModerationSheet } from "@/components/live/ModerationSheet";
 import { GiftSheet } from "@/components/live/GiftSheet";
+import { useGiftFx } from "@/components/live/GiftFx";
 import { formatCount, formatDuration } from "@/lib/utils";
 
 interface PersonBrief {
@@ -65,6 +68,8 @@ interface StreamInfo {
   slowModeSeconds: number;
   coinsEarned: number;
   isHost: boolean;
+  whepUrl: string | null;
+  videoProvider: "cloudflare" | "agora";
   role: "creator" | "moderator" | "co-host" | "viewer";
   followStatus: "none" | "pending" | "accepted";
   pinnedMessage: LiveEvent | null;
@@ -80,24 +85,38 @@ interface LiveEvent {
   avatarUrl: string | null;
   text?: string;
   emoji?: string;
+  giftId?: string;
   giftName?: string;
   giftEmoji?: string;
+  giftTier?: number;
+  giftAnimationUrl?: string;
+  giftSoundUrl?: string;
+  giftIconUrl?: string;
   quantity?: number;
   deleted?: boolean;
+  createdAt: number;
 }
 
 export default function LiveViewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = usePromise(params);
   const router = useRouter();
   const currentUser = useAuthStore((s) => s.user);
-  const cam = useCameraRecorder();
-
   const [stream, setStream] = useState<StreamInfo | null>(null);
+  // Only the people on camera open it; viewers are never asked for camera access.
+  const onCamera = Boolean(stream && (stream.isHost || stream.role === "co-host"));
+  const cam = useCameraRecorder({ enabled: onCamera });
+  // Host's camera goes out to viewers; viewers (and co-hosts' host tile) watch it.
+  const broadcastStatus = useLiveBroadcast(id, cam.mediaStream, Boolean(stream?.isHost && stream.status === "live"));
+  const isAgora = stream?.videoProvider === "agora";
+  const whepPlayback = useLivePlayback(stream && !stream.isHost && !isAgora ? stream.whepUrl : null);
+  const agoraPlayback = useAgoraPlayback(stream && !stream.isHost && isAgora && stream.status === "live" ? stream.id : null);
+  const playback = isAgora ? agoraPlayback : whepPlayback;
+  const [viewerMuted, setViewerMuted] = useState(true);
   const [followStatus, setFollowStatus] = useState<"none" | "pending" | "accepted">("none");
   const [error, setError] = useState(false);
   const [events, setEvents] = useState<LiveEvent[]>([]);
   const [floatingHearts, setFloatingHearts] = useState<number[]>([]);
-  const [giftBanner, setGiftBanner] = useState<{ id: number; username: string; giftEmoji: string; giftName: string; quantity: number } | null>(null);
+  const { push: pushGift, node: giftNode } = useGiftFx();
   const [text, setText] = useState("");
   const [ended, setEnded] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -174,11 +193,8 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
             setEvents((prev) => [...prev, ...d.events].slice(-60));
             d.events.forEach((e) => {
               if (e.type === "reaction") triggerHeart();
-              if (e.type === "gift" && e.giftEmoji && e.giftName) {
-                const bannerId = Date.now() + Math.random();
-                setGiftBanner({ id: bannerId, username: e.username, giftEmoji: e.giftEmoji, giftName: e.giftName, quantity: e.quantity ?? 1 });
-                setTimeout(() => setGiftBanner((prev) => (prev?.id === bannerId ? null : prev)), 3500);
-              }
+              // Only fresh gifts play: joining a room doesn't replay old ones.
+              if (e.type === "gift" && Date.now() - e.createdAt < 15_000) pushGift(e);
             });
           }
         })
@@ -188,7 +204,7 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
       clearInterval(interval);
       clearInterval(viewerCountPoll);
     };
-  }, [stream, id]);
+  }, [stream, id, pushGift]);
 
   // Host-side reconnection: if the camera stream drops (device sleep, track
   // ended, browser revokes permission), try to reacquire it in place without
@@ -360,6 +376,15 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
             <span className="absolute bottom-2 left-2 bg-black/50 text-white text-[10px] font-semibold px-2 py-0.5 rounded-full">
               {stream?.isHost ? "You (Host)" : "You (Guest)"}
             </span>
+            {stream?.isHost && broadcastStatus !== "idle" && broadcastStatus !== "live" && (
+              <span className="absolute bottom-2 right-2 bg-black/60 text-white text-[10px] font-semibold px-2 py-0.5 rounded-full">
+                {broadcastStatus === "unavailable"
+                  ? "Viewers see chat only (video not set up)"
+                  : broadcastStatus === "reconnecting"
+                    ? "Reconnecting video..."
+                    : "Starting video..."}
+              </span>
+            )}
           </div>
           {stream?.isHost && guests.length > 0 && (
             <div className="w-24 flex flex-col gap-0.5">
@@ -383,13 +408,31 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
             </div>
           )}
         </div>
+      ) : stream?.whepUrl || isAgora ? (
+        <div className="absolute inset-0 bg-black">
+          <video ref={playback.videoRef} autoPlay playsInline muted={viewerMuted} className="absolute inset-0 w-full h-full object-cover" />
+          {playback.status !== "playing" && (
+            <div className="absolute inset-0 bg-gradient-brand-diag flex flex-col items-center justify-center gap-3 text-center px-8">
+              <Avatar src={stream.user.avatarUrl} alt={stream.user.displayName} size="2xl" ring />
+              <p className="text-white/80 text-xs">{playback.status === "waiting" ? "Waiting for the host's video..." : "Connecting to the live..."}</p>
+            </div>
+          )}
+          {playback.status === "playing" && viewerMuted && (
+            <button
+              onClick={() => setViewerMuted(false)}
+              className="absolute z-20 left-1/2 -translate-x-1/2 top-1/3 bg-black/60 text-white text-sm font-semibold px-4 py-2 rounded-full flex items-center gap-2"
+            >
+              <VolumeX size={16} /> Tap to unmute
+            </button>
+          )}
+        </div>
       ) : (
         <div className="absolute inset-0 bg-gradient-brand-diag flex items-center justify-center">
           {stream && (
             <div className="text-center px-8">
               <Avatar src={stream.user.avatarUrl} alt={stream.user.displayName} size="2xl" ring />
               <p className="text-white/70 text-xs mt-4 max-w-[220px] mx-auto flex items-center gap-1.5 justify-center">
-                <VideoIcon size={12} /> Live video streaming between viewers requires a media server not configured in this environment — chat and reactions below are fully live.
+                <VideoIcon size={12} /> Video isn&apos;t available for this live — chat and reactions below are fully live.
               </p>
               {guests.length > 0 && (
                 <div className="flex items-center justify-center gap-1.5 mt-3">
@@ -474,17 +517,7 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
         <Heart key={fid} size={28} fill="#f43f5e" className="absolute right-6 bottom-32 text-danger animate-heart-burst pointer-events-none" style={{ animationDuration: "1.8s" }} />
       ))}
 
-      {giftBanner && (
-        <div className="absolute top-16 inset-x-0 flex justify-center z-10 pointer-events-none">
-          <div className="bg-black/60 rounded-full px-4 py-2 flex items-center gap-2 animate-fade-in">
-            <span className="text-xl">{giftBanner.giftEmoji}</span>
-            <span className="text-white text-xs font-medium">
-              <span className="font-semibold">{giftBanner.username}</span> sent {giftBanner.giftName}
-              {giftBanner.quantity > 1 ? ` × ${giftBanner.quantity}` : ""}
-            </span>
-          </div>
-        </div>
-      )}
+      {giftNode}
 
       <div className="absolute bottom-0 inset-x-0 z-10 flex flex-col">
         {stream?.pinnedMessage && !stream.pinnedMessage.deleted && (
