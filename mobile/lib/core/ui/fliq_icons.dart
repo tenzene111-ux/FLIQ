@@ -37,13 +37,6 @@ enum FliqGlyph {
     '<path d="M6 9.5a6 6 0 1 1 12 0c0 5.5 2.5 7 2.5 7h-17S6 15 6 9.5z"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/>',
   ),
   search('<circle cx="11" cy="11" r="6.8"/><path d="m20 20-4-4"/>'),
-  qr(
-    '<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.5"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.5"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.5"/><path d="M14 14h2.5v2.5M20.5 14v.01M14 20.5h.01M17.2 17.2v3.3h3.3v-3"/>',
-  ),
-  stats('<path d="M5.5 20v-6M12 20V5M18.5 20v-9.5"/>'),
-  settings(
-    '<circle cx="12" cy="12" r="3"/><path d="M12 2.8l1.6 2.3 2.7-.7.7 2.7 2.3 1.6-1.2 2.5 1.2 2.5-2.3 1.6-.7 2.7-2.7-.7L12 21.2l-1.6-2.3-2.7.7-.7-2.7-2.3-1.6L5.9 12 4.7 9.5 7 7.9l.7-2.7 2.7.7z"/>',
-  ),
   close('<path d="M6 6l12 12M18 6 6 18"/>'),
   edit(
     '<path d="M4 20h4L19.2 8.8a2.3 2.3 0 0 0-3.2-3.2L4.8 16.8z"/><path d="m14.5 7 2.5 2.5"/>',
@@ -57,12 +50,7 @@ enum FliqGlyph {
 
   /// Glyphs that also look right filled in (liked, saved, selected).
   bool get canFill =>
-      this != plus &&
-      this != repost &&
-      this != more &&
-      this != stats &&
-      this != close &&
-      this != qr;
+      this != plus && this != repost && this != more && this != close;
 }
 
 /// One [FliqGlyph], white lines tinted [color] (or the brand [gradient]).

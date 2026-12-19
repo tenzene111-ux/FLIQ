@@ -202,7 +202,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             IconButton(
               key: const Key('profile_qr'),
               tooltip: 'FLIQ code',
-              icon: const FliqIcon(FliqGlyph.qr, size: 24),
+              icon: const Icon(Icons.qr_code_2_rounded, size: 24),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => ProfileQrScreen(
@@ -217,7 +217,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             IconButton(
               key: const Key('creator_tools_button'),
               tooltip: 'Creator tools',
-              icon: const FliqIcon(FliqGlyph.stats, size: 24),
+              icon: const Icon(Icons.bar_chart_rounded, size: 24),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const CreatorScreen()),
               ),
@@ -226,7 +226,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             IconButton(
               key: const Key('settings_button'),
               tooltip: 'Settings',
-              icon: const FliqIcon(FliqGlyph.settings, size: 24),
+              icon: const Icon(Icons.settings_outlined, size: 24),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
               ),
