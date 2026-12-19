@@ -5,6 +5,7 @@ import '../../core/data/fliq_api.dart';
 import '../../core/models/discover.dart';
 import '../../core/models/live.dart';
 import '../../core/networking/api_exception.dart';
+import '../../core/ui/fliq_icons.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/fliq_widgets.dart';
 import '../feed/format.dart';
@@ -196,7 +197,11 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.search, size: 18, color: FliqColors.muted2),
+                      FliqIcon(
+                        FliqGlyph.search,
+                        size: 18,
+                        color: FliqColors.muted2,
+                      ),
                       SizedBox(width: 10),
                       Expanded(
                         child: Text(

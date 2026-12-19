@@ -242,7 +242,7 @@ class _InboxScreenState extends State<InboxScreen>
                   IconButton(
                     key: const Key('new_message_button'),
                     tooltip: 'New message',
-                    icon: const Icon(Icons.edit_outlined, size: 24),
+                    icon: const FliqIcon(FliqGlyph.edit, size: 24),
                     onPressed: _newMenu,
                   ),
                 ],

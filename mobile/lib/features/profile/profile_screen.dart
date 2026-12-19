@@ -23,6 +23,7 @@ import '../future/profile_capsules.dart';
 import '../proof/profile_proof.dart';
 import '../settings/edit_profile_screen.dart';
 import '../settings/settings_screen.dart';
+import '../../core/ui/fliq_icons.dart';
 import '../../core/ui/fliq_widgets.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/safety.dart';
@@ -201,7 +202,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             IconButton(
               key: const Key('profile_qr'),
               tooltip: 'FLIQ code',
-              icon: const Icon(Icons.qr_code_2_rounded, size: 24),
+              icon: const FliqIcon(FliqGlyph.qr, size: 24),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => ProfileQrScreen(
@@ -216,7 +217,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             IconButton(
               key: const Key('creator_tools_button'),
               tooltip: 'Creator tools',
-              icon: const Icon(Icons.bar_chart_rounded, size: 24),
+              icon: const FliqIcon(FliqGlyph.stats, size: 24),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const CreatorScreen()),
               ),
@@ -225,7 +226,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             IconButton(
               key: const Key('settings_button'),
               tooltip: 'Settings',
-              icon: const Icon(Icons.settings_outlined, size: 24),
+              icon: const FliqIcon(FliqGlyph.settings, size: 24),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
               ),
@@ -234,7 +235,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             IconButton(
               key: const Key('profile_more'),
               tooltip: 'More',
-              icon: const Icon(Icons.more_horiz, size: 24),
+              icon: const FliqIcon(FliqGlyph.more, size: 24),
               onPressed: () => showUserSafetySheet(
                 context,
                 userId: p.user.id,
@@ -288,7 +289,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           padding: const WidgetStatePropertyAll(EdgeInsets.zero),
         ),
         onPressed: _shareProfile,
-        child: const Icon(Icons.share_outlined, size: 20),
+        child: const FliqIcon(FliqGlyph.share, size: 20),
       ),
     );
     return CustomScrollView(
