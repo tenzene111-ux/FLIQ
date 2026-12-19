@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SHARED = ["serialize", "social", "ranking", "recommend", "moderation", "kv", "rate-limit", "presence", "live-events", "supabase-auth", "live-chat", "agora", "pk", "wallet", "ledger", "live-access", "money-rules", "notify-live", "live-video", "creator-analytics", "messaging", "gift-tiers", "capsules", "r2", "capsule-routes", "capsule-handlers", "choices", "choice-routes", "choice-handlers", "route-reply", "sound-handlers", "dna", "dna-handlers", "cocreate", "cocreate-handlers", "proof", "proof-handlers", "memory", "memory-handlers"];
+const SHARED = ["serialize", "social", "ranking", "recommend", "moderation", "kv", "rate-limit", "presence", "live-events", "supabase-auth", "live-chat", "agora", "pk", "wallet", "ledger", "live-access", "money-rules", "notify-live", "live-video", "creator-analytics", "messaging", "gift-tiers", "capsules", "r2", "capsule-routes", "capsule-handlers", "choices", "choice-routes", "choice-handlers", "route-reply", "sound-handlers", "dna", "dna-handlers", "cocreate", "cocreate-handlers", "proof", "proof-handlers", "memory", "memory-handlers", "agent", "agent-handlers"];
 const IMPORTS = [
   [`from "@/lib/db";`, `from "../prisma/client.js";`],
   [`from "@/lib/kv";`, `from "./kv.js";`],
@@ -32,6 +32,7 @@ const IMPORTS = [
   [`from "@/lib/cocreate";`, `from "./cocreate.js";`],
   [`from "@/lib/proof";`, `from "./proof.js";`],
   [`from "@/lib/memory";`, `from "./memory.js";`],
+  [`from "@/lib/agent";`, `from "./agent.js";`],
 ];
 
 const write = process.argv.includes("--write");

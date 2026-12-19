@@ -20,10 +20,12 @@ import { DnaController } from './future/dna.controller.js';
 import { CoCreateController } from './future/cocreate.controller.js';
 import { ProofController } from './future/proof.controller.js';
 import { MemoryController } from './future/memory.controller.js';
+import { AgentController } from './future/agent.controller.js';
 import { SoundsController } from './sounds/sounds.controller.js';
 
 @Module({
-  controllers: [HealthController, AuthController, FeedController, VideosController, UsersController, LiveController, LiveHostController, PkController, WalletController, AnalyticsController, InboxController, NotificationsController, RoomToolsController, CapsulesController, ChoicesController, DnaController, CoCreateController, ProofController, MemoryController, SoundsController],
+  controllers: [HealthController, AuthController, FeedController, VideosController, UsersController, LiveController, LiveHostController, PkController, WalletController, AnalyticsController, InboxController, NotificationsController, RoomToolsController, CapsulesController, ChoicesController, DnaController, CoCreateController, ProofController, MemoryController,
+    AgentController, SoundsController],
   providers: [{ provide: APP_FILTER, useClass: ApiErrorFilter }],
 })
 export class AppModule {}

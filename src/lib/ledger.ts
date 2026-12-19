@@ -20,7 +20,8 @@ export type LedgerKind =
   | "gift_received"
   | "payout"
   | "payout_reversal"
-  | "adjustment";
+  | "adjustment"
+  | "ai_question";
 
 export class InsufficientFundsError extends Error {
   constructor(public currency: Currency) {
