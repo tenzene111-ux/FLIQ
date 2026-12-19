@@ -10,12 +10,31 @@ extension MemoryApi on FliqApi {
     bool? enabled,
     bool? paused,
     List<String>? sources,
+    List<String>? chatIds,
   }) async => MemoryOverview.fromJson(
     await client.patch(
       '/memory/settings',
-      body: {'enabled': ?enabled, 'paused': ?paused, 'sources': ?sources},
+      body: {
+        'enabled': ?enabled,
+        'paused': ?paused,
+        'sources': ?sources,
+        'chatIds': ?chatIds,
+      },
     ),
   );
+
+  /// Your chats, each marked with whether you allowed it.
+  Future<List<MemoryChat>> memoryChats() async {
+    final j = await client.get('/memory/chats');
+    return [
+      for (final c in (j['chats'] as List?) ?? const [])
+        MemoryChat.fromJson((c as Map).cast<String, dynamic>()),
+    ];
+  }
+
+  /// Everything in your memory as data you can keep.
+  Future<Map<String, dynamic>> memoryExport() async =>
+      (await client.get('/memory/export')).cast<String, dynamic>();
 
   /// Adds your newest history to your memory now (it also happens on its
   /// own every few minutes).

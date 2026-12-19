@@ -2,14 +2,16 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { type Reply, fail, ok } from "@/lib/route-reply";
 import { publicUserSelect, serializeUserBrief } from "@/lib/serialize";
-import { SOURCES, type MemoryHit, type Source, aiOn, allowedSources, indexUser, searchMemory, settingsOf, understand } from "@/lib/memory";
+import { MAX_CHATS, SOURCES, TOGGLE_SOURCES, type MemoryHit, type Source, type Understood, aiOn, allowedSources, indexUser, searchMemory, settingsOf, understand } from "@/lib/memory";
 
 // FLIQ MEMORY request handlers (/api/memory/...), shared by the website's route
 // and the AWS API's controller. Everything here is about the signed-in
 // person's own memory: nobody can search, list or change anyone else's.
 //
 //   GET    /memory              settings, counts, whether AI search is on
-//   PATCH  /memory/settings     { enabled?, paused?, sources? }
+//   PATCH  /memory/settings     { enabled?, paused?, sources?, chatIds? }
+//   GET    /memory/chats        your chats, and which ones you allowed
+//   GET    /memory/export       everything in your memory, as data
 //   POST   /memory/refresh      index new history now
 //   POST   /memory/search       { q }
 //   DELETE /memory/items/:id    forget one thing
@@ -22,6 +24,7 @@ const settingsSchema = z.object({
   enabled: z.boolean().optional(),
   paused: z.boolean().optional(),
   sources: z.array(z.enum(SOURCES)).max(SOURCES.length).optional(),
+  chatIds: z.array(z.string().min(1).max(40)).max(MAX_CHATS).optional(),
 });
 const searchSchema = z.object({ q: z.string().trim().max(200).default("") });
 
@@ -44,6 +47,7 @@ async function overview(userId: string) {
     enabled: s.enabled,
     paused: s.paused,
     sources: allowedSources(s.sources),
+    chatIds: s.chatIds,
     lastIndexedAt: s.lastIndexedAt,
     aiSearch: aiOn(),
     counts: Object.fromEntries(SOURCES.map((src) => [src, bySource.find((b) => b.source === src)?._count._all ?? 0])),
@@ -52,8 +56,54 @@ async function overview(userId: string) {
   };
 }
 
+type ChatRow = {
+  id: string;
+  isGroup: boolean;
+  isSaved: boolean;
+  name: string | null;
+  participants: { user: { id: string; username: string; displayName: string } }[];
+};
+function chatTitle(c: ChatRow, me: string) {
+  if (c.isSaved) return "Saved Messages";
+  if (c.isGroup) return c.name ?? "Group";
+  const others = c.participants.map((p) => p.user).filter((u) => u.id !== me);
+  return others.map((u) => u.displayName || u.username).join(", ") || "Chat";
+}
+const chatSelect = {
+  id: true,
+  isGroup: true,
+  isSaved: true,
+  name: true,
+  participants: { select: { user: { select: { id: true, username: true, displayName: true } } } },
+} as const;
+
+const SOURCE_WHY: Record<string, string> = {
+  liked: "You liked this",
+  saved: "You saved this",
+  watched: "You watched this",
+  posted: "You posted this",
+  comment: "You wrote this comment",
+  collection: "It's in one of your collections",
+};
+const day = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** Plain reasons a result came up: what you did, when, who, and what matched. */
+function explain(h: MemoryHit, u: Understood, chat: string | null, personName: string | null): string[] {
+  const why: string[] = [];
+  if (h.source === "message") why.push(chat ? `From your chat "${chat}", which you allowed` : "From a chat you allowed");
+  else why.push(...h.sources.map((s) => SOURCE_WHY[s] ?? s));
+  why[0] = `${why[0]} on ${day(h.happenedAt)}`;
+  if (u.when) why.push(`It's from ${u.when}`);
+  if (personName && u.people.some((p) => p.id === h.personId)) {
+    why.push(h.source === "message" ? `${personName} is in this chat` : `${personName} made it`);
+  }
+  if (h.matched.length) why.push(`It mentions ${h.matched.map((w) => `“${w}”`).join(", ")}`);
+  else if (h.similarity !== null && u.text) why.push(`It's close in meaning to “${u.text}”`);
+  return why;
+}
+
 /** Drops hits the person can no longer see: removed or hidden videos, blocked people, chats they left, deleted messages. */
-async function visible(userId: string, hits: MemoryHit[]) {
+async function visible(userId: string, hits: MemoryHit[], u: Understood, allowedChats: string[]) {
   const videoIds = [...new Set(hits.map((h) => h.videoId).filter((v): v is string => Boolean(v)))];
   const messageIds = hits.filter((h) => h.source === "message").map((h) => h.refId);
   const commentIds = hits.filter((h) => h.source === "comment").map((h) => h.refId);
@@ -75,8 +125,13 @@ async function visible(userId: string, hits: MemoryHit[]) {
     prisma.comment.findMany({ where: { id: { in: commentIds } }, select: { id: true, isDeleted: true } }),
     prisma.blockedUser.findMany({ where: { OR: [{ blockerId: userId }, { blockedId: userId }] }, select: { blockerId: true, blockedId: true } }),
     prisma.follow.findMany({ where: { followerId: userId, status: "accepted" }, select: { followingId: true } }),
-    prisma.conversationParticipant.findMany({ where: { userId }, select: { conversationId: true } }),
+    prisma.conversationParticipant.findMany({ where: { userId, conversationId: { in: allowedChats } }, select: { conversationId: true } }),
   ]);
+  const chatRows = await prisma.conversation.findMany({
+    where: { id: { in: [...new Set(hits.map((h) => h.conversationId).filter((c): c is string => Boolean(c)))] } },
+    select: chatSelect,
+  });
+  const chatName = new Map(chatRows.map((c) => [c.id, chatTitle(c, userId)]));
   const blocked = new Set(blocks.map((b) => (b.blockerId === userId ? b.blockedId : b.blockerId)));
   const following = new Set(follows.map((f) => f.followingId));
   const inChats = new Set(chats.map((c) => c.conversationId));
@@ -114,6 +169,7 @@ async function visible(userId: string, hits: MemoryHit[]) {
       commentId: h.source === "comment" ? h.refId : null,
       video: v ? { id: v.id, caption: v.caption, thumbnailUrl: v.thumbnailUrl, postType: v.postType, user: serializeUserBrief(v.user) } : null,
       person: person ? serializeUserBrief(person) : null,
+      why: explain(h, u, h.conversationId ? (chatName.get(h.conversationId) ?? null) : null, person ? person.displayName || person.username : null),
     });
   }
   return out;
@@ -131,22 +187,36 @@ export async function memory(method: string, path: string[], viewer: Viewer, bod
     if (!parsed.success) return fail("Those settings don't look right.", 400);
     const before = await settingsOf(me);
     const next = parsed.data;
-    const sources = next.sources ?? allowedSources(before.sources);
+    const sources = allowedSources(next.sources ?? before.sources);
+    let chatIds = before.chatIds;
+    if (next.chatIds) {
+      // Only chats you're in can be allowed.
+      const mine = await prisma.conversationParticipant.findMany({
+        where: { userId: me, conversationId: { in: next.chatIds } },
+        select: { conversationId: true },
+      });
+      chatIds = [...new Set(mine.map((m) => m.conversationId))];
+    }
     await prisma.memorySettings.upsert({
       where: { userId: me },
-      create: { userId: me, enabled: next.enabled ?? false, paused: next.paused ?? false, sources },
-      update: { ...(next.enabled !== undefined ? { enabled: next.enabled } : {}), ...(next.paused !== undefined ? { paused: next.paused } : {}), sources },
+      create: { userId: me, enabled: next.enabled ?? false, paused: next.paused ?? false, sources, chatIds },
+      update: { ...(next.enabled !== undefined ? { enabled: next.enabled } : {}), ...(next.paused !== undefined ? { paused: next.paused } : {}), sources, chatIds },
     });
     // Privacy: what you switch off is deleted, not just hidden.
     if (next.enabled === false) {
       await prisma.memoryItem.deleteMany({ where: { userId: me, forgotten: false } });
-      await prisma.memorySettings.update({ where: { userId: me }, data: { lastIndexedAt: null } });
+      await prisma.memorySettings.update({ where: { userId: me }, data: { lastIndexedAt: null, chatIds: [] } });
     } else {
       const removed = allowedSources(before.sources).filter((s) => !sources.includes(s));
       if (removed.length) await prisma.memoryItem.deleteMany({ where: { userId: me, forgotten: false, source: { in: removed } } });
+      const droppedChats = before.chatIds.filter((c) => !chatIds.includes(c));
+      if (droppedChats.length) {
+        await prisma.memoryItem.deleteMany({ where: { userId: me, forgotten: false, source: "message", conversationId: { in: droppedChats } } });
+      }
       const added = sources.filter((s) => !allowedSources(before.sources).includes(s));
-      // A newly allowed source is collected from the start of history on the next pass.
-      if (added.length) await prisma.memorySettings.update({ where: { userId: me }, data: { lastIndexedAt: null } });
+      const addedChats = chatIds.filter((c) => !before.chatIds.includes(c));
+      // A newly allowed source or chat is collected from the start of history on the next pass.
+      if (added.length || addedChats.length) await prisma.memorySettings.update({ where: { userId: me }, data: { lastIndexedAt: null } });
     }
     return ok(await overview(me));
   }
@@ -169,7 +239,7 @@ export async function memory(method: string, path: string[], viewer: Viewer, bod
       return fail("Type what you remember, like “the cooking video Pema sent me last month”.", 400);
     }
     const { mode, hits } = await searchMemory(me, u);
-    const results = (await visible(me, hits)).slice(0, 30);
+    const results = (await visible(me, hits, u, s.chatIds)).slice(0, 30);
     return ok({
       mode,
       understood: {
@@ -181,6 +251,35 @@ export async function memory(method: string, path: string[], viewer: Viewer, bod
         people: u.people.map((p) => ({ id: p.id, username: p.username, displayName: p.displayName })),
       },
       results,
+    });
+  }
+
+  if (method === "GET" && a === "chats") {
+    const s = await settingsOf(me);
+    const rows = await prisma.conversation.findMany({
+      where: { participants: { some: { userId: me } } },
+      orderBy: { updatedAt: "desc" },
+      take: 100,
+      select: chatSelect,
+    });
+    return ok({
+      max: MAX_CHATS,
+      chats: rows.map((c) => ({ id: c.id, title: chatTitle(c, me), isGroup: c.isGroup, allowed: s.chatIds.includes(c.id) })),
+    });
+  }
+
+  if (method === "GET" && a === "export") {
+    const s = await settingsOf(me);
+    const items = await prisma.memoryItem.findMany({
+      where: { userId: me, forgotten: false },
+      orderBy: { happenedAt: "desc" },
+      select: { source: true, text: true, happenedAt: true, videoId: true, conversationId: true, createdAt: true },
+    });
+    return ok({
+      exportedAt: new Date(),
+      about: "Everything in your FLIQ Memory. Only you can see this.",
+      settings: { enabled: s.enabled, paused: s.paused, sources: allowedSources(s.sources), chatIds: s.chatIds },
+      items: items.map((i) => ({ ...i, addedAt: i.createdAt, createdAt: undefined })),
     });
   }
 
@@ -202,3 +301,4 @@ export async function memory(method: string, path: string[], viewer: Viewer, bod
 }
 
 export type { Source };
+export { TOGGLE_SOURCES };

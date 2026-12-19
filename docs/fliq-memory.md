@@ -15,7 +15,8 @@ screen's memory button). Then the AWS API adds their history every minute
 | watched | `VideoView` with 3+ seconds watched (one per video) |
 | posted | their own published videos |
 | comment | their comments |
-| message | chat messages (only if they switch chats on; off by default) |
+| collection | videos in their collections (bookmark folders), with the folder name |
+| message | messages from chats they allowed **one by one** (`chatIds`, up to 50); none by default |
 
 Each thing becomes one `MemoryItem` with a short text ("You liked Video by
 Noah (@noah) · "Easy pasta recipe" · #food"). History reaches back 365 days.
@@ -36,12 +37,26 @@ meaning plus words. Without it, search matches words, and the app says so.
 
 Before results go out, anything the person can no longer see is dropped:
 removed or private videos, people they blocked or who blocked them, deleted or
-expired messages, chats they left.
+expired messages, chats they left, and any chat they no longer allow.
+
+Each result carries `why`: plain reasons it came up ("You liked this on
+12 Dec 2026", "From your chat "Noah", which you allowed", "It mentions
+“pasta”", "It's close in meaning to “cooking”"). The app shows them under each
+result.
+
+The app's normal Search screen shows a "From your memory" section (top 3) when
+MEMORY is on. It only searches memory when the person presses search, not on
+every key, so typing doesn't use up their 120 searches an hour.
 
 ## Privacy
 
 - Only the owner can search, list or change their memory.
+- No chat is read unless the person ticked it. Unticking deletes that chat's
+  messages from their memory. Chats they're not in can't be allowed.
 - Switching a source off deletes it. Turning MEMORY off deletes everything.
+- Export (`GET /api/memory/export`) gives every remembered thing and the
+  settings as JSON. The app saves it as `fliq-memory.json` and opens the share
+  sheet.
 - "Forget this" keeps only an empty marker so the thing isn't added again.
 - "Delete everything" empties it and pauses it.
 - Account deletion deletes it (foreign key cascade).
@@ -52,7 +67,9 @@ expired messages, chats they left.
 | Method | Path | |
 | --- | --- | --- |
 | GET | `/api/memory` | settings, counts, whether AI search is on |
-| PATCH | `/api/memory/settings` | `{ enabled?, paused?, sources? }` |
+| PATCH | `/api/memory/settings` | `{ enabled?, paused?, sources?, chatIds? }` |
+| GET | `/api/memory/chats` | their chats, each with `allowed` |
+| GET | `/api/memory/export` | everything in their memory, as data |
 | POST | `/api/memory/refresh` | add new history now |
 | POST | `/api/memory/search` | `{ q }` |
 | DELETE | `/api/memory/items/:id` | forget one thing |

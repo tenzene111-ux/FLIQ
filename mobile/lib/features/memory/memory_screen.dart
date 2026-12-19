@@ -1,5 +1,10 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/data/fliq_api.dart';
 import '../../core/data/memory_api.dart';
@@ -15,7 +20,10 @@ import '../inbox/chat_screen.dart';
 /// cooking video Pema sent me last month". Private to you, off until you turn
 /// it on, and you choose what goes in.
 class MemoryScreen extends StatefulWidget {
-  const MemoryScreen({super.key});
+  const MemoryScreen({super.key, this.initialQuery});
+
+  /// Searched straight away, e.g. from the normal Search screen.
+  final String? initialQuery;
 
   @override
   State<MemoryScreen> createState() => _MemoryScreenState();
@@ -34,6 +42,7 @@ IconData memorySourceIcon(String source) => switch (source) {
   'watched' => Icons.play_circle_outline,
   'posted' => Icons.video_library_outlined,
   'comment' => Icons.mode_comment_outlined,
+  'collection' => Icons.folder_outlined,
   'message' => Icons.chat_bubble_outline,
   _ => Icons.history,
 };
@@ -68,6 +77,10 @@ class _MemoryScreenState extends State<MemoryScreen> {
           _data = d;
           _error = null;
         });
+        final q = widget.initialQuery;
+        if (d.enabled && q != null && q.trim().isNotEmpty && _search == null) {
+          _run(q);
+        }
       }
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -545,6 +558,20 @@ class _ResultTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(height: 1.3),
                   ),
+                  if (r.why.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Why: ${r.why.join(' · ')}',
+                      key: Key('memory_why_${r.id}'),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: FliqColors.muted,
+                        height: 1.3,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -610,6 +637,49 @@ class _MemorySettingsSheetState extends State<_MemorySettingsSheet> {
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _chooseChats() async {
+    final picked = await showModalBottomSheet<List<String>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _ChatPicker(start: _d.chatIds, max: _d.maxChats),
+    );
+    if (picked != null && mounted) {
+      await _do(() => _api.memorySettings(chatIds: picked));
+    }
+  }
+
+  Future<void> _export() async {
+    setState(() => _busy = true);
+    try {
+      final data = await _api.memoryExport();
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/fliq-memory.json');
+      await file.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(data),
+      );
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'application/json')],
+          subject: 'My FLIQ Memory',
+        ),
+      );
+    } on ApiException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Couldn\'t save the export file')),
+        );
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -685,6 +755,20 @@ class _MemorySettingsSheetState extends State<_MemorySettingsSheet> {
                           _do(() => _api.memorySettings(sources: next));
                         },
                 ),
+              ListTile(
+                key: const Key('memory_chats'),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(memorySourceIcon('message')),
+                title: const Text('Chats'),
+                subtitle: Text(
+                  d.chatIds.isEmpty
+                      ? 'None. Chats only go in when you pick them, one by one.'
+                      : '${d.chatIds.length} chosen by you. Includes what others wrote there.',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                enabled: !_busy,
+                onTap: _chooseChats,
+              ),
               const Divider(height: 24),
               SwitchListTile(
                 key: const Key('memory_pause'),
@@ -707,6 +791,15 @@ class _MemorySettingsSheetState extends State<_MemorySettingsSheet> {
                     : Text('Last updated ${timeAgo(d.lastIndexedAt!)}'),
                 enabled: !_busy && !d.paused,
                 onTap: () => _do(_api.memoryRefresh),
+              ),
+              ListTile(
+                key: const Key('memory_export'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.download_outlined),
+                title: const Text('Export my memory'),
+                subtitle: const Text('Everything in it, as a file you keep'),
+                enabled: !_busy,
+                onTap: _export,
               ),
               ListTile(
                 key: const Key('memory_forget_all'),
@@ -759,6 +852,120 @@ class _MemorySettingsSheetState extends State<_MemorySettingsSheet> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Pick which chats FLIQ Memory may read. Nothing is picked until you pick it.
+class _ChatPicker extends StatefulWidget {
+  const _ChatPicker({required this.start, required this.max});
+  final List<String> start;
+  final int max;
+
+  @override
+  State<_ChatPicker> createState() => _ChatPickerState();
+}
+
+class _ChatPickerState extends State<_ChatPicker> {
+  late final Set<String> _on = {...widget.start};
+  List<MemoryChat>? _chats;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    context
+        .read<FliqApi>()
+        .memoryChats()
+        .then((c) {
+          if (mounted) setState(() => _chats = c);
+        })
+        .catchError((Object e) {
+          if (mounted) {
+            setState(
+              () => _error = e is ApiException ? e.message : 'Couldn\'t load',
+            );
+          }
+        });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chats = _chats;
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.7,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Text(
+                'Chats your memory may read',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                'Only what you tick goes in, including what others wrote '
+                'there. Unticking deletes that chat from your memory.',
+                style: TextStyle(color: FliqColors.muted, fontSize: 13),
+              ),
+            ),
+            Expanded(
+              child: chats == null
+                  ? (_error != null
+                        ? Center(child: Text(_error!))
+                        : const Center(child: CircularProgressIndicator()))
+                  : chats.isEmpty
+                  ? const Center(child: Text('You have no chats yet.'))
+                  : ListView(
+                      children: [
+                        for (final c in chats)
+                          CheckboxListTile(
+                            key: Key('memory_chat_${c.id}'),
+                            value: _on.contains(c.id),
+                            secondary: Icon(
+                              c.isGroup
+                                  ? Icons.groups_outlined
+                                  : Icons.person_outline,
+                            ),
+                            title: Text(c.title),
+                            onChanged: (v) => setState(() {
+                              if (v == true && _on.length < widget.max) {
+                                _on.add(c.id);
+                              } else {
+                                _on.remove(c.id);
+                              }
+                            }),
+                          ),
+                      ],
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('memory_chats_save'),
+                  onPressed: chats == null
+                      ? null
+                      : () => Navigator.of(context).pop([
+                          for (final c in chats)
+                            if (_on.contains(c.id)) c.id,
+                        ]),
+                  child: Text(
+                    _on.length == 1
+                        ? 'Allow 1 chat'
+                        : 'Allow ${_on.length} chats',
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
