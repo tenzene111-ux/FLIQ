@@ -13,6 +13,7 @@ import '../../core/ui/fliq_theme.dart';
 import '../dna/dna_inbox_screen.dart';
 import '../creator/creator_screen.dart' show CreatorScreen, openOnWebsite;
 import '../profile/profile_screen.dart';
+import '../voice/voice_settings_screen.dart';
 import '../memory/memory_screen.dart';
 import 'edit_profile_screen.dart';
 import 'screen_time.dart';
@@ -139,6 +140,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.auto_awesome,
             label: 'Your AI (FLIQ AGENT)',
             onTap: () => _push(const AgentSetupScreen()),
+          ),
+          _Row(
+            key: const Key('settings_voice'),
+            icon: Icons.translate_rounded,
+            label: 'Translation (VOICE BRIDGE)',
+            onTap: () => _push(const VoiceSettingsScreen()),
           ),
           _Row(
             key: const Key('settings_memory'),

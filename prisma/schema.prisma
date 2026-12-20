@@ -108,6 +108,7 @@ model User {
   memorySettings     MemorySettings?
   agent              Agent?
   agentChats         AgentConversation[]       @relation("agentVisitor")
+  voiceSettings      VoiceSettings?
   proofSettings      ProofSettings?
   revenueShares      RevenueShare[]
   copyrightClaims    CopyrightClaim[]          @relation("claimant")
@@ -559,7 +560,9 @@ model Call {
   answeredAt     DateTime?
   endedAt        DateTime?
 
-  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  conversation Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  translations CallTranslation[]
+  captions     CallCaption[]
 
   @@index([conversationId])
 }
@@ -623,18 +626,19 @@ model Message {
   capsuleId       String?
   createdAt       DateTime  @default(now())
 
-  conversation  Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  sender        User              @relation("sender", fields: [senderId], references: [id], onDelete: Cascade)
-  replyTo       Message?          @relation("replies", fields: [replyToId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  replies       Message[]         @relation("replies")
+  conversation  Conversation         @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender        User                 @relation("sender", fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo       Message?             @relation("replies", fields: [replyToId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  replies       Message[]            @relation("replies")
   reactions     MessageReaction[]
+  translations  MessageTranslation[]
   reports       Report[]
-  sharedVideo   Video?            @relation("sharedVideoMessages", fields: [sharedVideoId], references: [id], onDelete: SetNull)
-  capsule       TimeCapsule?      @relation(fields: [capsuleId], references: [id], onDelete: SetNull)
-  sharedUser    User?             @relation("sharedProfileMessages", fields: [sharedUserId], references: [id], onDelete: SetNull)
-  sharedHashtag Hashtag?          @relation(fields: [sharedHashtagId], references: [id], onDelete: SetNull)
-  sharedSound   Sound?            @relation(fields: [sharedSoundId], references: [id], onDelete: SetNull)
-  sharedLive    LiveStream?       @relation(fields: [sharedLiveId], references: [id], onDelete: SetNull)
+  sharedVideo   Video?               @relation("sharedVideoMessages", fields: [sharedVideoId], references: [id], onDelete: SetNull)
+  capsule       TimeCapsule?         @relation(fields: [capsuleId], references: [id], onDelete: SetNull)
+  sharedUser    User?                @relation("sharedProfileMessages", fields: [sharedUserId], references: [id], onDelete: SetNull)
+  sharedHashtag Hashtag?             @relation(fields: [sharedHashtagId], references: [id], onDelete: SetNull)
+  sharedSound   Sound?               @relation(fields: [sharedSoundId], references: [id], onDelete: SetNull)
+  sharedLive    LiveStream?          @relation(fields: [sharedLiveId], references: [id], onDelete: SetNull)
 
   @@index([conversationId])
 }
@@ -1073,7 +1077,7 @@ model LedgerEntry {
   currency     String // coins | diamonds
   amount       Int // positive = credit, negative = debit
   balanceAfter Int
-  kind         String // opening | starter | purchase | gift_sent | gift_received | payout | payout_reversal | adjustment | ai_question
+  kind         String // opening | starter | purchase | gift_sent | gift_received | payout | payout_reversal | adjustment | ai_question | ai_translation
   refId        String? // the GiftTransaction, CoinPurchase or Payout this belongs to
   createdAt    DateTime @default(now())
 
@@ -1736,4 +1740,85 @@ model AiUsage {
   costMicros Int      @default(0) // millionths of a US dollar
   calls      Int      @default(0)
   updatedAt  DateTime @updatedAt
+}
+
+// ---------- FLIQ VOICE BRIDGE: translated calls and messages ----------
+
+/// A person's languages for VOICE BRIDGE.
+model VoiceSettings {
+  userId    String   @id
+  speak     String   @default("en") // the language I speak
+  hear      String   @default("en") // the language I want subtitles in
+  audio     Boolean  @default(false) // also play a translated AI voice
+  voice     String   @default("nova")
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// One person's translation choices for one call. Nothing is translated
+/// unless the speaker shares their voice AND the listener wants subtitles.
+model CallTranslation {
+  id          String   @id @default(cuid())
+  callId      String
+  userId      String
+  shareVoice  Boolean  @default(false) // my speech may be sent to FLIQ's AI to translate
+  subtitles   Boolean  @default(false) // I want the other person's speech translated
+  audio       Boolean  @default(false) // play the translation as an AI voice
+  speak       String   @default("en")
+  hear        String   @default("en")
+  paid        Boolean  @default(false) // turned on with a coin (after the free calls)
+  counted     Boolean  @default(false) // subtitles were turned on: this call used a free call or a coin
+  secondsUsed Float    @default(0) // translated speech I received in this call
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  call Call @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@unique([callId, userId])
+  @@index([userId, createdAt])
+}
+
+/// One translated line said in a call. Deleted when the call ends.
+model CallCaption {
+  id         String   @id @default(cuid())
+  callId     String
+  speakerId  String
+  listenerId String
+  fromLang   String
+  toLang     String
+  text       String
+  translated String
+  seconds    Float
+  createdAt  DateTime @default(now())
+
+  call Call @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@index([callId, createdAt])
+}
+
+/// A chat message translated (and, for voice messages, written out) once.
+model MessageTranslation {
+  id         String   @id @default(cuid())
+  messageId  String
+  lang       String
+  transcript String?
+  text       String
+  fromLang   String?
+  createdAt  DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, lang])
+}
+
+/// Each time someone translates a chat message (for the free-a-day count).
+model MessageTranslationUse {
+  id        String   @id @default(cuid())
+  userId    String
+  messageId String
+  paid      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }

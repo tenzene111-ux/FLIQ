@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/material.dart';
@@ -10,8 +11,12 @@ import '../../core/data/fliq_api.dart';
 import '../../core/models/inbox.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/realtime/live_updates.dart';
+import '../../core/auth/auth_state.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../feed/format.dart';
+import '../voice/call_translate_ui.dart';
+import '../voice/call_translator.dart';
+import '../voice/voice_player.dart';
 
 /// The sound and pictures of a call. The real one uses Agora; tests use a
 /// fake through `Provider<CallEngine Function()>`.
@@ -24,6 +29,13 @@ abstract class CallEngine {
   Future<void> setCamera(bool on);
   Future<void> switchCamera();
   Future<void> leave();
+
+  /// FLIQ VOICE BRIDGE: hands this phone's own microphone sound (16 kHz mono
+  /// 16-bit PCM) to [onPcm] while the call goes on; null stops it.
+  Future<void> listenToMic(void Function(Uint8List pcm)? onPcm);
+
+  /// Turns the other person's voice down while their translation plays.
+  Future<void> duckOther(bool duck);
 
   /// The other person joined (true) or left (false).
   Stream<bool> get remote;
@@ -44,6 +56,7 @@ class AgoraCallEngine implements CallEngine {
   CallPass? _pass;
   int? _remoteUid;
   final _remote = StreamController<bool>.broadcast();
+  AudioFrameObserver? _mic;
 
   @override
   Stream<bool> get remote => _remote.stream;
@@ -120,9 +133,49 @@ class AgoraCallEngine implements CallEngine {
   Future<void> switchCamera() async => _engine?.switchCamera();
 
   @override
+  Future<void> listenToMic(void Function(Uint8List pcm)? onPcm) async {
+    final e = _engine;
+    if (e == null) return;
+    final old = _mic;
+    if (old != null) {
+      e.getMediaEngine().unregisterAudioFrameObserver(old);
+      _mic = null;
+    }
+    if (onPcm == null) return;
+    await e.setRecordingAudioFrameParameters(
+      sampleRate: 16000,
+      channel: 1,
+      mode: RawAudioFrameOpModeType.rawAudioFrameOpModeReadOnly,
+      samplesPerCall: 1600,
+    );
+    final mic = AudioFrameObserver(
+      onRecordAudioFrame: (_, frame) {
+        final b = frame.buffer;
+        if (b != null) onPcm(b);
+      },
+    );
+    e.getMediaEngine().registerAudioFrameObserver(mic);
+    _mic = mic;
+  }
+
+  @override
+  Future<void> duckOther(bool duck) async {
+    final uid = _remoteUid;
+    if (uid == null) return;
+    await _engine?.adjustUserPlaybackSignalVolume(
+      uid: uid,
+      volume: duck ? 15 : 100,
+    );
+  }
+
+  @override
   Future<void> leave() async {
     final e = _engine;
     _engine = null;
+    final mic = _mic;
+    if (e != null && mic != null)
+      e.getMediaEngine().unregisterAudioFrameObserver(mic);
+    _mic = null;
     if (e != null) {
       await e.leaveChannel();
       await e.release();
@@ -251,12 +304,24 @@ class _CallScreenState extends State<CallScreen> {
   StreamSubscription<bool>? _remoteSub;
   bool _closing = false;
 
+  /// FLIQ VOICE BRIDGE for this call.
+  CallTranslator? _translator;
+  String _myId = '';
+
   FliqApi get _api => context.read<FliqApi>();
   bool get _incoming => widget.pass == null;
 
   @override
   void initState() {
     super.initState();
+    _myId = context.read<AuthState?>()?.user?.id ?? '';
+    _translator = CallTranslator(
+      api: _api,
+      callId: _call.id,
+      myId: _myId,
+      player: voicePlayerOf(context),
+      signals: context.read<LiveUpdates?>()?.signals,
+    )..load();
     _signals = context.read<LiveUpdates?>()?.signals.listen((s) {
       if (s.event == 'call' && s.payload['callId'] == _call.id) _refresh();
     });
@@ -283,6 +348,7 @@ class _CallScreenState extends State<CallScreen> {
     _ringTimeout?.cancel();
     _signals?.cancel();
     _remoteSub?.cancel();
+    _translator?.dispose();
     _engine?.leave();
     super.dispose();
   }
@@ -304,6 +370,7 @@ class _CallScreenState extends State<CallScreen> {
       if (!mounted) return;
       setState(() => _remoteHere = here);
       if (here) _startClock();
+      _tellTranslator();
     });
     try {
       final ok = await engine.join(pass, video: _call.isVideo);
@@ -321,10 +388,27 @@ class _CallScreenState extends State<CallScreen> {
     }
   }
 
+  /// Keeps translation in step with the call: on only while connected and
+  /// not muted.
+  void _tellTranslator() => _translator?.attach(
+    _engine,
+    live: _connectedAt != null && !_closing,
+    muted: _muted,
+  );
+
+  Future<void> _allowVoice() async {
+    try {
+      await _translator?.update({'shareVoice': true});
+    } on ApiException catch (e) {
+      if (mounted) await showTranslateProblem(context, e);
+    } catch (_) {}
+  }
+
   void _startClock() {
     if (_connectedAt != null) return;
     _ringTimeout?.cancel();
     _connectedAt = DateTime.now();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tellTranslator());
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -379,6 +463,7 @@ class _CallScreenState extends State<CallScreen> {
     _closing = true;
     _tick?.cancel();
     _poll?.cancel();
+    _translator?.attach(null, live: false, muted: true);
     _engine?.leave();
     _engine = null;
     Future.delayed(const Duration(milliseconds: 900), () {
@@ -464,6 +549,18 @@ class _CallScreenState extends State<CallScreen> {
                   style: const TextStyle(fontSize: 15, color: Colors.white70),
                 ),
                 const Spacer(),
+                if (_translator != null && !ringingIn)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                    child: ChangeNotifierProvider.value(
+                      value: _translator!,
+                      child: CallSubtitles(
+                        myId: _myId,
+                        peerName: widget.peerName,
+                        onAllow: _allowVoice,
+                      ),
+                    ),
+                  ),
                 if (ringingIn)
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -502,7 +599,26 @@ class _CallScreenState extends State<CallScreen> {
                         onTap: () {
                           setState(() => _muted = !_muted);
                           _engine?.setMuted(_muted);
+                          _tellTranslator();
                         },
+                      ),
+                      _RoundAction(
+                        key: const Key('call_translate'),
+                        icon: Icons.translate_rounded,
+                        label: 'Translate',
+                        selected:
+                            (_translator?.subtitlesOn ?? false) ||
+                            (_translator?.sharing ?? false),
+                        onTap: _closing || _translator == null
+                            ? null
+                            : () async {
+                                await showCallTranslateSheet(
+                                  context,
+                                  translator: _translator!,
+                                  peerName: widget.peerName,
+                                );
+                                if (mounted) setState(() {});
+                              },
                       ),
                       _RoundAction(
                         key: const Key('call_speaker'),

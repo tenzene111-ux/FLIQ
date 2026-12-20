@@ -6,8 +6,10 @@ import 'package:provider/provider.dart';
 
 import '../../core/auth/auth_state.dart';
 import '../../core/data/fliq_api.dart';
+import '../../core/data/voice_api.dart';
 import '../../core/models/capsule.dart';
 import '../../core/models/inbox.dart';
+import '../../core/models/voice.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/realtime/live_updates.dart';
 import '../../core/ui/fliq_icons.dart';
@@ -18,6 +20,8 @@ import '../feed/format.dart';
 import '../future/new_capsule_screen.dart';
 import '../profile/profile_screen.dart';
 import '../calls/call_screen.dart';
+import '../voice/call_translate_ui.dart'
+    show languageName, showTranslateProblem;
 import 'chat_widgets.dart';
 import 'inbox_organise.dart';
 
@@ -61,6 +65,10 @@ class _ChatScreenState extends State<ChatScreen> {
   /// A message to flash after jumping to it from search or the pinned bar.
   String? _highlightId;
   final _bubbleKeys = <String, GlobalKey>{};
+
+  /// FLIQ VOICE BRIDGE: messages translated (or written out) by AI.
+  final _translations = <String, MessageTranslation>{};
+  final _translating = <String>{};
   List<ScheduledItem> _scheduled = [];
   bool _loading = true;
   bool _sending = false;
@@ -590,6 +598,8 @@ class _ChatScreenState extends State<ChatScreen> {
         });
       case MessageAction.copy:
         await copyMessage(context, m);
+      case MessageAction.translate:
+        await _translate(m);
       case MessageAction.forward:
         await forwardMessage(context, m);
       case MessageAction.pin:
@@ -633,6 +643,85 @@ class _ChatScreenState extends State<ChatScreen> {
           title: 'Report message',
         );
     }
+  }
+
+  Future<void> _translate(ChatMessage m) async {
+    if (_translating.contains(m.id)) return;
+    setState(() => _translating.add(m.id));
+    try {
+      final t = await _api.translateMessage(m.id);
+      if (mounted) setState(() => _translations[m.id] = t);
+    } on ApiException catch (e) {
+      if (mounted) await showTranslateProblem(context, e);
+    } catch (_) {
+      _toast("Couldn't translate that message.");
+    } finally {
+      if (mounted) setState(() => _translating.remove(m.id));
+    }
+  }
+
+  Widget _translationOf(ChatMessage m, bool mine) {
+    final t = _translations[m.id];
+    final busy = _translating.contains(m.id);
+    if (t == null && !busy) return const SizedBox.shrink();
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        key: Key('msg_translation_${m.id}'),
+        constraints: const BoxConstraints(maxWidth: 300),
+        margin: const EdgeInsets.only(top: 3, bottom: 4, left: 6, right: 6),
+        padding: const EdgeInsets.fromLTRB(10, 7, 10, 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFF141422),
+          border: Border.all(color: FliqColors.cyan.withValues(alpha: 0.35)),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: t == null
+            ? const Text(
+                'Translating…',
+                style: TextStyle(fontSize: 12, color: Colors.white60),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (t.transcript != null) ...[
+                    Text(
+                      '“${t.transcript}”',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: Colors.white70,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                  Text(t.text, style: const TextStyle(fontSize: 14)),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.translate_rounded,
+                        size: 12,
+                        color: FliqColors.cyan,
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          t.fromLang == null || t.fromLang == t.lang
+                              ? 'AI translation'
+                              : 'AI translation · from ${languageName(t.fromLang!)}',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.white60,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+      ),
+    );
   }
 
   Future<void> _openChatMenu(String? myId) async {
@@ -1161,7 +1250,7 @@ class _ChatScreenState extends State<ChatScreen> {
             prev.createdAt.day != m.createdAt.day ||
             prev.createdAt.month != m.createdAt.month ||
             prev.createdAt.year != m.createdAt.year;
-        final bubble = _Swipeable(
+        final swipe = _Swipeable(
           key: Key('bubble_${m.id}'),
           enabled: !m.isDeleted,
           onSwipe: () => setState(() {
@@ -1196,6 +1285,13 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
         );
+        final bubble =
+            _translations.containsKey(m.id) || _translating.contains(m.id)
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [swipe, _translationOf(m, mine)],
+              )
+            : swipe;
         if (!newDay) return bubble;
         return Column(
           children: [

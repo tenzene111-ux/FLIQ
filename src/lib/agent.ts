@@ -50,7 +50,11 @@ export async function underCap() {
 
 /** gpt-4o-mini prices: $0.15 per million tokens in, $0.60 out. */
 export async function recordUsage(tokensIn: number, tokensOut: number) {
-  const micros = Math.ceil(tokensIn * 0.15 + tokensOut * 0.6);
+  await addAiCost(Math.ceil(tokensIn * 0.15 + tokensOut * 0.6));
+}
+
+/** Adds what one AI call cost (millionths of a dollar) to this month's total. */
+export async function addAiCost(micros: number) {
   await prisma.aiUsage.upsert({
     where: { month: monthKey() },
     create: { month: monthKey(), costMicros: micros, calls: 1 },
