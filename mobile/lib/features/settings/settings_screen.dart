@@ -1,3 +1,4 @@
+import '../agent/agent_setup_screen.dart';
 import '../proof/proof_screen.dart';
 
 import 'package:flutter/material.dart';
@@ -132,6 +133,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.hourglass_bottom_rounded,
             label: 'Screen Time',
             onTap: () => _push(const ScreenTimeScreen()),
+          ),
+          _Row(
+            key: const Key('settings_agent'),
+            icon: Icons.auto_awesome,
+            label: 'Your AI (FLIQ AGENT)',
+            onTap: () => _push(const AgentSetupScreen()),
           ),
           _Row(
             key: const Key('settings_memory'),

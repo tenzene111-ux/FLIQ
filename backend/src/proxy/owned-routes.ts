@@ -89,6 +89,7 @@ const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   [['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], /^\/api\/cocreate(?:\/[^?]*)?$/],
   [['GET', 'POST', 'PATCH', 'DELETE'], /^\/api\/proof(?:\/[^?]*)?$/],
   [['GET', 'POST', 'PATCH', 'DELETE'], /^\/api\/memory(?:\/[^?]*)?$/],
+  [['GET', 'POST', 'PATCH', 'DELETE'], /^\/api\/agent(?:\/[^?]*)?$/],
   // The sound library and Favorites (uploading a sound stays on the website).
   [['GET'], /^\/api\/sounds$/],
   [['GET'], new RegExp(`^/api/sounds/${SEGMENT}$`)],

@@ -106,6 +106,8 @@ model User {
   proofShares        ProofShare[]
   memoryItems        MemoryItem[]
   memorySettings     MemorySettings?
+  agent              Agent?
+  agentChats         AgentConversation[]       @relation("agentVisitor")
   proofSettings      ProofSettings?
   revenueShares      RevenueShare[]
   copyrightClaims    CopyrightClaim[]          @relation("claimant")
@@ -1071,7 +1073,7 @@ model LedgerEntry {
   currency     String // coins | diamonds
   amount       Int // positive = credit, negative = debit
   balanceAfter Int
-  kind         String // opening | starter | purchase | gift_sent | gift_received | payout | payout_reversal | adjustment
+  kind         String // opening | starter | purchase | gift_sent | gift_received | payout | payout_reversal | adjustment | ai_question
   refId        String? // the GiftTransaction, CoinPurchase or Payout this belongs to
   createdAt    DateTime @default(now())
 
@@ -1637,4 +1639,101 @@ model MemorySettings {
   updatedAt     DateTime  @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// FLIQ AGENT: a creator's AI representative. Off until they turn it on. It
+/// only knows what the creator picked (public profile, chosen public videos,
+/// their own notes and approved answers) and every reply is labelled AI.
+model Agent {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  enabled     Boolean  @default(false)
+  /// Always ends in "AI" so it can't pass as the person.
+  name        String
+  greeting    String   @default("")
+  /// How it should sound, in the creator's words.
+  personality String   @default("")
+  /// friendly | professional | playful | short
+  style       String   @default("friendly")
+  /// Who may ask: mutuals | followers | everyone (signed-in people only).
+  audience    String   @default("mutuals")
+  /// always | offline (only while the creator isn't on FLIQ).
+  answerWhen  String   @default("always")
+  knowProfile Boolean  @default(true)
+  knowVideos  Boolean  @default(true)
+  /// Public videos it may use. Empty = all the creator's public videos.
+  videoIds    String[] @default([])
+  /// Public facts the creator wrote for it (schedule, collabs, gear...).
+  notes       String   @default("")
+  /// Recommend videos in replies.
+  recommend   Boolean  @default(true)
+  /// Visitors blocked from this AI only.
+  blockedIds  String[] @default([])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers       AgentAnswer[]
+  conversations AgentConversation[]
+}
+
+/// A routine question the creator answered themselves. Sent word for word
+/// when a visitor asks something close to it, without calling the AI.
+model AgentAnswer {
+  id        String   @id @default(cuid())
+  agentId   String
+  question  String
+  answer    String
+  enabled   Boolean  @default(true)
+  uses      Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId])
+}
+
+/// One visitor's chat with one creator's AI.
+model AgentConversation {
+  id        String   @id @default(cuid())
+  agentId   String
+  visitorId String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  agent    Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  visitor  User           @relation("agentVisitor", fields: [visitorId], references: [id], onDelete: Cascade)
+  messages AgentMessage[]
+
+  @@unique([agentId, visitorId])
+  @@index([agentId, updatedAt])
+}
+
+model AgentMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  /// visitor | agent
+  role           String
+  text           String
+  /// For agent replies: ai | approved | notice
+  kind           String   @default("ai")
+  videoIds       String[] @default([])
+  /// The approved answer used, if any.
+  answerId       String?
+  /// Paid with a coin (after the free questions for the day).
+  paid           Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  conversation AgentConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+/// Spending on OpenAI per month, so FLIQ stops calling it at the cap.
+model AiUsage {
+  month      String   @id // 2026-12
+  costMicros Int      @default(0) // millionths of a US dollar
+  calls      Int      @default(0)
+  updatedAt  DateTime @updatedAt
 }

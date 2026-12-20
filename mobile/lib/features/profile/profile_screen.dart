@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../agent/profile_agent.dart';
 import '../collections/favorite_folders.dart';
 import 'qr_screen.dart';
 
@@ -222,6 +223,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 MaterialPageRoute<void>(builder: (_) => const CreatorScreen()),
               ),
             ),
+          if (own) const AgentHeaderButton(),
           if (own)
             IconButton(
               key: const Key('settings_button'),
@@ -403,6 +405,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       style: const TextStyle(fontSize: 14, height: 1.35),
                     ),
                   ),
+                ProfileAgentButton(
+                  key: ValueKey('agent_${p.user.username}'),
+                  username: p.user.username,
+                  isMe: p.isOwn,
+                ),
                 ProfileCapsulesChip(username: p.user.username),
                 ProfileProofChip(username: p.user.username, isMe: p.isOwn),
               ],

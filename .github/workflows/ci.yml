@@ -110,7 +110,7 @@ jobs:
         working-directory: backend
         run: |
           npm run build
-          # The API talks to the fake OpenAI, so FLIQ MEMORY's search by meaning is checked too.
+          # The API talks to the fake OpenAI, so FLIQ MEMORY's search by meaning and FLIQ AGENT's answers are checked too.
           OPENAI_API_KEY=sk-test OPENAI_API_BASE=http://localhost:54324/v1 WEBSITE_URL=http://localhost:3000 PORT=4000 node dist/main.js > ../api.log 2>&1 &
           npx --yes wait-on@8 -t 60000 http-get://localhost:4000/api/health
       - name: API gives the same answers as the website
@@ -154,6 +154,10 @@ jobs:
         run: |
           WEBSITE=http://localhost:3000 node scripts/test/memory-check.mjs
           EXPECT_AI=1 WEBSITE=http://localhost:4000 node scripts/test/memory-check.mjs
+      - name: AI representative (FLIQ AGENT), website without AI and the API with the fake AI
+        run: |
+          WEBSITE=http://localhost:3000 node scripts/test/agent-check.mjs
+          EXPECT_AI=1 WEBSITE=http://localhost:4000 node scripts/test/agent-check.mjs
       - name: Server log
         if: failure()
         run: |

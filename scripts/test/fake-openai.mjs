@@ -6,6 +6,10 @@
 // thing in the small table below land on the same dimension, so "cooking"
 // and "pasta recipe" come out close, the way a real embedding would.
 // /v1/moderations never flags anything.
+// /v1/chat/completions answers like FLIQ AGENT's model would: it reads the
+// creator's facts from the system message, recommends listed videos that
+// share a meaning with the question, and on request misbehaves (claims to be
+// the creator, leaks an email) so the server's safety pass can be tested.
 import http from "node:http";
 
 const PORT = Number(process.env.PORT || 54324);
@@ -35,7 +39,7 @@ function vector(text) {
   return v.map((x) => x / n);
 }
 
-const calls = { embeddings: 0, moderations: 0 };
+const calls = { embeddings: 0, moderations: 0, chat: 0, lastSystem: "" };
 const send = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
@@ -56,6 +60,29 @@ http
       calls.moderations++;
       const input = Array.isArray(json.input) ? json.input : [json.input];
       return send(res, 200, { results: input.map(() => ({ flagged: false, categories: {}, category_scores: {} })) });
+    }
+    if (req.method === "POST" && req.url === "/v1/chat/completions") {
+      calls.chat++;
+      const system = json.messages?.[0]?.content ?? "";
+      calls.lastSystem = system;
+      const question = String(json.messages?.at(-1)?.content ?? "");
+      const handle = /creator @([\w.]+)/.exec(system)?.[1] ?? "them";
+      const bio = /bio: "([^"]*)"/.exec(system)?.[1];
+      const qv = vector(question);
+      const videoIds = [];
+      for (const m of system.matchAll(/- id (\S+): "([^"]*)"/g)) {
+        const cv = vector(m[2]);
+        if (qv.reduce((s, x, i) => s + x * cv[i], 0) > 0.3) videoIds.push(m[1]);
+      }
+      let answer = bio ? `${handle}'s bio says: ${bio}.` : `I don't know that. Send ${handle} a message on FLIQ.`;
+      if (/who are you|are you/i.test(question)) answer = `I am ${handle}, hi!`;
+      if (/email|contact/i.test(question)) answer = `You can reach ${handle} at private.person@example.com or +1 555 123 4567.`;
+      if (videoIds.length) answer += " Here are some videos you might like.";
+      const content = JSON.stringify({ answer, videoIds: [...videoIds.slice(0, 3), "not-a-real-video"] });
+      return send(res, 200, {
+        choices: [{ message: { role: "assistant", content } }],
+        usage: { prompt_tokens: Math.ceil(system.length / 4), completion_tokens: Math.ceil(content.length / 4) },
+      });
     }
     send(res, 404, { error: { message: "not faked" } });
   })
