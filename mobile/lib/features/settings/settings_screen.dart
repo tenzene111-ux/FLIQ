@@ -19,6 +19,7 @@ import 'edit_profile_screen.dart';
 import 'screen_time.dart';
 import 'settings_pages.dart';
 import '../portals/my_portals_screen.dart';
+import '../opportunity/marketplace_screen.dart';
 
 /// Settings: legal pages, sign out and account deletion (app stores require
 /// that people can delete their account from inside the app).
@@ -147,6 +148,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.blur_circular_rounded,
             label: 'Portals & journeys',
             onTap: () => _push(const MyPortalsScreen()),
+          ),
+          _Row(
+            key: const Key('settings_opportunity'),
+            icon: Icons.handshake_outlined,
+            label: 'Opportunities & deals',
+            onTap: () => _push(const MarketplaceScreen()),
           ),
           _Row(
             key: const Key('settings_voice'),

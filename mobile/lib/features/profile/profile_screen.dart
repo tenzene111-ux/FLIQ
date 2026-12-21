@@ -23,6 +23,7 @@ import '../create/post_queue.dart';
 import '../future/profile_capsules.dart';
 import '../portals/profile_portals.dart';
 import '../events/profile_events.dart';
+import '../opportunity/profile_listings.dart';
 import '../proof/profile_proof.dart';
 import '../settings/edit_profile_screen.dart';
 import '../settings/settings_screen.dart';
@@ -420,6 +421,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 ProfileEvents(
                   key: ValueKey('events_${p.user.username}'),
+                  username: p.user.username,
+                ),
+                ProfileListings(
+                  key: ValueKey('listings_${p.user.username}'),
                   username: p.user.username,
                 ),
               ],
