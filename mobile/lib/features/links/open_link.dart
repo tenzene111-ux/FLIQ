@@ -1,4 +1,5 @@
 import '../events/event_screen.dart';
+import '../opportunity/listing_screen.dart';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -42,6 +43,10 @@ Future<bool> openFliqLink(BuildContext context, Uri uri) async {
         MaterialPageRoute<void>(
           builder: (_) => EventScreen(code: code, linkKey: key),
         ),
+      );
+    case OpportunityLink(:final code):
+      await nav.push(
+        MaterialPageRoute<void>(builder: (_) => ListingScreen(code: code)),
       );
     case VideoLink(:final videoId):
       final messenger = ScaffoldMessenger.of(context);

@@ -469,6 +469,15 @@ class FliqNotification {
         ?.group(1);
   }
 
+  /// A FLIQ OPPORTUNITY update: a listing ("o") or contract ("k"), from
+  /// "… [o:CODE]".
+  ({String path, String code})? get opportunityLink {
+    if (type != 'opportunity') return null;
+    final m = RegExp(r'\[(o|k):([A-Z0-9]{4,20})\]')
+        .firstMatch(commentText ?? '');
+    return m == null ? null : (path: m.group(1)!, code: m.group(2)!);
+  }
+
   /// "Alex, Maya and 3 others liked your video."
   String get sentence {
     if (type == 'capsule' && actor == null) {
@@ -514,6 +523,11 @@ class FliqNotification {
         RegExp(r'\s*\[(p|j):[A-Z0-9]+\]'),
         '',
       ),
+      'opportunity' =>
+        (commentText ?? 'sent you a marketplace update.').replaceAll(
+          RegExp(r'\s*\[(o|k):[A-Z0-9]+\]'),
+          '',
+        ),
       'event' => (commentText ?? 'sent you an event update.').replaceAll(
         RegExp(r'\s*\[e:[A-Z0-9]+\]'),
         '',

@@ -113,6 +113,9 @@ model User {
   journeys           Journey[]
   hostedEvents       Event[]
   eventRegistrations EventRegistration[]
+  opportunities      Opportunity[]
+  oppApplications    OpportunityApplication[]
+  marketProfile      MarketProfile?
   proofSettings      ProofSettings?
   revenueShares      RevenueShare[]
   copyrightClaims    CopyrightClaim[]          @relation("claimant")
@@ -2100,4 +2103,192 @@ model EventAttendance {
 
   @@id([roomId, userId])
   @@index([eventId])
+}
+
+// ---------------------------------------------------------------------------
+// FLIQ OPPORTUNITY: a marketplace for brand deals, creative projects and
+// skill-based services. Deals are paid in FLIQ coins held in escrow per
+// milestone; the creator is paid diamonds minus FLIQ's commission.
+
+model Opportunity {
+  id            String    @id @default(cuid())
+  code          String    @unique
+  ownerId       String
+  /// brand (a brand looking for creators) | project (a creative project
+  /// looking for help) | service (a creator offering a skill)
+  kind          String
+  title         String
+  description   String
+  category      String
+  skills        String[]  @default([])
+  /// Coins offered (brand/project) or asked (service). 0 = to agree.
+  budgetCoins   Int       @default(0)
+  deadline      DateTime?
+  remote        Boolean   @default(true)
+  location      String?
+  maxApplicants Int?
+  /// open | paused | closed | held (waiting for the FLIQ team) | removed
+  status        String    @default("open")
+  holdReason    String?
+  embedding     Bytes?
+  views         Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  owner        User                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  applications OpportunityApplication[]
+  contracts    Contract[]
+
+  @@index([status, createdAt])
+  @@index([ownerId])
+}
+
+model OpportunityApplication {
+  id            String   @id @default(cuid())
+  opportunityId String
+  applicantId   String
+  message       String
+  proposedCoins Int      @default(0)
+  /// [{title, coins, days}] the applicant's suggested milestones
+  plan          Json     @default("[]")
+  /// pending | shortlisted | declined | withdrawn | hired
+  status        String   @default("pending")
+  /// Shown to the other side when the text looks like a scam pattern.
+  warning       String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  applicant   User        @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+
+  @@unique([opportunityId, applicantId])
+  @@index([applicantId])
+}
+
+/// A creator's marketplace profile, only used when they opt in.
+model MarketProfile {
+  userId     String    @id
+  openToWork Boolean   @default(false)
+  headline   String?
+  skills     String[]  @default([])
+  rateNote   String?
+  embedding  Bytes?
+  embeddedAt DateTime?
+  updatedAt  DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Contract {
+  id             String    @id @default(cuid())
+  code           String    @unique
+  opportunityId  String?
+  applicationId  String?   @unique
+  /// Pays (the business, or whoever booked a service)
+  clientId       String
+  /// Does the work and is paid
+  creatorId      String
+  proposedById   String
+  title          String
+  terms          String
+  commissionPct  Int
+  /// offered | active | completed | cancelled | declined | disputed
+  status         String    @default("offered")
+  conversationId String?
+  acceptedAt     DateTime?
+  completedAt    DateTime?
+  cancelledAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  opportunity Opportunity?        @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  milestones  ContractMilestone[]
+  disputes    ContractDispute[]
+  history     ContractEvent[]
+
+  @@index([clientId])
+  @@index([creatorId])
+}
+
+model ContractMilestone {
+  id              String    @id @default(cuid())
+  contractId      String
+  position        Int
+  title           String
+  description     String?
+  coins           Int
+  dueAt           DateTime?
+  /// pending | funded | submitted | disputed | released | refunded | split
+  status          String    @default("pending")
+  fundedAt        DateTime?
+  submittedAt     DateTime?
+  submissionNote  String?
+  submissionLink  String?
+  changesNote     String?
+  autoReleaseAt   DateTime?
+  releasedAt      DateTime?
+  paidDiamonds    Int       @default(0)
+  commissionCoins Int       @default(0)
+  refundedCoins   Int       @default(0)
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([contractId])
+  @@index([status, autoReleaseAt])
+}
+
+model ContractDispute {
+  id           String    @id @default(cuid())
+  contractId   String
+  milestoneId  String?
+  openedById   String
+  reason       String
+  details      String
+  /// open | resolved
+  status       String    @default("open")
+  /// release | refund | split
+  resolution   String?
+  creatorPct   Int?
+  note         String?
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([contractId])
+}
+
+/// Everything that happened on a contract, in order (never edited).
+model ContractEvent {
+  id         String   @id @default(cuid())
+  contractId String
+  actorId    String?
+  kind       String
+  detail     Json     @default("{}")
+  createdAt  DateTime @default(now())
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([contractId, createdAt])
+}
+
+/// Reports and automatic fraud signals for the FLIQ team.
+model MarketFlag {
+  id         String   @id @default(cuid())
+  /// opportunity | user | application | contract
+  targetType String
+  targetId   String
+  reason     String
+  detail     String?
+  /// user | auto
+  source     String   @default("user")
+  reporterId String?
+  /// open | cleared | actioned
+  status     String   @default("open")
+  createdAt  DateTime @default(now())
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
 }

@@ -11,6 +11,7 @@ import { indexDueUsers } from './core/memory.js';
 import { purgeEndedCallCaptions } from './core/voice-handlers.js';
 import { purgeOldPortalVisits } from './core/portals.js';
 import { runEventTimers } from './core/eventverse.js';
+import { runOpportunityTimers } from './core/opportunity.js';
 
 export async function createApp() {
   const websiteUrl = process.env.WEBSITE_URL;
@@ -58,5 +59,6 @@ if (process.env.NODE_ENV !== 'test') {
     purgeEndedCallCaptions().catch((err) => console.warn('Caption cleanup failed:', err instanceof Error ? err.message : err));
     purgeOldPortalVisits().catch((err) => console.warn('Portal history cleanup failed:', err instanceof Error ? err.message : err));
     runEventTimers().catch((err) => console.warn('Event reminders and payouts failed:', err instanceof Error ? err.message : err));
+    runOpportunityTimers().catch((err) => console.warn('Marketplace auto-release failed:', err instanceof Error ? err.message : err));
   }, 60_000).unref();
 }
