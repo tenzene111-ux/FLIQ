@@ -452,6 +452,15 @@ class FliqNotification {
   bool get isDna => type == 'dna';
   bool get isProof => type == 'proof';
 
+  /// A FLIQ PORTALS invite: the private portal ("p") or journey ("j") it
+  /// shares, from "… [p:CODE]".
+  ({String path, String code})? get portalLink {
+    if (type != 'portal') return null;
+    final m = RegExp(r'\[(p|j):([A-Z0-9]{4,20})\]')
+        .firstMatch(commentText ?? '');
+    return m == null ? null : (path: m.group(1)!, code: m.group(2)!);
+  }
+
   /// "Alex, Maya and 3 others liked your video."
   String get sentence {
     if (type == 'capsule' && actor == null) {
@@ -493,6 +502,10 @@ class FliqNotification {
       'capsule_collab' =>
         'invited you to add to a time capsule: ${commentText ?? ''}',
       'capsule_cancelled' => 'cancelled a time capsule: ${commentText ?? ''}',
+      'portal' => (commentText ?? 'shared a portal with you.').replaceAll(
+        RegExp(r'\s*\[(p|j):[A-Z0-9]+\]'),
+        '',
+      ),
       _ => commentText ?? 'sent you an update.',
     };
     return '$who $action';

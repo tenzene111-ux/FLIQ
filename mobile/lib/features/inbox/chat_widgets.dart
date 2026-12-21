@@ -12,6 +12,7 @@ import '../../core/models/inbox.dart';
 import '../../core/networking/api_client.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../future/capsule_screen.dart';
+import '../links/open_link.dart';
 
 /// Quick reactions shown above a long-pressed message.
 const chatReactions = ['❤️', '😂', '👍', '😮', '😢', '🔥'];
@@ -312,6 +313,21 @@ class ChatBubble extends StatelessWidget {
               fontStyle: m.isDeleted ? FontStyle.italic : null,
               color: m.isDeleted ? Colors.white60 : Colors.white,
             ),
+          ),
+        ),
+      if (!m.isDeleted && _portalUri(m.text) != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: ActionChip(
+            key: Key('msg_portal_${m.id}'),
+            avatar: const Icon(Icons.blur_circular_rounded, size: 16),
+            label: Text(
+              _portalUri(m.text)!.pathSegments.first == 'j'
+                  ? 'Open journey'
+                  : 'Open portal',
+            ),
+            visualDensity: VisualDensity.compact,
+            onPressed: () => openFliqLink(context, _portalUri(m.text)!),
           ),
         ),
     ];
@@ -839,4 +855,14 @@ class _ChatMediaScreenState extends State<ChatMediaScreen> {
       ),
     );
   }
+}
+
+final _portalLink = RegExp(
+  r'https://(?:www\.)?fliqapp\.app/[pj]/[A-Za-z0-9]{4,20}(?:\?[A-Za-z0-9=&_.-]*)?',
+);
+
+/// A FLIQ PORTALS link (portal or journey) in a message, if there is one.
+Uri? _portalUri(String? text) {
+  final m = _portalLink.firstMatch(text ?? '');
+  return m == null ? null : Uri.tryParse(m.group(0)!);
 }

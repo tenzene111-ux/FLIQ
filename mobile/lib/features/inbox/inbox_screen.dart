@@ -21,6 +21,8 @@ import '../discover/search_screen.dart';
 import '../../core/ui/fliq_icons.dart';
 import '../../core/ui/fliq_widgets.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../portals/journey_screen.dart';
+import '../portals/portal_screen.dart';
 
 /// The Inbox tab: Messages (chats) and Activity (notifications).
 class InboxScreen extends StatefulWidget {
@@ -403,7 +405,15 @@ class _InboxScreenState extends State<InboxScreen>
           final actor = n.actor;
           return ListTile(
             tileColor: n.isRead ? null : const Color(0x148B5CF6),
-            onTap: n.coProjectId != null
+            onTap: n.portalLink != null
+                ? () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => n.portalLink!.path == 'j'
+                          ? JourneyScreen(code: n.portalLink!.code)
+                          : PortalScreen(code: n.portalLink!.code),
+                    ),
+                  )
+                : n.coProjectId != null
                 ? () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) =>

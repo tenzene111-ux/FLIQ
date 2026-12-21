@@ -17,11 +17,27 @@ class ProfileLink extends LinkTarget {
   final String username;
 }
 
+/// A FLIQ PORTALS link: fliqapp.app/p/<code> (?k=secret, ?j=journey).
+class PortalLink extends LinkTarget {
+  const PortalLink(this.code, {this.key, this.journey});
+  final String code;
+  final String? key;
+  final String? journey;
+}
+
+/// A creator's journey: fliqapp.app/j/<code> (?k=secret).
+class JourneyLink extends LinkTarget {
+  const JourneyLink(this.code, {this.key});
+  final String code;
+  final String? key;
+}
+
 const _hosts = {'fliqapp.app', 'www.fliqapp.app', 'fliq-beta.vercel.app'};
 final _id = RegExp(r'^[A-Za-z0-9_.-]{1,64}$');
 
 /// Reads a link like https://fliqapp.app/video/abc or /profile/name (also
-/// /@name). Anything else returns null.
+/// /@name), or a portal (/p/CODE) or journey (/j/CODE). Anything else
+/// returns null.
 LinkTarget? parseFliqLink(Uri uri) {
   final web = uri.scheme == 'https' || uri.scheme == 'http';
   if (web && !_hosts.contains(uri.host.toLowerCase())) return null;
@@ -36,9 +52,16 @@ LinkTarget? parseFliqLink(Uri uri) {
     return _id.hasMatch(name) ? ProfileLink(name) : null;
   }
   if (parts.length != 2 || !_id.hasMatch(parts[1])) return null;
+  String? q(String name) {
+    final v = uri.queryParameters[name];
+    return v == null || v.isEmpty || !_id.hasMatch(v) ? null : v;
+  }
+
   return switch (parts[0]) {
     'video' => VideoLink(parts[1]),
     'profile' => ProfileLink(parts[1]),
+    'p' => PortalLink(parts[1].toUpperCase(), key: q('k'), journey: q('j')),
+    'j' => JourneyLink(parts[1].toUpperCase(), key: q('k')),
     _ => null,
   };
 }

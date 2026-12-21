@@ -53,6 +53,8 @@
                 <data android:host="fliq-beta.vercel.app" />
                 <data android:pathPrefix="/video/" />
                 <data android:pathPrefix="/profile/" />
+                <data android:pathPrefix="/p/" />
+                <data android:pathPrefix="/j/" />
             </intent-filter>
         </activity>
         <!-- Google / Apple sign-in: the website sends the sign-in back to the
