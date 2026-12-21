@@ -22,7 +22,12 @@ export const GET = withErrorHandling(async (req) => {
   }
 
   const streams = await prisma.liveStream.findMany({
-    where: { status: "live", ...(mutedIds.length ? { userId: { notIn: mutedIds } } : {}) },
+    where: {
+      status: "live",
+      ...(mutedIds.length ? { userId: { notIn: mutedIds } } : {}),
+      // Event rooms only show here when anyone may walk in (FLIQ EVENTVERSE).
+      OR: [{ eventRoom: null }, { eventRoom: { event: { visibility: "public", registration: "none", ticketCoins: 0 } } }],
+    },
     include: { user: { select: PUBLIC_USER_SELECT } },
     orderBy: { startedAt: "desc" },
   });

@@ -1,9 +1,13 @@
 import { prisma } from "@/lib/db";
+import { eventRoomBlock } from "@/lib/eventverse";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { pushLiveEvent } from "@/lib/live-chat";
 import { logLiveEvent } from "@/lib/live-events";
 
 export const POST = withAuth<{ id: string }>(async (_req, { user, params }) => {
+  const eventBlock = await eventRoomBlock(params.id, user.id);
+  if (eventBlock) return jsonError(eventBlock, 403);
+
   const stream = await prisma.liveStream
     .update({
       where: { id: params.id },

@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { eventRoomBlock } from "@/lib/eventverse";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { agoraUid, buildRoomPass, isAgoraConfigured } from "@/lib/agora";
 
@@ -6,6 +7,9 @@ import { agoraUid, buildRoomPass, isAgoraConfigured } from "@/lib/agora";
 // get a pass that can send video; everyone else can only watch. Apps call
 // this again before the pass runs out (expiresIn seconds).
 export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
+  const eventBlock = await eventRoomBlock(params.id, user.id);
+  if (eventBlock) return jsonError(eventBlock, 403);
+
   if (!isAgoraConfigured()) return jsonError("Live rooms aren't set up yet", 503);
 
   const stream = await prisma.liveStream.findUnique({

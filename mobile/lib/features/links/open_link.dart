@@ -1,3 +1,5 @@
+import '../events/event_screen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -33,6 +35,12 @@ Future<bool> openFliqLink(BuildContext context, Uri uri) async {
       await nav.push(
         MaterialPageRoute<void>(
           builder: (_) => JourneyScreen(code: code, linkKey: key),
+        ),
+      );
+    case EventLink(:final code, :final key):
+      await nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => EventScreen(code: code, linkKey: key),
         ),
       );
     case VideoLink(:final videoId):

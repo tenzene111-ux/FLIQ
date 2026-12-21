@@ -6,6 +6,7 @@ import '../../core/models/live.dart';
 import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
 import 'live_room_screen.dart';
+import '../events/events_screen.dart';
 import '../../core/ui/fliq_widgets.dart';
 import '../../core/ui/fliq_theme.dart';
 
@@ -99,6 +100,14 @@ class _LiveListScreenState extends State<LiveListScreen> {
           ],
         ),
         actions: [
+          IconButton(
+            key: const Key('live_events_button'),
+            tooltip: 'Events',
+            icon: const Icon(Icons.event_available_rounded),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const EventsScreen()),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 16),
             child: IntrinsicWidth(

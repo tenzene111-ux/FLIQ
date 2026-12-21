@@ -32,6 +32,13 @@ class JourneyLink extends LinkTarget {
   final String? key;
 }
 
+/// A FLIQ EVENTVERSE event: fliqapp.app/e/<code> (?k=secret).
+class EventLink extends LinkTarget {
+  const EventLink(this.code, {this.key});
+  final String code;
+  final String? key;
+}
+
 const _hosts = {'fliqapp.app', 'www.fliqapp.app', 'fliq-beta.vercel.app'};
 final _id = RegExp(r'^[A-Za-z0-9_.-]{1,64}$');
 
@@ -62,6 +69,7 @@ LinkTarget? parseFliqLink(Uri uri) {
     'profile' => ProfileLink(parts[1]),
     'p' => PortalLink(parts[1].toUpperCase(), key: q('k'), journey: q('j')),
     'j' => JourneyLink(parts[1].toUpperCase(), key: q('k')),
+    'e' => EventLink(parts[1].toUpperCase(), key: q('k')),
     _ => null,
   };
 }

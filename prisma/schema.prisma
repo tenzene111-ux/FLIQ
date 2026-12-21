@@ -111,6 +111,8 @@ model User {
   voiceSettings      VoiceSettings?
   portals            Portal[]
   journeys           Journey[]
+  hostedEvents       Event[]
+  eventRegistrations EventRegistration[]
   proofSettings      ProofSettings?
   revenueShares      RevenueShare[]
   copyrightClaims    CopyrightClaim[]          @relation("claimant")
@@ -782,6 +784,7 @@ model LiveStream {
   reminders        LiveReminder[]
   pkAsRoomA        PkBattle[]        @relation("pkRoomA")
   pkAsRoomB        PkBattle[]        @relation("pkRoomB")
+  eventRoom        EventRoom?
 
   @@index([status])
   @@index([scheduledFor])
@@ -1877,7 +1880,7 @@ model Journey {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  owner    User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  owner    User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   steps    JourneyStep[]
   progress JourneyProgress[]
 
@@ -1925,4 +1928,176 @@ model PortalVisit {
 
   @@index([userId, createdAt])
   @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// FLIQ EVENTVERSE: events with several rooms, built on LIVE rooms
+// ---------------------------------------------------------------------------
+
+model Event {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  ownerId         String
+  title           String
+  description     String?
+  category        String    @default("Other")
+  startsAt        DateTime
+  endsAt          DateTime?
+  /// public | followers | invite | link
+  visibility      String    @default("public")
+  invitedIds      String[]  @default([])
+  linkKey         String?
+  /// none (anyone may watch) | open (register first) | approval (host approves)
+  registration    String    @default("open")
+  capacity        Int?
+  /// 0 = free. Paid in FLIQ coins; the host is paid when the event ends.
+  ticketCoins     Int       @default(0)
+  audienceSpeak   Boolean   @default(true)
+  questionsReview Boolean   @default(false)
+  /// attendees | everyone | off
+  replayAccess    String    @default("attendees")
+  conversationId  String?
+  cancelledAt     DateTime?
+  endedAt         DateTime?
+  remindedAt      DateTime?
+  paidOutAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  owner         User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  rooms         EventRoom[]
+  crew          EventCrew[]
+  registrations EventRegistration[]
+  polls         EventPoll[]
+  questions     EventQuestion[]
+  attendance    EventAttendance[]
+
+  @@index([ownerId])
+  @@index([startsAt])
+}
+
+model EventRoom {
+  id            String   @id @default(cuid())
+  eventId       String
+  position      Int
+  name          String
+  /// video | audio
+  kind          String   @default("video")
+  hostId        String
+  liveStreamId  String?  @unique
+  replayVideoId String?
+  replayViews   Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  event      Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  liveStream LiveStream? @relation(fields: [liveStreamId], references: [id], onDelete: SetNull)
+
+  @@unique([eventId, position])
+}
+
+model EventCrew {
+  id        String   @id @default(cuid())
+  eventId   String
+  userId    String
+  /// moderator | speaker | camera
+  role      String
+  roomId    String?
+  /// camera angle name, like "Wide" or "Stage left"
+  label     String?
+  /// invited | accepted | declined
+  status    String   @default("invited")
+  createdAt DateTime @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+}
+
+model EventRegistration {
+  id        String   @id @default(cuid())
+  eventId   String
+  userId    String
+  /// registered | pending | declined | cancelled | removed
+  status    String   @default("registered")
+  paidCoins Int      @default(0)
+  refunded  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId])
+}
+
+model EventPoll {
+  id          String    @id @default(cuid())
+  eventId     String
+  roomId      String?
+  question    String
+  options     String[]
+  /// draft | open | closed
+  status      String    @default("open")
+  createdById String
+  createdAt   DateTime  @default(now())
+  closedAt    DateTime?
+
+  event Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  votes EventPollVote[]
+
+  @@index([eventId])
+}
+
+model EventPollVote {
+  pollId    String
+  userId    String
+  option    Int
+  createdAt DateTime @default(now())
+
+  poll EventPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+
+  @@id([pollId, userId])
+}
+
+model EventQuestion {
+  id        String   @id @default(cuid())
+  eventId   String
+  roomId    String?
+  userId    String
+  text      String
+  anonymous Boolean  @default(false)
+  /// pending | visible | answered | hidden
+  status    String   @default("visible")
+  upvotes   Int      @default(0)
+  createdAt DateTime @default(now())
+
+  event Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  votes EventQuestionVote[]
+
+  @@index([eventId])
+}
+
+model EventQuestionVote {
+  questionId String
+  userId     String
+
+  question EventQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@id([questionId, userId])
+}
+
+/// Who watched which room, and for how long (the app checks in every 30 s).
+model EventAttendance {
+  eventId String
+  roomId  String
+  userId  String
+  firstAt DateTime @default(now())
+  lastAt  DateTime @default(now())
+  seconds Int      @default(0)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, userId])
+  @@index([eventId])
 }

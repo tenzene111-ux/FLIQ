@@ -1,3 +1,4 @@
+import '../events/event_screen.dart';
 import '../proof/proof_screen.dart';
 import '../cocreate/co_project_screen.dart';
 import '../dna/lineage_screen.dart';
@@ -405,7 +406,13 @@ class _InboxScreenState extends State<InboxScreen>
           final actor = n.actor;
           return ListTile(
             tileColor: n.isRead ? null : const Color(0x148B5CF6),
-            onTap: n.portalLink != null
+            onTap: n.eventCode != null
+                ? () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => EventScreen(code: n.eventCode!),
+                    ),
+                  )
+                : n.portalLink != null
                 ? () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => n.portalLink!.path == 'j'

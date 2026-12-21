@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { eventRoomBlock } from "@/lib/eventverse";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { agoraUid } from "@/lib/agora";
 import { battleView, currentBattle } from "@/lib/pk";
@@ -9,6 +10,9 @@ const BRIEF_USER = { id: true, username: true, displayName: true, avatarUrl: tru
 // seconds, along with any PK battle the room is in. The host also sees who is asking to join; everyone sees their own
 // stage status (none | invited | requested | accepted).
 export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
+  const eventBlock = await eventRoomBlock(params.id, user.id);
+  if (eventBlock) return jsonError(eventBlock, 403);
+
   const stream = await prisma.liveStream.findUnique({
     where: { id: params.id },
     select: { id: true, userId: true, status: true, roomType: true, guestsEnabled: true, maxGuests: true, viewerCount: true },
