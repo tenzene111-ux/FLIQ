@@ -7,6 +7,7 @@ import { apiError, currentUser, PUBLIC_USER_SELECT, requireUser } from '../auth/
 import { checkRateLimit, queryParam } from '../common/http.js';
 import { getFollowStatus } from '../core/social.js';
 import { getLiveRole } from '../core/live-access.js';
+import { eventRoomBlock } from '../core/eventverse.js';
 import {
   bumpPendingReactionCount,
   canPostMessage,
@@ -59,7 +60,12 @@ export class LiveController {
     }
 
     const streams = await prisma.liveStream.findMany({
-      where: { status: 'live', ...(mutedIds.length ? { userId: { notIn: mutedIds } } : {}) },
+      where: {
+        status: 'live',
+        ...(mutedIds.length ? { userId: { notIn: mutedIds } } : {}),
+        // Event rooms only show here when anyone may walk in (FLIQ EVENTVERSE).
+        OR: [{ eventRoom: null }, { eventRoom: { event: { visibility: 'public', registration: 'none', ticketCoins: 0 } } }],
+      },
       include: { user: { select: PUBLIC_USER_SELECT } },
       orderBy: { startedAt: 'desc' },
     });
@@ -98,7 +104,9 @@ export class LiveController {
 
   @Get(':id/chat')
   async chat(@Req() req: Request, @Param('id') id: string) {
-    await requireUser(req);
+    const user = await requireUser(req);
+    const block = await eventRoomBlock(id, user.id);
+    if (block) apiError(block, 403);
     const since = queryParam(req, 'since');
     // Viewers poll this every couple of seconds, so it's also where batched
     // reaction counts get saved (at most every 3s, across all instances).
@@ -112,6 +120,8 @@ export class LiveController {
   @HttpCode(201)
   async postChat(@Req() req: Request, @Param('id') id: string, @Body() body: unknown) {
     const user = await requireUser(req);
+    const eventBlock = await eventRoomBlock(id, user.id);
+    if (eventBlock) apiError(eventBlock, 403);
     const stream = await prisma.liveStream.findUnique({ where: { id } });
     if (!stream) apiError('Live stream not found', 404);
     if (stream.status !== 'live') apiError('This live has ended', 400);
@@ -166,6 +176,8 @@ export class LiveController {
   @HttpCode(200)
   async join(@Req() req: Request, @Param('id') id: string) {
     const user = await requireUser(req);
+    const block = await eventRoomBlock(id, user.id);
+    if (block) apiError(block, 403);
     const stream = await prisma.liveStream
       .update({ where: { id }, data: { viewerCount: { increment: 1 }, totalViewers: { increment: 1 } } })
       .catch(() => null);
@@ -195,6 +207,8 @@ export class LiveController {
   @Get(':id/rtc')
   async rtc(@Req() req: Request, @Param('id') id: string) {
     const user = await requireUser(req);
+    const block = await eventRoomBlock(id, user.id);
+    if (block) apiError(block, 403);
     if (!isAgoraConfigured()) apiError("Live rooms aren't set up yet", 503);
 
     const stream = await prisma.liveStream.findUnique({
@@ -233,6 +247,8 @@ export class LiveController {
   @Get(':id/stage')
   async stage(@Req() req: Request, @Param('id') id: string) {
     const user = await requireUser(req);
+    const block = await eventRoomBlock(id, user.id);
+    if (block) apiError(block, 403);
     const stream = await prisma.liveStream.findUnique({
       where: { id },
       select: { id: true, userId: true, status: true, roomType: true, guestsEnabled: true, maxGuests: true, viewerCount: true },

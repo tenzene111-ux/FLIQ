@@ -1,4 +1,5 @@
 import { NextRequest, after } from "next/server";
+import { eventRoomBlock } from "@/lib/eventverse";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
@@ -11,7 +12,10 @@ function addReactions(streamId: string) {
   return (count: number) => prisma.liveStream.update({ where: { id: streamId }, data: { reactionCount: { increment: count } } }).catch(() => {});
 }
 
-export const GET = withAuth<{ id: string }>(async (req: NextRequest, { params }) => {
+export const GET = withAuth<{ id: string }>(async (req: NextRequest, { user, params }) => {
+  const eventBlock = await eventRoomBlock(params.id, user.id);
+  if (eventBlock) return jsonError(eventBlock, 403);
+
   const since = req.nextUrl.searchParams.get("since");
   // Viewers poll this every couple of seconds, so it's also where batched
   // reaction counts get saved (at most every 3s, across all instances).
@@ -22,6 +26,9 @@ export const GET = withAuth<{ id: string }>(async (req: NextRequest, { params })
 const schema = z.object({ type: z.enum(["chat", "reaction"]), text: z.string().max(300).optional(), emoji: z.string().max(8).optional() });
 
 export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
+  const eventBlock = await eventRoomBlock(params.id, user.id);
+  if (eventBlock) return jsonError(eventBlock, 403);
+
   const stream = await prisma.liveStream.findUnique({ where: { id: params.id } });
   if (!stream) return jsonError("Live stream not found", 404);
   if (stream.status !== "live") return jsonError("This live has ended", 400);

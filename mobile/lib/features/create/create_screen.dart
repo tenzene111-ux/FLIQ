@@ -18,6 +18,7 @@ import 'edit_draft.dart';
 import 'post_screen.dart';
 import 'templates.dart';
 import '../portals/my_portals_screen.dart';
+import '../events/events_screen.dart';
 
 export 'camera_screen.dart' show PickVideo;
 
@@ -210,6 +211,14 @@ class _CreateScreenState extends State<CreateScreen> {
                   title: 'Portals & journeys',
                   subtitle: 'Link your videos, groups, LIVEs and events into one path',
                   onTap: () => _open(const MyPortalsScreen()),
+                ),
+                const SizedBox(height: 10),
+                _MoreRow(
+                  key: const Key('create_events'),
+                  icon: Icons.event_available_rounded,
+                  title: 'Events',
+                  subtitle: 'Host an event with rooms, tickets, polls and Q&A',
+                  onTap: () => _open(const EventsScreen()),
                 ),
               ],
             ),

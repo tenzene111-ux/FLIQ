@@ -94,6 +94,8 @@ const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   [['GET', 'POST', 'PATCH'], /^\/api\/voice(?:\/[^?]*)?$/],
   // FLIQ PORTALS: doorways between experiences and creators' journeys.
   [['GET', 'POST', 'PATCH', 'DELETE'], /^\/api\/portals(?:\/[^?]*)?$/],
+  // FLIQ EVENTVERSE: events, rooms, registration, tickets, polls and questions.
+  [['GET', 'POST', 'PATCH', 'DELETE'], /^\/api\/eventverse(?:\/[^?]*)?$/],
   // The sound library and Favorites (uploading a sound stays on the website).
   [['GET'], /^\/api\/sounds$/],
   [['GET'], new RegExp(`^/api/sounds/${SEGMENT}$`)],

@@ -8,9 +8,12 @@ import 'package:provider/provider.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/auth/fliq_user.dart';
 import '../../core/data/fliq_api.dart';
+import '../../core/data/eventverse_api.dart';
+import '../../core/models/event.dart';
 import '../../core/models/live.dart';
 import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
+import '../events/event_interact_sheet.dart';
 import 'gift_fx.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/safety.dart';
@@ -74,6 +77,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   final _message = TextEditingController();
   final _chatScroll = ScrollController();
 
+  // FLIQ EVENTVERSE: when this LIVE is one of an event's rooms
+  EventRoomContext? _event;
+  int? _focusUid; // the camera picked from the event's cameras
+  Timer? _presence;
+
   bool get _isAudio => widget.room.isAudio;
 
   @override
@@ -84,6 +92,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     _fetchChat();
     _chatPoll = Timer.periodic(const Duration(seconds: 2), (_) => _fetchChat());
     _fetchStage();
+    _loadEvent();
     _stagePoll = Timer.periodic(
       const Duration(seconds: 3),
       (_) => _fetchStage(),
@@ -101,6 +110,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     _chatPoll?.cancel();
     _stagePoll?.cancel();
     _tick?.cancel();
+    _presence?.cancel();
     _message.dispose();
     _chatScroll.dispose();
     _gifts.dispose();
@@ -782,6 +792,124 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  // ---- Event rooms (FLIQ EVENTVERSE) ----
+
+  Future<void> _loadEvent() async {
+    EventRoomContext? event;
+    try {
+      event = await _api.eventForLive(widget.room.id);
+    } catch (_) {
+      return; // not an event room, or the server can't say
+    }
+    if (!mounted || event == null) return;
+    setState(() => _event = event);
+    final e = event;
+    void ping() => _api.eventPresence(e.code, e.roomId).ignore();
+    ping();
+    _presence = Timer.periodic(const Duration(seconds: 30), (_) => ping());
+  }
+
+  void _openEventInteract() {
+    final e = _event;
+    if (e == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: FliqColors.surface,
+      builder: (_) => EventInteractSheet(code: e.code, roomId: e.roomId),
+    );
+  }
+
+  Future<void> _switchRoom(String liveStreamId) async {
+    try {
+      final room = await _api.liveRoomById(liveStreamId);
+      if (!mounted) return;
+      await Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => LiveRoomScreen(room: room, isHost: false),
+        ),
+      );
+    } on ApiException catch (e) {
+      _toast(e.message);
+    } catch (_) {
+      _toast("Couldn't open that room.");
+    }
+  }
+
+  /// Rooms, cameras and Polls & Q&A, under the header.
+  Widget _eventBar(EventRoomContext e) {
+    final others = e.rooms.where((r) => r.id != e.roomId && r.live).toList();
+    Widget chip({
+      required Key key,
+      required String label,
+      required VoidCallback onTap,
+      bool selected = false,
+      IconData? icon,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: GestureDetector(
+          key: key,
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: selected ? FliqColors.magenta : Colors.black54,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 14),
+                  const SizedBox(width: 4),
+                ],
+                Text(label, style: const TextStyle(fontSize: 12)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SizedBox(
+      height: 34,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        children: [
+          chip(
+            key: const Key('event_room_interact'),
+            label: 'Polls & Q&A',
+            icon: Icons.how_to_vote_outlined,
+            onTap: _openEventInteract,
+          ),
+          if (!_isAudio && e.cameras.length > 1)
+            for (final c in e.cameras)
+              chip(
+                key: Key('event_camera_${c.uid}'),
+                label: c.label,
+                icon: Icons.videocam_outlined,
+                selected: (_focusUid ?? -1) == c.uid,
+                onTap: () => setState(
+                  () => _focusUid = _focusUid == c.uid ? null : c.uid,
+                ),
+              ),
+          for (final r in others)
+            chip(
+              key: Key('event_switch_${r.id}'),
+              label: r.name,
+              icon: Icons.meeting_room_outlined,
+              onTap: () {
+                final id = r.liveStreamId;
+                if (id != null) _switchRoom(id);
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
   // ---- Layout ----
 
   /// One person's camera, or their picture while it isn't showing.
@@ -862,6 +990,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     if (pk != null && pk.status != 'invited') return _pkStage(pk);
     final seats = _stage?.seats ?? const <StageSeat>[];
     final myUid = pass.uid;
+    final focus = _focusUid;
+    if (focus != null) {
+      final cams = _event?.cameras ?? const <EventCamera>[];
+      final cam = cams.where((c) => c.uid == focus).firstOrNull;
+      return _camera(
+        uid: focus,
+        user: cam?.user ?? widget.room.host,
+        isMe: focus == myUid && _publishing,
+      );
+    }
     final host = _camera(
       uid: pass.hostUid,
       user: widget.room.host,
@@ -1125,6 +1263,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                       ],
                     ),
                   ),
+                  if (_event != null) _eventBar(_event!),
                   if (_stage?.pk != null) _pkBar(_stage!.pk!),
                   const Spacer(),
                   SizedBox(

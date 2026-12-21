@@ -22,6 +22,7 @@ import '../creator/creator_screen.dart';
 import '../create/post_queue.dart';
 import '../future/profile_capsules.dart';
 import '../portals/profile_portals.dart';
+import '../events/profile_events.dart';
 import '../proof/profile_proof.dart';
 import '../settings/edit_profile_screen.dart';
 import '../settings/settings_screen.dart';
@@ -415,6 +416,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ProfileProofChip(username: p.user.username, isMe: p.isOwn),
                 ProfilePortals(
                   key: ValueKey('portals_${p.user.username}'),
+                  username: p.user.username,
+                ),
+                ProfileEvents(
+                  key: ValueKey('events_${p.user.username}'),
                   username: p.user.username,
                 ),
               ],
