@@ -14,6 +14,11 @@
 // "[<code>] <text>" back), writes out speech (/v1/audio/transcriptions finds
 // the words a test hid in the sound as "SAY:<words>|"; no marker = silence)
 // and speaks (/v1/audio/speech returns a few bytes standing in for an MP3).
+// For FLIQ DREAM it writes a small branching storyboard (an idea containing
+// REFUSE gets a refusal, BROKEN gets an unusable answer), "draws" a 1x1 PNG
+// (/v1/images/generations; BLOCKME is refused as unsafe) and answers Gemini's
+// video call (/v1beta/interactions with x-goog-api-key: gm-test) with a few
+// bytes standing in for an MP4. Moderation flags the word fliq-test-unsafe.
 import http from "node:http";
 
 const PORT = Number(process.env.PORT || 54324);
@@ -43,7 +48,8 @@ function vector(text) {
   return v.map((x) => x / n);
 }
 
-const calls = { embeddings: 0, moderations: 0, chat: 0, lastSystem: "", transcriptions: 0, speech: 0, translations: 0, lastLanguage: "" };
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const calls = { images: 0, videos: 0, stories: 0, embeddings: 0, moderations: 0, chat: 0, lastSystem: "", transcriptions: 0, speech: 0, translations: 0, lastLanguage: "" };
 const send = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json" });
   res.end(JSON.stringify(body));
@@ -57,6 +63,13 @@ http
     const isJson = (req.headers["content-type"] ?? "").includes("json");
     const json = isJson && body ? JSON.parse(raw.toString("utf8")) : {};
     if (req.url === "/_test/calls") return send(res, 200, calls);
+    if (req.method === "POST" && req.url.startsWith("/v1beta/interactions")) {
+      if (req.headers["x-goog-api-key"] !== "gm-test") return send(res, 401, { error: { message: "bad key" } });
+      calls.videos++;
+      if (/BLOCKME/.test(json.input ?? "")) return send(res, 400, { error: { message: "Blocked by safety filters" } });
+      const data = Buffer.from(`fake mp4 for: ${String(json.input).slice(0, 40)}`).toString("base64");
+      return send(res, 200, { id: "v1_test", steps: [{ type: "model_output", content: [{ type: "video", mime_type: "video/mp4", data }] }] });
+    }
     if (req.headers.authorization !== "Bearer sk-test") return send(res, 401, { error: { message: "bad key" } });
     if (req.method === "POST" && req.url === "/v1/embeddings") {
       calls.embeddings++;
@@ -66,7 +79,35 @@ http
     if (req.method === "POST" && req.url === "/v1/moderations") {
       calls.moderations++;
       const input = Array.isArray(json.input) ? json.input : [json.input];
-      return send(res, 200, { results: input.map(() => ({ flagged: false, categories: {}, category_scores: {} })) });
+      return send(res, 200, {
+        results: input.map((i) => {
+          const bad = /fliq-test-unsafe/.test(typeof i === "string" ? i : (i?.text ?? ""));
+          return { flagged: bad, categories: bad ? { violence: true } : {}, category_scores: bad ? { violence: 0.99 } : {} };
+        }),
+      });
+    }
+    if (req.method === "POST" && req.url === "/v1/images/generations") {
+      calls.images++;
+      if (/BLOCKME/.test(json.prompt ?? "")) return send(res, 400, { error: { message: "Your request was rejected by the safety system.", code: "moderation_blocked" } });
+      return send(res, 200, { data: [{ b64_json: PNG.toString("base64") }] });
+    }
+    if (req.method === "POST" && req.url === "/v1/chat/completions" && /You are FLIQ DREAM/.test(json.messages?.[0]?.content ?? "")) {
+      calls.stories++;
+      const idea = String(json.messages.at(-1)?.content ?? "");
+      const board = {
+        title: "The Lantern Fox",
+        logline: "A fox with a glowing tail must choose how to save her valley.",
+        start: "s1",
+        scenes: [
+          { key: "s1", title: "The dark valley", narration: "Night falls on the valley and every lantern goes out.", imagePrompt: `A small fox with a glowing tail ${/BLOCKPIC/.test(idea) ? "BLOCKME" : ""}`, choices: [{ label: "Climb the mountain", to: "s2" }, { label: "Follow the river", to: "s3" }], ending: null },
+          { key: "s2", title: "The mountain top", narration: "Wind howls as the fox reaches the old star well.", imagePrompt: "A fox on a snowy peak under stars", choices: [{ label: "Wake the stars", to: "s4" }], ending: null },
+          { key: "s3", title: "The river", narration: "The river glows with sleeping fireflies.", imagePrompt: "A glowing river with fireflies", choices: [], ending: "Firefly dawn" },
+          { key: "s4", title: "Stars awake", narration: "The stars wake and light every lantern.", imagePrompt: "Lanterns glowing in a valley", choices: [], ending: "Starlight" },
+          { key: "s9", title: "Lost", narration: "Never reached.", imagePrompt: "nothing", choices: [], ending: "x" },
+        ],
+      };
+      const content = /REFUSE/.test(idea) ? JSON.stringify({ refuse: "That needs a famous character." }) : /BROKEN/.test(idea) ? "{\"title\": 3}" : JSON.stringify(board);
+      return send(res, 200, { choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 500, completion_tokens: 600 } });
     }
     if (req.method === "POST" && req.url === "/v1/audio/transcriptions") {
       calls.transcriptions++;

@@ -45,6 +45,13 @@ class OpportunityLink extends LinkTarget {
   final String code;
 }
 
+/// A FLIQ DREAM story: fliqapp.app/d/<code> (?k=secret).
+class DreamLink extends LinkTarget {
+  const DreamLink(this.code, {this.key});
+  final String code;
+  final String? key;
+}
+
 const _hosts = {'fliqapp.app', 'www.fliqapp.app', 'fliq-beta.vercel.app'};
 final _id = RegExp(r'^[A-Za-z0-9_.-]{1,64}$');
 
@@ -77,6 +84,7 @@ LinkTarget? parseFliqLink(Uri uri) {
     'j' => JourneyLink(parts[1].toUpperCase(), key: q('k')),
     'e' => EventLink(parts[1].toUpperCase(), key: q('k')),
     'o' => OpportunityLink(parts[1].toUpperCase()),
+    'd' => DreamLink(parts[1].toUpperCase(), key: q('k')),
     _ => null,
   };
 }

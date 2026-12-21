@@ -19,6 +19,7 @@ import 'post_screen.dart';
 import 'templates.dart';
 import '../portals/my_portals_screen.dart';
 import '../events/events_screen.dart';
+import '../dream/dreams_screen.dart';
 import '../opportunity/marketplace_screen.dart';
 
 export 'camera_screen.dart' show PickVideo;
@@ -220,6 +221,14 @@ class _CreateScreenState extends State<CreateScreen> {
                   title: 'Events',
                   subtitle: 'Host an event with rooms, tickets, polls and Q&A',
                   onTap: () => _open(const EventsScreen()),
+                ),
+                const SizedBox(height: 10),
+                _MoreRow(
+                  key: const Key('create_dream'),
+                  icon: Icons.auto_awesome,
+                  title: 'Dream',
+                  subtitle: 'Describe an idea and AI makes a story you play by choosing',
+                  onTap: () => _open(const DreamsScreen()),
                 ),
                 const SizedBox(height: 10),
                 _MoreRow(
