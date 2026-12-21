@@ -1,3 +1,4 @@
+import '../dream/dream_screen.dart';
 import '../events/event_screen.dart';
 import '../opportunity/contract_screen.dart';
 import '../opportunity/listing_screen.dart';
@@ -408,7 +409,13 @@ class _InboxScreenState extends State<InboxScreen>
           final actor = n.actor;
           return ListTile(
             tileColor: n.isRead ? null : const Color(0x148B5CF6),
-            onTap: n.opportunityLink != null
+            onTap: n.dreamCode != null
+                ? () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => DreamScreen(code: n.dreamCode!),
+                    ),
+                  )
+                : n.opportunityLink != null
                 ? () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => n.opportunityLink!.path == 'k'

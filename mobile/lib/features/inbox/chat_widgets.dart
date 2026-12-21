@@ -320,14 +320,11 @@ class ChatBubble extends StatelessWidget {
           padding: const EdgeInsets.only(top: 6),
           child: ActionChip(
             key: Key('msg_portal_${m.id}'),
-            avatar: Icon(
-              switch (_portalUri(m.text)!.pathSegments.first) {
-                'e' => Icons.event_rounded,
-                'o' => Icons.handshake_outlined,
-                _ => Icons.blur_circular_rounded,
-              },
-              size: 16,
-            ),
+            avatar: Icon(switch (_portalUri(m.text)!.pathSegments.first) {
+              'e' => Icons.event_rounded,
+              'o' => Icons.handshake_outlined,
+              _ => Icons.blur_circular_rounded,
+            }, size: 16),
             label: Text(switch (_portalUri(m.text)!.pathSegments.first) {
               'j' => 'Open journey',
               'e' => 'Open event',
@@ -866,7 +863,7 @@ class _ChatMediaScreenState extends State<ChatMediaScreen> {
 }
 
 final _portalLink = RegExp(
-  r'https://(?:www\.)?fliqapp\.app/[pjeo]/[A-Za-z0-9]{4,20}(?:\?[A-Za-z0-9=&_.-]*)?',
+  r'https://(?:www\.)?fliqapp\.app/[pjeod]/[A-Za-z0-9]{4,20}(?:\?[A-Za-z0-9=&_.-]*)?',
 );
 
 /// A FLIQ PORTALS link (portal or journey) in a message, if there is one.

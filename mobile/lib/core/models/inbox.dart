@@ -469,6 +469,14 @@ class FliqNotification {
         ?.group(1);
   }
 
+  /// A FLIQ DREAM update about one of your dreams: "… [d:CODE]".
+  String? get dreamCode {
+    if (type != 'dream') return null;
+    return RegExp(r'\[d:([A-Z0-9]{4,20})\]')
+        .firstMatch(commentText ?? '')
+        ?.group(1);
+  }
+
   /// A FLIQ OPPORTUNITY update: a listing ("o") or contract ("k"), from
   /// "… [o:CODE]".
   ({String path, String code})? get opportunityLink {
@@ -488,6 +496,12 @@ class FliqNotification {
     }
     if ((type == 'dna' || type == 'proof') && actor == null) {
       return commentText ?? 'You have a new update.';
+    }
+    if (type == 'dream') {
+      return (commentText ?? 'Your dream has an update.').replaceAll(
+        RegExp(r'\s*\[d:[A-Z0-9]+\]'),
+        '',
+      );
     }
     if (type == 'capsule_cancelled' && actor == null) {
       return 'A time capsule for you was cancelled: ${commentText ?? ''}';

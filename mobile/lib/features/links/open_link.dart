@@ -1,4 +1,5 @@
 import '../events/event_screen.dart';
+import '../dream/dream_screen.dart';
 import '../opportunity/listing_screen.dart';
 
 import 'package:flutter/material.dart';
@@ -42,6 +43,12 @@ Future<bool> openFliqLink(BuildContext context, Uri uri) async {
       await nav.push(
         MaterialPageRoute<void>(
           builder: (_) => EventScreen(code: code, linkKey: key),
+        ),
+      );
+    case DreamLink(:final code, :final key):
+      await nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => DreamScreen(code: code, linkKey: key),
         ),
       );
     case OpportunityLink(:final code):

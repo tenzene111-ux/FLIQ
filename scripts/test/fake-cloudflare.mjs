@@ -75,8 +75,12 @@ http
     if (req.method === "PUT" && p.startsWith("/r2/")) {
       const q = url.searchParams;
       const signed = (q.get("X-Amz-SignedHeaders") || "").split(";");
-      if (!q.get("X-Amz-Signature") || !q.get("X-Amz-Credential")?.startsWith("r2key/") || !signed.includes("content-type"))
-        return send(res, 403, { error: "SignatureDoesNotMatch" });
+      // A signed URL (phone uploads) or a signed Authorization header
+      // (server uploads, such as FLIQ DREAM pictures).
+      const auth = String(req.headers.authorization || "");
+      const urlSigned = q.get("X-Amz-Signature") && q.get("X-Amz-Credential")?.startsWith("r2key/") && signed.includes("content-type");
+      const headerSigned = auth.startsWith("AWS4-HMAC-SHA256 Credential=r2key/") && auth.includes("Signature=");
+      if (!urlSigned && !headerSigned) return send(res, 403, { error: "SignatureDoesNotMatch" });
       const [, , bucket, ...key] = p.split("/");
       if (bucket !== "fliq") return send(res, 404, { error: "NoSuchBucket" });
       const body = await read(req);

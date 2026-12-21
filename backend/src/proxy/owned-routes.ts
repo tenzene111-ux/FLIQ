@@ -97,6 +97,7 @@ const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   // FLIQ EVENTVERSE: events, rooms, registration, tickets, polls and questions.
   [['GET', 'POST', 'PATCH', 'DELETE'], /^\/api\/eventverse(?:\/[^?]*)?$/],
   [['GET', 'POST', 'PATCH', 'DELETE'], /^\/api\/opportunity(?:\/[^?]*)?$/],
+  [['GET', 'POST', 'PATCH', 'DELETE'], /^\/api\/dream(?:\/[^?]*)?$/],
   // The sound library and Favorites (uploading a sound stays on the website).
   [['GET'], /^\/api\/sounds$/],
   [['GET'], new RegExp(`^/api/sounds/${SEGMENT}$`)],

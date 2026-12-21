@@ -57,6 +57,7 @@
                 <data android:pathPrefix="/j/" />
                 <data android:pathPrefix="/e/" />
                 <data android:pathPrefix="/o/" />
+                <data android:pathPrefix="/d/" />
             </intent-filter>
         </activity>
         <!-- Google / Apple sign-in: the website sends the sign-in back to the

@@ -116,6 +116,8 @@ model User {
   opportunities      Opportunity[]
   oppApplications    OpportunityApplication[]
   marketProfile      MarketProfile?
+  dreams             Dream[]
+  dreamProgress      DreamProgress[]
   proofSettings      ProofSettings?
   revenueShares      RevenueShare[]
   copyrightClaims    CopyrightClaim[]          @relation("claimant")
@@ -2291,4 +2293,94 @@ model MarketFlag {
 
   @@index([status, createdAt])
   @@index([targetType, targetId])
+}
+
+// ---------- FLIQ DREAM: AI stories from a prompt ----------
+
+/// One AI-made story: a branching storyboard of scenes, with optional AI
+/// pictures and videos made by background jobs.
+model Dream {
+  id            String          @id @default(cuid())
+  code          String          @unique
+  userId        String
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  prompt        String
+  style         String          @default("cinematic")
+  media         String          @default("images") // text | images
+  title         String?
+  logline       String?
+  status        String          @default("queued") // queued | writing | drawing | ready | failed | blocked | cancelled
+  error         String?
+  visibility    String          @default("private") // private | link | public
+  shareKey      String
+  coinsCharged  Int             @default(0)
+  coinsRefunded Int             @default(0)
+  costMicros    Int             @default(0)
+  reports       Int             @default(0)
+  hidden        Boolean         @default(false)
+  plays         Int             @default(0)
+  startScene    String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  scenes        DreamScene[]
+  jobs          DreamJob[]
+  progress      DreamProgress[]
+
+  @@index([userId, createdAt])
+  @@index([visibility, hidden, createdAt])
+}
+
+/// A scene in a dream. Choices point at other scenes by key; a scene with no
+/// choices is an ending.
+model DreamScene {
+  id          String  @id @default(cuid())
+  dreamId     String
+  dream       Dream   @relation(fields: [dreamId], references: [id], onDelete: Cascade)
+  key         String
+  position    Int
+  title       String
+  narration   String
+  imagePrompt String
+  choices     Json    @default("[]") // [{ label, to }]
+  ending      String?
+  imageStatus String  @default("none") // none | queued | running | done | failed | blocked
+  imageUrl    String?
+  videoStatus String  @default("none")
+  videoUrl    String?
+  videoCoins  Int     @default(0)
+
+  @@unique([dreamId, key])
+}
+
+/// A background generation job (storyboard, image or video).
+model DreamJob {
+  id         String    @id @default(cuid())
+  dreamId    String
+  dream      Dream     @relation(fields: [dreamId], references: [id], onDelete: Cascade)
+  sceneKey   String?
+  kind       String // storyboard | image | video
+  status     String    @default("queued") // queued | running | done | failed | cancelled
+  attempts   Int       @default(0)
+  error      String?
+  costMicros Int       @default(0)
+  runAfter   DateTime  @default(now())
+  startedAt  DateTime?
+  finishedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([status, runAfter])
+  @@index([dreamId])
+}
+
+/// Where someone is in a dream's story, and the path they took.
+model DreamProgress {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dreamId   String
+  dream     Dream    @relation(fields: [dreamId], references: [id], onDelete: Cascade)
+  path      String[]
+  finished  Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, dreamId])
 }
