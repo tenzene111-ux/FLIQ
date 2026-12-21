@@ -17,6 +17,7 @@ import 'drafts_screen.dart';
 import 'edit_draft.dart';
 import 'post_screen.dart';
 import 'templates.dart';
+import '../portals/my_portals_screen.dart';
 
 export 'camera_screen.dart' show PickVideo;
 
@@ -27,7 +28,7 @@ Future<List<XFile>> _pickPhotos() => ImagePicker().pickMultiImage(limit: 35);
 
 /// "What do you want to create?": the Glass look. A big Record card with a
 /// Go LIVE pill, shortcuts for Photo, Templates and Drafts, then "More ways to
-/// create" (Create together, Time capsule, and new features as they land).
+/// create" (Create together, Time capsule, Portals, and new features as they land).
 /// Pops with the post's status once something is posted.
 class CreateScreen extends StatefulWidget {
   const CreateScreen({
@@ -201,6 +202,14 @@ class _CreateScreenState extends State<CreateScreen> {
                   title: 'Time capsule',
                   subtitle: 'Seal a video, photo or note until a future date',
                   onTap: () => _open(const FutureScreen()),
+                ),
+                const SizedBox(height: 10),
+                _MoreRow(
+                  key: const Key('create_portals'),
+                  icon: Icons.blur_circular_rounded,
+                  title: 'Portals & journeys',
+                  subtitle: 'Link your videos, groups, LIVEs and events into one path',
+                  onTap: () => _open(const MyPortalsScreen()),
                 ),
               ],
             ),

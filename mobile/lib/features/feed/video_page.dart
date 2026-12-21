@@ -34,6 +34,8 @@ import 'poll_sticker.dart';
 import 'save_video.dart';
 import 'share_sheet.dart';
 import 'video_preloader.dart';
+import '../portals/my_portals_screen.dart';
+import '../portals/video_portals.dart';
 
 /// Sound on or off for every video in the app (the speaker button).
 final feedMuted = ValueNotifier<bool>(false);
@@ -555,6 +557,27 @@ class _VideoPageState extends State<VideoPage> {
                   onTap: () {
                     Navigator.of(sheet).pop();
                     _editStory();
+                  },
+                ),
+              if (v.status == 'published')
+                ListTile(
+                  key: const Key('more_portal'),
+                  leading: const Icon(Icons.blur_circular_rounded),
+                  title: const Text('Make a portal'),
+                  subtitle: const Text(
+                    'A card and link that takes people straight here',
+                  ),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => NewPortalScreen(
+                          kind: v.choiceCount > 0 ? 'interactive' : 'video',
+                          targetId: v.id,
+                          targetTitle: v.caption.isEmpty ? null : v.caption,
+                        ),
+                      ),
+                    );
                   },
                 ),
               ListTile(
@@ -1126,6 +1149,7 @@ class _VideoPageState extends State<VideoPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
+        VideoPortals(videoId: v.id, active: widget.isActive),
         if (v.replyTo != null) ...[
           _ReplyToBubble(replyTo: v.replyTo!),
           const SizedBox(height: 8),

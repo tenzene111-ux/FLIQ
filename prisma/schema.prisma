@@ -109,6 +109,8 @@ model User {
   agent              Agent?
   agentChats         AgentConversation[]       @relation("agentVisitor")
   voiceSettings      VoiceSettings?
+  portals            Portal[]
+  journeys           Journey[]
   proofSettings      ProofSettings?
   revenueShares      RevenueShare[]
   copyrightClaims    CopyrightClaim[]          @relation("claimant")
@@ -1821,4 +1823,106 @@ model MessageTranslationUse {
   createdAt DateTime @default(now())
 
   @@index([userId, createdAt])
+}
+
+// ---------- FLIQ PORTALS ----------
+
+/// A shareable doorway to one FLIQ experience (a video, profile, group chat,
+/// community, LIVE, event, interactive story or time capsule). Opened through
+/// fliqapp.app/p/<code>. Who may open it is checked on every open, both for
+/// the portal itself and for what it leads to.
+model Portal {
+  id         String   @id @default(cuid())
+  code       String   @unique
+  ownerId    String
+  kind       String // video | profile | chat | community | live | event | interactive | capsule
+  targetId   String
+  title      String
+  note       String?
+  access     String   @default("everyone") // everyone | followers | mutuals | invited | link
+  invitedIds String[] @default([])
+  /// Secret part of the link for access "link" (fliqapp.app/p/<code>?k=<linkKey>).
+  linkKey    String?
+  enabled    Boolean  @default(true)
+  /// Shown as a card on this video of the owner's.
+  onVideoId  String?
+  /// Shown on the owner's profile.
+  onProfile  Boolean  @default(false)
+  opens      Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  owner User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  steps JourneyStep[]
+
+  @@index([ownerId])
+  @@index([onVideoId])
+  @@index([kind, targetId])
+}
+
+/// A creator's connected path through several portals, in order.
+model Journey {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  ownerId     String
+  title       String
+  description String?
+  access      String   @default("everyone") // everyone | followers | mutuals | invited | link
+  invitedIds  String[] @default([])
+  linkKey     String?
+  enabled     Boolean  @default(true)
+  onProfile   Boolean  @default(false)
+  starts      Int      @default(0)
+  finishes    Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner    User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  steps    JourneyStep[]
+  progress JourneyProgress[]
+
+  @@index([ownerId])
+}
+
+model JourneyStep {
+  id        String  @id @default(cuid())
+  journeyId String
+  position  Int
+  portalId  String
+  label     String?
+
+  journey Journey @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  portal  Portal  @relation(fields: [portalId], references: [id], onDelete: Cascade)
+
+  @@unique([journeyId, position])
+  @@index([portalId])
+}
+
+/// How far someone got through a journey (to carry on later).
+model JourneyProgress {
+  userId    String
+  journeyId String
+  step      Int      @default(0)
+  done      Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+
+  journey Journey @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, journeyId])
+}
+
+/// One portal someone went through: their own history (kept 90 days,
+/// visible only to them, clearable).
+model PortalVisit {
+  id        String   @id @default(cuid())
+  userId    String
+  portalId  String
+  journeyId String?
+  step      Int?
+  fromKind  String?
+  fromId    String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
 }
