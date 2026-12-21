@@ -630,7 +630,17 @@ Color senderColor(String id) {
 }
 
 /// What to do with a long-pressed message.
-enum MessageAction { reply, copy, forward, pin, unpin, edit, delete, report }
+enum MessageAction {
+  reply,
+  copy,
+  translate,
+  forward,
+  pin,
+  unpin,
+  edit,
+  delete,
+  report,
+}
 
 /// The long-press menu: a row of reactions, then the actions that fit.
 /// Returns a reaction emoji (String) or a [MessageAction].
@@ -697,6 +707,17 @@ Future<Object?> showMessageMenu(
                 leading: const Icon(Icons.copy_rounded),
                 title: const Text('Copy'),
                 onTap: () => Navigator.of(sheet).pop(MessageAction.copy),
+              ),
+            if (hasText || (!message.isDeleted && message.type == 'audio'))
+              ListTile(
+                key: const Key('msg_translate'),
+                leading: const Icon(Icons.translate_rounded),
+                title: Text(
+                  message.type == 'audio'
+                      ? 'Write out and translate'
+                      : 'Translate',
+                ),
+                onTap: () => Navigator.of(sheet).pop(MessageAction.translate),
               ),
             if (!message.isDeleted)
               ListTile(

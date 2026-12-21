@@ -8,6 +8,7 @@ import { websiteProxy } from './proxy/website-proxy.js';
 import { deliverDueScheduled, wipeExpiredMessages } from './core/messaging.js';
 import { releaseDueCapsules } from './core/capsules.js';
 import { indexDueUsers } from './core/memory.js';
+import { purgeEndedCallCaptions } from './core/voice-handlers.js';
 
 export async function createApp() {
   const websiteUrl = process.env.WEBSITE_URL;
@@ -51,5 +52,7 @@ if (process.env.NODE_ENV !== 'test') {
   // turned on FLIQ MEMORY (and embed it when OpenAI is set up).
   setInterval(() => {
     indexDueUsers().catch((err) => console.warn('Memory indexing failed:', err instanceof Error ? err.message : err));
+    // FLIQ VOICE BRIDGE: subtitles are deleted once their call has ended.
+    purgeEndedCallCaptions().catch((err) => console.warn('Caption cleanup failed:', err instanceof Error ? err.message : err));
   }, 60_000).unref();
 }

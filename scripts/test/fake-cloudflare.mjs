@@ -11,6 +11,7 @@ const PORT = Number(process.env.PORT || 54322);
 const BASE = `http://localhost:${PORT}`;
 const videos = new Map(); // uid -> { uid, creator, meta, uploaded, ready }
 const objects = new Map(); // key -> { type, size }
+const files = new Map(); // key -> { type, body }, served at /public/<key>
 
 const send = (res, status, body) => {
   res.writeHead(status, { "content-type": "application/json", "access-control-allow-origin": "*" });
@@ -80,6 +81,7 @@ http
       if (bucket !== "fliq") return send(res, 404, { error: "NoSuchBucket" });
       const body = await read(req);
       objects.set(key.join("/"), { type: req.headers["content-type"], size: body.length });
+      files.set(key.join("/"), { type: req.headers["content-type"], body });
       res.writeHead(200, { etag: '"x"' });
       return res.end();
     }
@@ -90,6 +92,19 @@ http
       return send(res, v ? 200 : 404, { ok: Boolean(v) });
     }
     if (p === "/_test/objects") return send(res, 200, Object.fromEntries(objects));
+    // Tests can put a file straight into the bucket, and read files back at
+    // R2_PUBLIC_URL (http://localhost:54322/public/<key>).
+    if (req.method === "PUT" && p.startsWith("/_test/public/")) {
+      const body = await read(req);
+      files.set(p.slice("/_test/public/".length), { type: req.headers["content-type"], body });
+      return send(res, 200, { ok: true });
+    }
+    if (req.method === "GET" && p.startsWith("/public/")) {
+      const f = files.get(p.slice("/public/".length));
+      if (!f) return send(res, 404, { error: "NoSuchKey" });
+      res.writeHead(200, { "content-type": f.type || "application/octet-stream" });
+      return res.end(f.body);
+    }
     send(res, 404, { error: "not found" });
   })
   .listen(PORT, () => console.log(`Fake Cloudflare on ${BASE}`));

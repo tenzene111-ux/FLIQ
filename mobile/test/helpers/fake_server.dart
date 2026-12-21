@@ -120,6 +120,25 @@ class FakeFliqServer {
   /// Channels GET /channels returns.
   final channels = <Map<String, dynamic>>[];
 
+  /// FLIQ VOICE BRIDGE: my and the other person's choices for call c1, the
+  /// subtitles said so far, and what a translation request answers.
+  Map<String, dynamic>? voiceMine;
+  Map<String, dynamic>? voiceTheirs;
+  final voiceCaptions = <Map<String, dynamic>>[];
+  int voiceFreeCallsLeft = 3;
+
+  /// Message id -> what "translate" answers (else a stock reply).
+  final voiceTranslations = <String, String>{};
+
+  /// When set, turning subtitles on answers this error (402 / 503).
+  int? voiceSubtitlesError;
+  Map<String, dynamic> voicePrefs = {
+    'speak': 'en',
+    'hear': 'en',
+    'audio': false,
+    'voice': 'nova',
+  };
+
   late final client = MockClient((r) async {
     requests.add(r);
     if (r.url.host == 'r2.test') return http.Response('', 200);
@@ -438,6 +457,90 @@ class FakeFliqServer {
         'status': 'ringing',
       };
       return json({'call': call, 'pass': _pass}, 201);
+    }
+    if (path == '/voice' && r.method == 'GET') {
+      return json({
+        'languages': [
+          {'code': 'en', 'name': 'English'},
+          {'code': 'es', 'name': 'Spanish'},
+          {'code': 'ne', 'name': 'Nepali'},
+        ],
+        'voices': ['nova', 'alloy'],
+        'settings': voicePrefs,
+        'aiOn': true,
+        'freeCallsPerDay': 3,
+        'freeMessagesPerDay': 3,
+        'coinPrice': 1,
+        'maxMinutesPerCall': 30,
+        'freeCallsLeft': voiceFreeCallsLeft,
+        'freeMessagesLeft': 2,
+      });
+    }
+    if (path == '/voice' && r.method == 'PATCH') {
+      voicePrefs = {...voicePrefs, ...(jsonDecode(r.body) as Map).cast()};
+      return json({'settings': voicePrefs});
+    }
+    if (path == '/voice/calls/c1') {
+      if (r.method == 'PATCH') {
+        final b = (jsonDecode(r.body) as Map).cast<String, dynamic>();
+        if (b['subtitles'] == true && voiceSubtitlesError != null) {
+          return json({
+            'error': voiceSubtitlesError == 402
+                ? "You've used your 3 free translated calls today. Each one now costs 1 coin."
+                : "Translation isn't available right now. Try again later.",
+          }, voiceSubtitlesError!);
+        }
+        voiceMine = {
+          'shareVoice': false,
+          'subtitles': false,
+          'audio': false,
+          'speak': voicePrefs['speak'],
+          'hear': voicePrefs['hear'],
+          ...?voiceMine,
+          ...b,
+        };
+        if (b['subtitles'] == true) voiceFreeCallsLeft--;
+      }
+      return json({
+        'callId': 'c1',
+        'status': 'active',
+        'aiOn': true,
+        'settings': voicePrefs,
+        'mine': voiceMine,
+        'theirs': voiceTheirs,
+        'freeCallsLeft': voiceFreeCallsLeft,
+      });
+    }
+    if (path == '/voice/calls/c1/captions') {
+      return json({'captions': voiceCaptions});
+    }
+    if (path == '/voice/calls/c1/speech') {
+      return json({'caption': null});
+    }
+    if (path.startsWith('/voice/captions/') && path.endsWith('/audio')) {
+      return json({
+        'audio': base64Encode(utf8.encode('ID3 fake')),
+        'format': 'mp3',
+        'label': 'AI voice · translated from Spanish',
+      });
+    }
+    if (path.startsWith('/voice/messages/') && path.endsWith('/translate')) {
+      final id = path.split('/')[3];
+      final m = chat.where((x) => x['id'] == id).firstOrNull;
+      final voice = m?['type'] == 'audio';
+      return json({
+        'translation': {
+          'messageId': id,
+          'lang': 'en',
+          'fromLang': 'es',
+          'transcript': voice ? 'hola, nos vemos mañana' : null,
+          'text':
+              voiceTranslations[id] ??
+              (voice ? 'hi, see you tomorrow' : 'Hello Alice! (translated)'),
+          'label': 'AI translation',
+        },
+        'freeMessagesLeft': 2,
+      });
     }
     if (path == '/calls/c1') return json({'call': call});
     if (path == '/calls/c1/answer') {

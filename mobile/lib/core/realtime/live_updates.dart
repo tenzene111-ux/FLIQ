@@ -12,6 +12,8 @@ import '../networking/api_client.dart';
 ///  - 'notification' {id, type}
 ///  - 'message' {conversationId, messageId, senderId}
 ///  - 'read' {conversationId, userId}
+///  - 'call' {callId, status, ...}; 'call_caption' (a translated subtitle,
+///    FLIQ VOICE BRIDGE); 'call_translation' {callId, userId, subtitles, shareVoice}
 class LiveSignal {
   const LiveSignal(this.event, this.payload);
   final String event;
@@ -38,7 +40,15 @@ abstract class RealtimeConnector {
 class SupabaseRealtimeConnector implements RealtimeConnector {
   const SupabaseRealtimeConnector();
 
-  static const events = ['notification', 'message', 'read', 'project'];
+  static const events = [
+    'notification',
+    'message',
+    'read',
+    'project',
+    'call',
+    'call_caption',
+    'call_translation',
+  ];
 
   @override
   Future<Future<void> Function()> connect({

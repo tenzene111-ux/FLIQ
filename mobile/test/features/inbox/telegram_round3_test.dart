@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:fliq_mobile/core/auth/auth_repository.dart';
 import 'package:fliq_mobile/core/auth/auth_state.dart';
@@ -63,6 +64,12 @@ class _FakeEngine implements CallEngine {
 
   @override
   Widget? remoteView() => null;
+
+  @override
+  Future<void> listenToMic(void Function(Uint8List pcm)? onPcm) async {}
+
+  @override
+  Future<void> duckOther(bool duck) async {}
 }
 
 Widget _wrap(FakeFliqServer server, Widget home, {CallEngine? engine}) {
