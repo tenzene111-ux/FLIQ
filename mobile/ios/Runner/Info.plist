@@ -4,6 +4,8 @@
 <dict>
 	<key>NSCameraUsageDescription</key>
 	<string>FLIQ uses your camera to record videos and when you go LIVE.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>FLIQ uses your location while SPOT is open, to show and open messages and videos people left nearby. Others never see where you are.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>FLIQ uses your microphone to record videos and when you go LIVE.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
