@@ -8,6 +8,8 @@ import { GIFT_VIDEO } from "@/lib/gift-video";
 //  1. Look at every frame: a small model (public/models/u2netp.onnx) finds the
 //     main object, and brightness and colour find small ones flying around it.
 //     Those stay solid; glow, smoke and sparkles become see-through light.
+//     A scene that fills the whole frame for a while stays solid from edge to
+//     edge, and melts away when the video goes to black.
 //  2. Wide videos get a slow zoom that is as close as it can be without
 //     anything solid leaving the part of the screen every phone shows.
 //  3. Draw and encode the picture and its transparency side by side, and copy
@@ -88,7 +90,7 @@ function boxBlur(src: Float32Array, w: number, h: number, r: number) {
   return out;
 }
 
-/** Typical brightness along the frame's border: how lit up the background is. */
+/** Brightness of the darker parts of the frame's border: how lit up the background is. */
 function borderLight(px: Uint8ClampedArray, w: number, h: number) {
   const seen: number[] = [];
   const look = (x: number, y: number) => {
@@ -103,13 +105,39 @@ function borderLight(px: Uint8ClampedArray, w: number, h: number) {
     look(2, y);
     look(w - 3, y);
   }
-  return seen.sort((a, b) => a - b)[seen.length >> 1];
+  // The darkest quarter, because the gift itself may touch the border.
+  return seen.sort((a, b) => a - b)[seen.length >> 2];
+}
+
+/**
+ * How much of a full-screen scene each frame is, 0 to 1, from the light along
+ * its border. Short flashes (lightning, a burst) don't count: they shine
+ * through. A scene fades over half a second into what comes after it.
+ */
+export function sceneParts(border: number[], fps: number): number[] {
+  const parts = border.map(() => 0);
+  const fade = Math.max(1, Math.round(fps * 0.5));
+  for (let from = 0; from < border.length; from++) {
+    if (border[from] <= 20) continue;
+    let to = from;
+    while (to + 1 < border.length && border[to + 1] > 20) to++;
+    // Lit for a while, and clearly lit for much of it: a scene may have dark moments.
+    const lit = border.slice(from, to + 1).filter((b) => b > 40).length;
+    if (to - from + 1 >= fps * 0.7 && lit >= fps * 0.5) {
+      for (let i = Math.max(0, from - fade); i <= Math.min(border.length - 1, to + fade); i++) {
+        const away = Math.max(from - i, i - to, 0) / fade;
+        parts[i] = Math.max(parts[i], 1 - ramp(away, 0, 1));
+      }
+    }
+    from = to;
+  }
+  return parts;
 }
 
 /** How solid each pixel of a frame is, 0 to 255. `found` is the model's answer, also 0 to 255. */
 export function solidParts(px: Uint8ClampedArray, w: number, h: number, found: ArrayLike<number>): Uint8ClampedArray {
   // When the whole frame lights up (a burst), nothing should be solid.
-  const calm = 1 - ramp(borderLight(px, w, h), 14, 36);
+  const calm = 1 - ramp(borderLight(px, w, h), 24, 45);
   const n = w * h;
   const object = new Float32Array(n);
   for (let y = 0; y < h; y++) {
@@ -139,8 +167,14 @@ export function solidParts(px: Uint8ClampedArray, w: number, h: number, found: A
     // sparkles and fire, which should shine rather than be solid.
     const gold = r >= g && g > b ? ramp((g - b) / Math.max(1, r - b), 0.22, 0.38) * (1 - ramp((g - b) / Math.max(1, r - b), 0.9, 1)) : 0;
     const pale = 1 - ramp(colour / Math.max(1, max), 0.45, 0.65);
-    const other = Math.max(ramp(colour, 45, 75) * ramp(max, 60, 85) * (1 - gold), ramp(max, 110, 150) * Math.max(pale, 1 - gold));
+    const other = Math.max(ramp(colour, 45, 75) * ramp(max, 60, 85) * (1 - gold), ramp(max, 85, 125) * Math.max(pale, 1 - gold));
     solid[i] = Math.max(main, other) * calm;
+  }
+  // Shaded spots surrounded by solid ones belong to the same thing.
+  const around = boxBlur(solid, w, h, Math.round(Math.min(w, h) * 0.025));
+  for (let i = 0; i < n; i++) {
+    const max = Math.max(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
+    solid[i] = Math.max(solid[i], ramp(around[i], 0.4, 0.6) * ramp(max, 34, 52) * calm);
   }
   // Pull the edge in a little, so no dark rim shows, and soften it.
   const soft = boxBlur(solid, w, h, 1);
@@ -213,23 +247,26 @@ function fadeEdges(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   side(0, y + h, 0, y + h - size, [x, y + h - size, w, size + 1]);
 }
 
+/** A finished gift file, and for how many seconds of it the LIVE is hidden behind a full-screen scene. */
+export type ConvertedGift = { file: File; seconds: number; covered: number };
+
 /**
  * Converts `file` unless it already is a gift video. `onProgress` gets 0 to 1.
  * Throws a GiftConvertError with a message for the admin when it can't.
  */
-export async function convertGiftVideo(file: File, onProgress: (done: number) => void): Promise<File> {
+export async function convertGiftVideo(file: File, onProgress: (done: number) => void): Promise<ConvertedGift> {
   const mb = await import("mediabunny");
   const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
   const track = await input.getPrimaryVideoTrack().catch(() => null);
   if (!track) throw new GiftConvertError("That file isn't a video this browser can read");
   const w = await track.getDisplayWidth();
   const h = await track.getDisplayHeight();
-  if (w === GIFT_VIDEO.width && h === GIFT_VIDEO.height) return file;
+  const start = await track.getFirstTimestamp();
+  const seconds = (await track.computeDuration()) - start;
+  if (w === GIFT_VIDEO.width && h === GIFT_VIDEO.height) return { file, seconds, covered: 0 };
   if (!(await track.canDecode()) || !(await mb.canEncodeVideo("avc", { width: GIFT_VIDEO.width, height: GIFT_VIDEO.height }))) {
     throw new GiftConvertError("This browser can't convert videos. Use Chrome on a computer.");
   }
-  const start = await track.getFirstTimestamp();
-  const seconds = (await track.computeDuration()) - start;
   if (seconds > MAX_SECONDS) throw new GiftConvertError(`Gift videos can be ${MAX_SECONDS} seconds at most. This one is ${Math.round(seconds)}.`);
 
   // 1a. Find the main object in every second frame.
@@ -265,30 +302,32 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
   const ah = Math.round((h * scale) / 2) * 2;
   const look = canvas2d(aw, ah);
   const solids: Uint8ClampedArray[] = [];
-  const reaches: ({ x: number; y: number } | null)[] = [];
-  let bright = 0;
+  const border: number[] = [];
   for await (const { canvas } of new mb.CanvasSink(track, { width: aw, height: ah, fit: "fill", poolSize: 2 }).canvases()) {
     look.ctx.drawImage(canvas, 0, 0);
     const px = look.ctx.getImageData(0, 0, aw, ah).data;
-    if (borderLight(px, aw, ah) > 45) bright++;
+    border.push(borderLight(px, aw, ah));
     // Averaging the answers around a frame keeps outlines from flickering.
     const i = solids.length;
     const a = found[Math.min(found.length - 1, i >> 1)];
     const b = found[Math.min(found.length - 1, (i + 1) >> 1)];
     const solid = solidParts(px, aw, ah, a === b ? a : a.map((v, k) => (v + b[k]) / 2));
     solids.push(solid);
-    reaches.push(reach(solid, aw, ah));
     onProgress(0.6 + Math.min(1, solids.length / total) * 0.15);
     if (solids.length % 4 === 0) await new Promise((r) => setTimeout(r)); // let the page draw
   }
   if (!solids.length) throw new GiftConvertError("That video has no pictures in it");
-  // A short burst of light is fine; a scene behind the gift isn't.
-  if (bright > solids.length * 0.5) throw new GiftConvertError("The background must be pure black, so FLIQ can make it see-through. Make the video again with a black background.");
+  const fps = solids.length / seconds;
+  const scenes = sceneParts(border, fps);
+  solids.forEach((solid, i) => {
+    const floor = scenes[i] * 255;
+    if (floor) for (let k = 0; k < solid.length; k++) if (solid[k] < floor) solid[k] = floor;
+  });
+  const covered = scenes.filter((s) => s > 0.5).length / fps;
 
   // 2. Where the video goes on the tall screen.
   const wide = w / h > 0.7;
-  const fps = solids.length / seconds;
-  const zooms = wide ? planZoom(reaches, w, h, fps) : solids.map(() => Math.max(WIDTH / w, HEIGHT / h));
+  const zooms = wide ? planZoom(solids.map((s) => reach(s, aw, ah)), w, h, fps) : solids.map(() => Math.max(WIDTH / w, HEIGHT / h));
 
   // 3. Draw and encode; again with fewer bits if the file comes out too big.
   const audio = await input.getPrimaryAudioTrack();
@@ -368,7 +407,7 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
     const buffer = target.buffer;
     if (buffer && buffer.byteLength <= MAX_BYTES) {
       onProgress(1);
-      return new File([buffer], file.name.replace(/\.[^.]*$/, "") + "-gift.mp4", { type: "video/mp4" });
+      return { file: new File([buffer], file.name.replace(/\.[^.]*$/, "") + "-gift.mp4", { type: "video/mp4" }), seconds, covered };
     }
   }
   throw new GiftConvertError("The gift came out over 4 MB. Try a shorter video.");

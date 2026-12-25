@@ -27,10 +27,14 @@ type FileKind = "animation" | "sound" | "icon";
 const FIELD: Record<FileKind, "animationUrl" | "soundUrl" | "iconUrl"> = { animation: "animationUrl", sound: "soundUrl", icon: "iconUrl" };
 const ACCEPT: Record<FileKind, string> = { animation: ".json,.mp4,.mov,.webm,application/json,video/*", sound: ".m4a,.mp3,audio/mp4,audio/mpeg", icon: "image/png,image/webp,image/gif" };
 
+type ReadyVideo = { id: string; file: File; url: string; seconds: number; covered: number; sending: boolean };
+
 export default function AdminGiftsPage() {
   const [gifts, setGifts] = useState<AdminGift[] | null>(null);
   const [error, setError] = useState(false);
   const [converting, setConverting] = useState<{ id: string; done: number } | null>(null);
+  /** A converted video waiting for a yes or no. Nothing is uploaded until then. */
+  const [ready, setReady] = useState<ReadyVideo | null>(null);
   const videoFailed = useCallback(
     () => toast("error", "This page couldn't read the gift's video, so the built-in effect plays. If it keeps happening, check the storage's CORS policy (docs/direct-uploads.md)."),
     [],
@@ -60,19 +64,27 @@ export default function AdminGiftsPage() {
       body: JSON.stringify(patch),
     });
     const d = await res.json().catch(() => ({}));
-    if (!res.ok) return toast("error", d.error || "Couldn't save the gift");
+    if (!res.ok) {
+      toast("error", d.error || "Couldn't save the gift");
+      return false;
+    }
     setGifts((prev) => prev?.map((x) => (x.id === g.id ? { ...x, ...d.gift } : x)) ?? null);
     toast("success", "Saved");
+    return true;
   }
 
-  async function upload(g: AdminGift, kind: FileKind, original: File) {
-    let file = original;
+  async function choose(g: AdminGift, kind: FileKind, original: File) {
     if (kind === "animation" && !original.name.toLowerCase().endsWith(".json")) {
       if (converting) return toast("error", "Wait for the other video to finish converting");
+      if (ready) return toast("error", "Use or cancel the video you just converted first");
       setConverting({ id: g.id, done: 0 });
       const { convertGiftVideo, GiftConvertError } = await import("@/lib/gift-convert");
       try {
-        file = await convertGiftVideo(original, (done) => setConverting({ id: g.id, done }));
+        const made = await convertGiftVideo(original, (done) => setConverting({ id: g.id, done }));
+        const url = URL.createObjectURL(made.file);
+        setReady({ id: g.id, url, sending: false, ...made });
+        preview(g, url);
+        return;
       } catch (e) {
         console.error(e);
         return toast("error", e instanceof GiftConvertError ? e.message : "Couldn't convert that video. Try Chrome on a computer.");
@@ -80,13 +92,34 @@ export default function AdminGiftsPage() {
         setConverting(null);
       }
     }
+    await upload(g, kind, original);
+  }
+
+  function dropReady() {
+    if (ready) URL.revokeObjectURL(ready.url);
+    setReady(null);
+  }
+
+  async function acceptReady(g: AdminGift) {
+    if (!ready || ready.sending) return;
+    setReady({ ...ready, sending: true });
+    // Keep the converted video if sending it fails, so it needn't be made again.
+    if (await upload(g, "animation", ready.file).catch(() => toast("error", "Upload failed"))) dropReady();
+    else setReady({ ...ready, sending: false });
+  }
+
+  /** Sends a file to the storage and puts it on the gift. True when that worked. */
+  async function upload(g: AdminGift, kind: FileKind, file: File) {
     const form = new FormData();
     form.append("kind", kind);
     form.append("file", file);
     const res = await fetch("/api/admin/gifts/upload", { method: "POST", body: form });
     const d = await res.json().catch(() => ({}));
-    if (!res.ok) return toast("error", d.error || "Upload failed");
-    await save(g, { [FIELD[kind]]: d.url });
+    if (!res.ok) {
+      toast("error", d.error || "Upload failed");
+      return false;
+    }
+    return save(g, { [FIELD[kind]]: d.url });
   }
 
   async function add() {
@@ -101,7 +134,8 @@ export default function AdminGiftsPage() {
     toast("success", "Gift added (switched off until you turn it on)");
   }
 
-  function preview(g: AdminGift) {
+  /** Plays the gift; `video` is a converted one that isn't uploaded yet. */
+  function preview(g: AdminGift, video?: string) {
     combo.current += 1;
     fx.push({
       id: `preview-${combo.current}`,
@@ -111,8 +145,8 @@ export default function AdminGiftsPage() {
       giftId: g.id,
       giftName: g.name,
       giftEmoji: g.emoji,
-      giftTier: g.effectiveTier,
-      giftAnimationUrl: g.animationUrl ?? undefined,
+      giftTier: video ? Math.max(3, g.effectiveTier) : g.effectiveTier,
+      giftAnimationUrl: video ?? g.animationUrl ?? undefined,
       giftSoundUrl: g.soundUrl ?? undefined,
       giftIconUrl: g.iconUrl ?? undefined,
       quantity: 1,
@@ -127,7 +161,7 @@ export default function AdminGiftsPage() {
           <p className="text-muted text-sm mt-1 max-w-2xl">
             Set each gift&apos;s price, tier and animation. Small and medium gifts slide in at the side and stack into combos;
             large and legendary gifts fill the screen. Upload a Lottie .json for the animation, or a video that plays full screen (whatever the tier), a .m4a sound, and a
-            PNG icon. Videos need a pure black background; FLIQ makes it see-through and keeps the sound. Gifts without files play a built-in effect for their tier.
+            PNG icon. FLIQ makes the black parts of a video see-through, keeps full-screen scenes solid, and shows you the result before it is used. Gifts without files play a built-in effect for their tier.
           </p>
         </div>
         <button onClick={add} className="shrink-0 flex items-center gap-1.5 rounded-xl bg-fliq-magenta px-3 py-2 text-sm font-semibold text-white">
@@ -147,14 +181,15 @@ export default function AdminGiftsPage() {
           ) : (
             <div className="flex flex-col gap-3">
               {gifts.map((g) => (
-                <GiftRow key={g.id} gift={g} converting={converting?.id === g.id ? converting.done : null} onSave={(p) => save(g, p)} onUpload={(k, f) => upload(g, k, f)} onPreview={() => preview(g)} />
+                <GiftRow key={g.id} gift={g} converting={converting?.id === g.id ? converting.done : null} onSave={(p) => save(g, p)} onUpload={(k, f) => choose(g, k, f)} onPreview={() => preview(g)}
+                  ready={ready?.id === g.id ? { ...ready, onPlay: () => preview(g, ready.url), onUse: () => acceptReady(g), onCancel: dropReady } : null} />
               ))}
             </div>
           )}
         </div>
         <div className="lg:sticky lg:top-6 shrink-0 mx-auto">
           <p className="text-muted text-xs mb-2 text-center">Preview (tap Play on a gift; tap again for combos)</p>
-          <div className="relative w-[270px] h-[480px] rounded-[28px] overflow-hidden border border-border bg-gradient-to-b from-slate-700 via-slate-800 to-slate-900">
+          <div className="relative w-[270px] h-[480px] rounded-[28px] overflow-hidden border border-border bg-gradient-to-br from-sky-300 via-rose-200 to-emerald-500">
             {fx.node}
           </div>
         </div>
@@ -166,6 +201,7 @@ export default function AdminGiftsPage() {
 function GiftRow({
   gift,
   converting,
+  ready,
   onSave,
   onUpload,
   onPreview,
@@ -173,6 +209,7 @@ function GiftRow({
   gift: AdminGift;
   /** How far its video is with converting (0 to 1), or null. */
   converting: number | null;
+  ready: (ReadyVideo & { onPlay: () => void; onUse: () => void; onCancel: () => void }) | null;
   onSave: (patch: Partial<AdminGift>) => void;
   onUpload: (kind: FileKind, file: File) => void;
   onPreview: () => void;
@@ -183,7 +220,7 @@ function GiftRow({
   const dirty = name !== gift.name || emoji !== gift.emoji || price !== String(gift.coinCost);
 
   return (
-    <div className={cn("rounded-2xl border border-border bg-surface-2 p-4", !gift.active && "opacity-60")}>
+    <div className={cn("rounded-2xl border border-border bg-surface-2 p-4", !gift.active && !ready && "opacity-60")}>
       <div className="flex flex-wrap items-center gap-3">
         <span className="w-12 h-12 rounded-xl bg-white/5 flex items-center justify-center text-2xl">
           {gift.iconUrl ? (
@@ -240,6 +277,29 @@ function GiftRow({
         )}
         <span className="text-muted self-center ml-auto">Sent {formatCount(gift.timesSent)} times</span>
       </div>
+      {ready && (
+        <div role="group" aria-label="Converted video" className="mt-3 rounded-xl border border-border bg-white/5 p-3 text-sm text-white">
+          <p className="font-semibold">Your video is ready. Use it for this gift?</p>
+          {ready.covered >= 0.5 && (
+            <p className="mt-1 text-muted">
+              {ready.covered > ready.seconds - 1.5
+                ? `It fills the whole screen from start to end, so viewers can't see the LIVE for ${Math.round(ready.seconds)} seconds. To let the LIVE show, end the scene on a pure black background.`
+                : `It fills the whole screen for about ${Math.max(1, Math.round(ready.covered))} of its ${Math.round(ready.seconds)} seconds. The LIVE shows behind it for the rest.`}
+            </p>
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button onClick={ready.onUse} disabled={ready.sending} className="rounded-lg bg-fliq-magenta px-3 py-1.5 font-semibold text-white disabled:opacity-60">
+              {ready.sending ? "Uploading…" : "Use this gift"}
+            </button>
+            <button onClick={ready.onPlay} className="flex items-center gap-1 rounded-lg border border-border px-3 py-1.5">
+              <Play size={14} /> Play again
+            </button>
+            <button onClick={ready.onCancel} disabled={ready.sending} className="rounded-lg px-3 py-1.5 text-muted hover:text-white">
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

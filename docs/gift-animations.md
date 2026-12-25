@@ -16,7 +16,7 @@ phones without it, and any file that fails to play, get the built-in effect.
 **A video on a pure black background** (Higgsfield, Kling and so on) goes in as
 it is: Admin → Gifts → Animation → Upload, in Chrome on a computer, up to 15
 seconds. The page makes the background see-through before it uploads, which
-takes a minute or more, then press Play to check it. It is all done in the
+takes a minute or more, then plays the result for you to accept. It is all done in the
 browser (`src/lib/gift-convert.ts`):
 
 - A small model (U²-Net-P, `public/models/u2netp.onnx`, Apache-2.0) finds the
@@ -25,7 +25,12 @@ browser (`src/lib/gift-convert.ts`):
   see-through.
 - Portrait videos fill the screen. Wide ones are zoomed as far as they can be
   without cutting off anything solid, so 9:16 still gives a bigger, sharper gift.
-- Videos with a bright background are refused.
+- A scene that fills the screen (mountains, clouds) stays solid from edge to
+  edge, and melts away over half a second when the video goes to black. Short
+  flashes stay see-through. So a gift can open with a full-screen scene and end
+  with its subject over the LIVE.
+- No background is refused. The page plays the result, says how long it hides
+  the LIVE, and uploads it only after "Use this gift".
 
 **A designer's file with transparency** (ProRes 4444 or a PNG sequence), or a
 video with its own cut-out, goes through the script first:
