@@ -21,6 +21,7 @@ import 'settings_pages.dart';
 import '../portals/my_portals_screen.dart';
 import '../dream/dreams_screen.dart';
 import '../spot/spot_screen.dart';
+import '../mirror/mirror_editor_screen.dart';
 import '../opportunity/marketplace_screen.dart';
 
 /// Settings: legal pages, sign out and account deletion (app stores require
@@ -162,6 +163,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.place_outlined,
             label: 'Spot (places & location)',
             onTap: () => _push(const SpotScreen()),
+          ),
+          _Row(
+            key: const Key('settings_mirror'),
+            icon: Icons.view_in_ar_rounded,
+            label: 'My 3D space (Mirror)',
+            onTap: () => _push(const MirrorEditorScreen()),
           ),
           _Row(
             key: const Key('settings_opportunity'),

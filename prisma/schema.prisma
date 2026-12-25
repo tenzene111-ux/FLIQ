@@ -122,6 +122,7 @@ model User {
   spotFinds          SpotFind[]
   spotReports        SpotReport[]
   spotSettings       SpotSettings?
+  mirror             Mirror?
   proofSettings      ProofSettings?
   revenueShares      RevenueShare[]
   copyrightClaims    CopyrightClaim[]          @relation("claimant")
@@ -2469,4 +2470,34 @@ model SpotZone {
   lng       Float
   radiusM   Int
   createdAt DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------------
+// FLIQ MIRROR: a creator's explorable 3D space built from their public
+// content (videos, collections, Create together projects, communities).
+
+model Mirror {
+  userId    String   @id
+  enabled   Boolean  @default(true)
+  template  String   @default("gallery") // gallery | studio | garden | orbit
+  theme     String   @default("violet") // violet | ocean | sunset | forest | gold | mono
+  title     String?
+  welcome   String?
+  /// What goes in the space, in order (the first is the centrepiece):
+  /// [{ kind: video | collection | project | community, id }].
+  items     Json     @default("[]")
+  visits    Int      @default(0)
+  taps      Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// One visitor's visit on one day, so visits are counted once a day.
+model MirrorVisit {
+  ownerId  String
+  viewerId String
+  day      String // YYYY-MM-DD (UTC)
+
+  @@id([ownerId, viewerId, day])
 }
