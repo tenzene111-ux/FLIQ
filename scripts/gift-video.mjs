@@ -82,7 +82,7 @@ const filters = hasAlpha
       `[r][g]blend=all_mode=lighten[rg]`,
       `[rg][bl]blend=all_mode=lighten,lut=y='clip((val-10)*255/245,0,255)',format=gray[glow]`,
       ...(opt.matte
-        ? [`[${matteIndex}:v]${alphaIn(matte) ? "format=yuva444p,alphaextract," : ""}format=gbrp,${fit},extractplanes=g[solid]`, `[glow][solid]blend=all_mode=lighten:shortest=1[alpha]`]
+        ? [`[${matteIndex}:v]${alphaIn(matte) ? "format=yuva444p,alphaextract," : ""}format=gbrp,${fit},format=gbrp,extractplanes=g[solid]`, `[glow][solid]blend=all_mode=lighten:shortest=1[alpha]`]
         : [`[glow]null[alpha]`]),
     ];
 filters.push(
