@@ -7,6 +7,7 @@ import { ListRowSkeleton } from "@/components/ui/Skeleton";
 import { toast } from "@/store/toast";
 import { cn, formatCount } from "@/lib/utils";
 import { GIFT_TIERS } from "@/lib/gift-tiers";
+import type { ConvertedGift } from "@/lib/gift-convert";
 import { GIFT_PART_BYTES } from "@/lib/gift-video";
 import { useGiftFx } from "@/components/live/GiftFx";
 
@@ -28,7 +29,7 @@ type FileKind = "animation" | "sound" | "icon";
 const FIELD: Record<FileKind, "animationUrl" | "soundUrl" | "iconUrl"> = { animation: "animationUrl", sound: "soundUrl", icon: "iconUrl" };
 const ACCEPT: Record<FileKind, string> = { animation: ".json,.mp4,.mov,.webm,application/json,video/*", sound: ".m4a,.mp3,audio/mp4,audio/mpeg", icon: "image/png,image/webp,image/gif" };
 
-type ReadyVideo = { id: string; file: File; url: string; seconds: number; covered: number; sending: boolean };
+type ReadyVideo = ConvertedGift & { id: string; url: string; sending: boolean };
 
 /** Sends one file for a gift; big videos go in parts (see upload/parts/route.ts). */
 async function sendGiftFile(kind: FileKind, file: File): Promise<Response> {
@@ -72,6 +73,8 @@ export default function AdminGiftsPage() {
     [],
   );
   const fx = useGiftFx(videoFailed);
+  /** Black shows a video as it was made; the sample LIVE shows what is see-through. */
+  const [overLive, setOverLive] = useState(false);
   const combo = useRef(0);
 
   const load = useCallback(() => {
@@ -115,6 +118,7 @@ export default function AdminGiftsPage() {
         const made = await convertGiftVideo(original, (done) => setConverting({ id: g.id, done }));
         const url = URL.createObjectURL(made.file);
         setReady({ id: g.id, url, sending: false, ...made });
+        setOverLive(true);
         preview(g, url);
         return;
       } catch (e) {
@@ -125,6 +129,25 @@ export default function AdminGiftsPage() {
       }
     }
     await upload(g, kind, original);
+  }
+
+  /** Makes the waiting video again with its dark scenery solid, or see-through. */
+  async function remakeReady(g: AdminGift, scenery: boolean) {
+    if (!ready?.remake || ready.sending || converting) return;
+    setConverting({ id: g.id, done: 0 });
+    try {
+      const made = await ready.remake(scenery, (done) => setConverting({ id: g.id, done }));
+      URL.revokeObjectURL(ready.url);
+      const url = URL.createObjectURL(made.file);
+      setReady({ id: g.id, url, sending: false, ...made });
+      setOverLive(true);
+      preview(g, url);
+    } catch (e) {
+      console.error(e);
+      toast("error", "Couldn't make that version. The one you have is still here.");
+    } finally {
+      setConverting(null);
+    }
   }
 
   function dropReady() {
@@ -211,18 +234,42 @@ export default function AdminGiftsPage() {
             <div className="flex flex-col gap-3">
               {gifts.map((g) => (
                 <GiftRow key={g.id} gift={g} converting={converting?.id === g.id ? converting.done : null} onSave={(p) => save(g, p)} onUpload={(k, f) => choose(g, k, f)} onPreview={() => preview(g)}
-                  ready={ready?.id === g.id ? { ...ready, onPlay: () => preview(g, ready.url), onUse: () => acceptReady(g), onCancel: dropReady } : null} />
+                  ready={ready?.id === g.id ? { ...ready, onPlay: () => preview(g, ready.url), onUse: () => acceptReady(g), onCancel: dropReady, onScenery: (scenery) => remakeReady(g, scenery) } : null} />
               ))}
             </div>
           )}
         </div>
         <div className="lg:sticky lg:top-6 shrink-0 mx-auto">
           <p className="text-muted text-xs mb-2 text-center">Preview (tap Play on a gift; tap again for combos)</p>
-          <div className="relative w-[270px] h-[480px] rounded-[28px] overflow-hidden border border-border bg-gradient-to-br from-sky-300 via-rose-200 to-emerald-500">
+          <div role="group" aria-label="Preview background" className="mb-2 flex justify-center gap-1 text-xs">
+            {[false, true].map((live) => (
+              <button key={String(live)} aria-pressed={overLive === live} onClick={() => setOverLive(live)}
+                className={cn("rounded-lg px-3 py-1.5", overLive === live ? "bg-white/15 text-white" : "text-muted hover:text-white")}>
+                {live ? "Over a sample LIVE" : "On black"}
+              </button>
+            ))}
+          </div>
+          <div className="relative w-[270px] h-[480px] rounded-[28px] overflow-hidden border border-border bg-black">
+            {overLive && <SampleLive />}
             {fx.node}
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** A made-up host in a room, to show which parts of a gift are see-through. */
+function SampleLive() {
+  return (
+    <div aria-hidden className="absolute inset-0 bg-gradient-to-b from-stone-300 to-stone-500">
+      <div className="absolute left-4 top-16 h-32 w-20 rounded bg-sky-200" />
+      <div className="absolute right-3 top-28 h-44 w-16 rounded-t-full bg-emerald-800/70" />
+      <div className="absolute left-1/2 top-[300px] h-60 w-56 -translate-x-1/2 rounded-t-[90px] bg-indigo-400" />
+      <div className="absolute left-1/2 top-[262px] h-14 w-12 -translate-x-1/2 bg-amber-700" />
+      <div className="absolute left-1/2 top-[158px] h-32 w-28 -translate-x-1/2 rounded-full bg-amber-600" />
+      <div className="absolute left-1/2 top-[146px] h-16 w-32 -translate-x-1/2 rounded-t-full bg-stone-800" />
+      <span className="absolute left-3 top-3 rounded bg-black/40 px-2 py-0.5 text-[10px] text-white">Sample LIVE</span>
     </div>
   );
 }
@@ -238,7 +285,7 @@ function GiftRow({
   gift: AdminGift;
   /** How far its video is with converting (0 to 1), or null. */
   converting: number | null;
-  ready: (ReadyVideo & { onPlay: () => void; onUse: () => void; onCancel: () => void }) | null;
+  ready: (ReadyVideo & { onPlay: () => void; onUse: () => void; onCancel: () => void; onScenery: (scenery: boolean) => void }) | null;
   onSave: (patch: Partial<AdminGift>) => void;
   onUpload: (kind: FileKind, file: File) => void;
   onPreview: () => void;
@@ -301,7 +348,7 @@ function GiftRow({
         ))}
         {converting !== null && (
           <span role="status" className="self-center text-white">
-            Making the background see-through… {Math.round(converting * 100)}% (keep this page open)
+            {ready ? "Making the other version" : "Making the background see-through"}… {Math.round(converting * 100)}% (keep this page open)
           </span>
         )}
         <span className="text-muted self-center ml-auto">Sent {formatCount(gift.timesSent)} times</span>
@@ -316,14 +363,26 @@ function GiftRow({
                 : `It fills the whole screen for about ${Math.max(1, Math.round(ready.covered))} of its ${Math.round(ready.seconds)} seconds. The LIVE shows behind it for the rest.`}
             </p>
           )}
+          {ready.remake && (
+            <div role="group" aria-label="Dark parts" className="mt-2 flex flex-wrap items-center gap-1 text-xs">
+              <span className="mr-1 text-muted">Dark parts:</span>
+              {[true, false].map((scenery) => (
+                <button key={String(scenery)} aria-pressed={ready.scenery === scenery} disabled={ready.sending || converting !== null}
+                  onClick={() => ready.scenery !== scenery && ready.onScenery(scenery)}
+                  className={cn("rounded-lg px-3 py-1.5 disabled:opacity-60", ready.scenery === scenery ? "bg-white/15 text-white" : "text-muted hover:text-white")}>
+                  {scenery ? "Solid (places, landscapes)" : "See-through (objects, sparkles)"}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="mt-2 flex flex-wrap gap-2">
-            <button onClick={ready.onUse} disabled={ready.sending} className="rounded-lg bg-fliq-magenta px-3 py-1.5 font-semibold text-white disabled:opacity-60">
+            <button onClick={ready.onUse} disabled={ready.sending || converting !== null} className="rounded-lg bg-fliq-magenta px-3 py-1.5 font-semibold text-white disabled:opacity-60">
               {ready.sending ? "Uploading…" : "Use this gift"}
             </button>
             <button onClick={ready.onPlay} className="flex items-center gap-1 rounded-lg border border-border px-3 py-1.5">
               <Play size={14} /> Play again
             </button>
-            <button onClick={ready.onCancel} disabled={ready.sending} className="rounded-lg px-3 py-1.5 text-muted hover:text-white">
+            <button onClick={ready.onCancel} disabled={ready.sending || converting !== null} className="rounded-lg px-3 py-1.5 text-muted hover:text-white">
               Cancel
             </button>
           </div>

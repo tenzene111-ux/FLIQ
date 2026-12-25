@@ -1,3 +1,4 @@
+import type { BufferTarget, CanvasSource, Output, VideoSource } from "mediabunny";
 import { GIFT_VIDEO, GIFT_VIDEO_MAX_BYTES, isGiftVideoSize } from "@/lib/gift-video";
 
 // Turns an ordinary video on a black background, such as one straight from an
@@ -9,17 +10,23 @@ import { GIFT_VIDEO, GIFT_VIDEO_MAX_BYTES, isGiftVideoSize } from "@/lib/gift-vi
 //     main object, and brightness and colour find small ones flying around it.
 //     Those stay solid; glow, smoke and sparkles become see-through light.
 //     A scene that fills the whole frame for a while stays solid from edge to
-//     edge, and melts away when the video goes to black.
+//     edge, and melts away when the video goes to black. A place on black
+//     (a building with trees and a river) stays solid wherever it's lit.
 //  2. Wide videos get a slow zoom that is as close as it can be without
 //     anything solid leaving the part of the screen every phone shows.
-//  3. Draw and encode the picture and its transparency side by side, and copy
-//     the sound across.
+//  3. Draw the picture and its transparency side by side, compress them with
+//     x264 (gift-press.worker.ts), and copy the sound across. If x264 can't
+//     load, the browser's own encoder does it, a little softer.
 
 const WIDTH = 864; // the gift's picture; its transparency is drawn at half size
 const HEIGHT = 1536;
 const SAFE_WIDTH = 696; // what a very tall phone still shows of the 864
 const MAX_SECONDS = 15;
-const MAX_BITRATE = 8_000_000; // Chrome uses about 80% of it; more would stall on slower phones
+const MAX_BITRATE = 6_000_000; // more would stall on slower phones
+const PLAIN_BITRATE = 8_000_000; // for the browser's own encoder; Chrome uses about 80% of it
+const PIECE_BITRATE = 30_000_000; // nearly lossless; only x264 sees it
+const PIECE_SECONDS = 2.5;
+const PRESS_LOAD_LIMIT_MS = 180_000; // 35 MB on a slow connection
 const MODEL_SIZE = 320; // as in gift-finder.worker.ts
 
 export class GiftConvertError extends Error {}
@@ -67,6 +74,56 @@ function openFinder() {
         workers[id % count].postMessage({ id, px });
       }),
     close: () => workers.forEach((w) => w.terminate()),
+  };
+}
+
+/** x264 in a few workers. Throws if it can't load. */
+async function openPress() {
+  const count = Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
+  const jobs = new Map<number, { done: (pressed: ArrayBuffer) => void; fail: (e: Error) => void }>();
+  const workers: Worker[] = [];
+  const close = () => {
+    workers.forEach((w) => w.terminate());
+    jobs.forEach((j) => j.fail(new Error("Closed")));
+  };
+  const ready = Array.from(
+    { length: count },
+    () =>
+      new Promise<void>((loaded, failed) => {
+        const worker = new Worker(new URL("./gift-press.worker.ts", import.meta.url), { type: "module" });
+        workers.push(worker);
+        const failAll = (e: Error) => {
+          failed(e);
+          jobs.forEach((j) => j.fail(e));
+        };
+        worker.onmessage = (e: MessageEvent<"ready" | { id?: number; pressed?: ArrayBuffer; error?: string }>) => {
+          if (e.data === "ready") return loaded();
+          const { id, pressed, error } = e.data;
+          if (id === undefined) return failAll(new Error(error));
+          const job = jobs.get(id);
+          jobs.delete(id);
+          if (pressed) job?.done(pressed);
+          else job?.fail(new Error(error));
+        };
+        worker.onerror = (e) => failAll(new Error(e.message || "The compressor couldn't start"));
+      }),
+  );
+  const tooSlow = new Promise<never>((_, fail) => setTimeout(() => fail(new Error("The compressor took too long to load")), PRESS_LOAD_LIMIT_MS));
+  try {
+    await Promise.race([Promise.all(ready), tooSlow]);
+  } catch (e) {
+    close();
+    throw e;
+  }
+  let next = 0;
+  return {
+    press: (piece: ArrayBuffer, maxRate: number) =>
+      new Promise<ArrayBuffer>((done, fail) => {
+        const id = next++;
+        jobs.set(id, { done, fail });
+        workers[id % count].postMessage({ id, piece, maxRate }, [piece]);
+      }),
+    close,
   };
 }
 
@@ -183,6 +240,33 @@ export function solidParts(px: Uint8ClampedArray, w: number, h: number, found: A
   return out;
 }
 
+/**
+ * The share of a frame that is dark, detailed scenery (trees, water, roofs)
+ * which solidParts leaves see-through. Smooth glow and mist don't count.
+ */
+export function lostScenery(px: Uint8ClampedArray, w: number, h: number, solid: Uint8ClampedArray): number {
+  const sw = w >> 1;
+  const sh = h >> 1;
+  const light = new Float32Array(sw * sh);
+  const at = (i: number) => (((i / sw) | 0) * w + (i % sw)) * 2;
+  for (let i = 0; i < light.length; i++) light[i] = Math.max(px[at(i) * 4], px[at(i) * 4 + 1], px[at(i) * 4 + 2]);
+  const smooth = boxBlur(light, sw, sh, 2);
+  const detail = light.map((v, i) => (v > 12 && Math.abs(v - smooth[i]) > 2.5 + v * 0.03 ? 1 : 0));
+  const r = Math.round(Math.min(sw, sh) * 0.045);
+  const detailed = boxBlur(boxBlur(detail, sw, sh, r), sw, sh, r);
+  let lost = 0;
+  for (let i = 0; i < light.length; i++) if (detailed[i] > 0.25 && light[i] > 20 && light[i] < 157 && solid[at(i)] < 153) lost++;
+  return lost / light.length;
+}
+
+/** For keeping scenery: how solid each pixel is, 0 to 1, by how lit it and what's right next to it are. */
+function sceneryParts(px: Uint8ClampedArray, w: number, h: number) {
+  const light = new Float32Array(w * h);
+  for (let i = 0; i < light.length; i++) light[i] = Math.max(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
+  const near = boxBlur(boxBlur(light, w, h, 3), w, h, 3);
+  return near.map((v, i) => ramp(Math.max(v, light[i] * 0.9), 8, 40));
+}
+
 /** How far solid things reach from the middle of the frame, as a share of half its width and height. */
 export function reach(solid: Uint8ClampedArray, w: number, h: number): { x: number; y: number } | null {
   const cols = new Uint32Array(w);
@@ -248,7 +332,15 @@ function fadeEdges(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 }
 
 /** A finished gift file, and for how many seconds of it the LIVE is hidden behind a full-screen scene. */
-export type ConvertedGift = { file: File; seconds: number; covered: number };
+export type ConvertedGift = {
+  file: File;
+  seconds: number;
+  covered: number;
+  /** Whether dark scenery was kept solid (true) or left see-through like glow (false). */
+  scenery: boolean;
+  /** Makes it again the other way, without looking at the video again. Not for ready-made gift files. */
+  remake?: (scenery: boolean, onProgress: (done: number) => void) => Promise<ConvertedGift>;
+};
 
 /**
  * Converts `file` unless it already is a gift video. `onProgress` gets 0 to 1.
@@ -263,7 +355,7 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
   const h = await track.getDisplayHeight();
   const start = await track.getFirstTimestamp();
   const seconds = (await track.computeDuration()) - start;
-  if (isGiftVideoSize({ width: w, height: h })) return { file, seconds, covered: 0 };
+  if (isGiftVideoSize({ width: w, height: h })) return { file, seconds, covered: 0, scenery: false };
   if (!(await track.canDecode()) || !(await mb.canEncodeVideo("avc", { width: GIFT_VIDEO.width, height: GIFT_VIDEO.height }))) {
     throw new GiftConvertError("This browser can't convert videos. Use Chrome on a computer.");
   }
@@ -303,6 +395,7 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
   const look = canvas2d(aw, ah);
   const solids: Uint8ClampedArray[] = [];
   const border: number[] = [];
+  const lost: number[] = [];
   for await (const { canvas } of new mb.CanvasSink(track, { width: aw, height: ah, fit: "fill", poolSize: 2 }).canvases()) {
     look.ctx.drawImage(canvas, 0, 0);
     const px = look.ctx.getImageData(0, 0, aw, ah).data;
@@ -313,6 +406,7 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
     const b = found[Math.min(found.length - 1, (i + 1) >> 1)];
     const solid = solidParts(px, aw, ah, a === b ? a : a.map((v, k) => (v + b[k]) / 2));
     solids.push(solid);
+    if (i % 6 === 0) lost.push(lostScenery(px, aw, ah, solid));
     onProgress(0.6 + Math.min(1, solids.length / total) * 0.15);
     if (solids.length % 4 === 0) await new Promise((r) => setTimeout(r)); // let the page draw
   }
@@ -329,86 +423,176 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
   const wide = w / h > 0.7;
   const zooms = wide ? planZoom(solids.map((s) => reach(s, aw, ah)), w, h, fps) : solids.map(() => Math.max(WIDTH / w, HEIGHT / h));
 
-  // 3. Draw and encode; again with fewer bits if the file comes out too big.
-  const audio = await input.getPrimaryAudioTrack();
-  const copyAudio = audio && (await audio.getCodec()) === "aac" ? audio : null;
-  let bits = Math.min(MAX_BITRATE, (GIFT_VIDEO_MAX_BYTES * 8 * 0.88) / seconds - (copyAudio ? 200_000 : 0));
-  for (let attempt = 0; attempt < 4; attempt++, bits *= 0.75) {
+  // 3. Draw every frame, and encode it. `scenery` keeps everything that isn't
+  // close to black solid: right for a place with trees and water, but it puts
+  // dark smudges around the sparkles and glow of a lone object.
+  const make = async (scenery: boolean, onProgress: (done: number) => void): Promise<ConvertedGift> => {
     const out = canvas2d(GIFT_VIDEO.width, GIFT_VIDEO.height);
-    const alpha = canvas2d(WIDTH / 2, HEIGHT / 2);
-    const light = canvas2d(WIDTH / 2, HEIGHT / 2);
-    const matte = canvas2d(aw, ah);
-    const matteData = matte.ctx.createImageData(aw, ah);
-    const target = new mb.BufferTarget();
-    const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }), target });
-    const picture = new mb.CanvasSource(out.canvas, { codec: "avc", bitrate: Math.round(bits), keyFrameInterval: 5, bitrateMode: "constant" });
-    output.addVideoTrack(picture);
-    const sound = copyAudio ? new mb.EncodedAudioPacketSource("aac") : null;
-    if (sound) output.addAudioTrack(sound);
-    await output.start();
-
-    if (sound && copyAudio) {
-      const decoderConfig = (await copyAudio.getDecoderConfig()) ?? undefined;
-      for await (const packet of new mb.EncodedPacketSink(copyAudio).packets()) {
-        const timestamp = packet.timestamp - start;
-        if (timestamp >= 0 && timestamp < seconds) await sound.add(packet.clone({ timestamp }), { decoderConfig });
-      }
-      sound.close();
-    }
-
-    let i = 0;
-    for await (const { canvas, timestamp, duration } of new mb.CanvasSink(track, { poolSize: 2 }).canvases()) {
-      const solid = solids[Math.min(i, solids.length - 1)];
-      for (let k = 0; k < solid.length; k++) {
-        matteData.data[k * 4] = matteData.data[k * 4 + 1] = matteData.data[k * 4 + 2] = solid[k];
-        matteData.data[k * 4 + 3] = 255;
-      }
-      matte.ctx.putImageData(matteData, 0, 0);
-
-      const zoom = zooms[Math.min(i, zooms.length - 1)];
-      const box = [(WIDTH - w * zoom) / 2, (HEIGHT - h * zoom) / 2, w * zoom, h * zoom] as const;
-      const t = timestamp - start;
-      // Come and go softly, even if the video starts or ends mid-scene.
-      const hide = 1 - Math.min(1, (t + duration) / 0.25, (seconds - t) / 0.25);
-      const place = (ctx: CanvasRenderingContext2D, source: CanvasImageSource, k: number) => {
-        ctx.fillStyle = "#000";
-        ctx.fillRect(0, 0, WIDTH * k, HEIGHT * k);
-        ctx.drawImage(source, box[0] * k, box[1] * k, box[2] * k, box[3] * k);
-        if (wide) fadeEdges(ctx, box[0] * k, box[1] * k, box[2] * k, box[3] * k, 72 * k);
-        if (hide > 0) {
-          ctx.fillStyle = `rgba(0,0,0,${hide})`;
-          ctx.fillRect(0, 0, WIDTH * k, HEIGHT * k);
+    const draw = async (add: (at: number, duration: number) => Promise<void>) => {
+      const alpha = canvas2d(WIDTH / 2, HEIGHT / 2);
+      const light = canvas2d(WIDTH / 2, HEIGHT / 2);
+      const matte = canvas2d(aw, ah);
+      const matteData = matte.ctx.createImageData(aw, ah);
+      let i = 0;
+      for await (const { canvas, timestamp, duration } of new mb.CanvasSink(track, { poolSize: 2 }).canvases()) {
+        const solid = solids[Math.min(i, solids.length - 1)];
+        for (let k = 0; k < solid.length; k++) {
+          matteData.data[k * 4] = matteData.data[k * 4 + 1] = matteData.data[k * 4 + 2] = solid[k];
+          matteData.data[k * 4 + 3] = 255;
         }
-      };
-      out.ctx.save();
-      out.ctx.beginPath();
-      out.ctx.rect(0, 0, WIDTH, HEIGHT);
-      out.ctx.clip();
-      place(out.ctx, canvas, 1);
-      out.ctx.restore();
-      place(light.ctx, canvas, 0.5);
-      place(alpha.ctx, matte.canvas, 0.5);
-      // Transparency = how solid it is, or how much light it gives.
-      const glow = light.ctx.getImageData(0, 0, WIDTH / 2, HEIGHT / 2);
-      const a = alpha.ctx.getImageData(0, 0, WIDTH / 2, HEIGHT / 2);
-      for (let k = 0; k < a.data.length; k += 4) {
-        const max = Math.max(glow.data[k], glow.data[k + 1], glow.data[k + 2]);
-        a.data[k] = a.data[k + 1] = a.data[k + 2] = Math.max(a.data[k], ((max - 10) * 255) / 245);
+        matte.ctx.putImageData(matteData, 0, 0);
+
+        const zoom = zooms[Math.min(i, zooms.length - 1)];
+        const box = [(WIDTH - w * zoom) / 2, (HEIGHT - h * zoom) / 2, w * zoom, h * zoom] as const;
+        const t = timestamp - start;
+        // Come and go softly, even if the video starts or ends mid-scene.
+        const hide = 1 - Math.min(1, (t + duration) / 0.25, (seconds - t) / 0.25);
+        const place = (ctx: CanvasRenderingContext2D, source: CanvasImageSource, k: number) => {
+          ctx.fillStyle = "#000";
+          ctx.fillRect(0, 0, WIDTH * k, HEIGHT * k);
+          ctx.drawImage(source, box[0] * k, box[1] * k, box[2] * k, box[3] * k);
+          if (wide) fadeEdges(ctx, box[0] * k, box[1] * k, box[2] * k, box[3] * k, 72 * k);
+          if (hide > 0) {
+            ctx.fillStyle = `rgba(0,0,0,${hide})`;
+            ctx.fillRect(0, 0, WIDTH * k, HEIGHT * k);
+          }
+        };
+        out.ctx.save();
+        out.ctx.beginPath();
+        out.ctx.rect(0, 0, WIDTH, HEIGHT);
+        out.ctx.clip();
+        place(out.ctx, canvas, 1);
+        out.ctx.restore();
+        place(light.ctx, canvas, 0.5);
+        place(alpha.ctx, matte.canvas, 0.5);
+        // Transparency = how solid it is, or how much light it gives.
+        const glow = light.ctx.getImageData(0, 0, WIDTH / 2, HEIGHT / 2);
+        const a = alpha.ctx.getImageData(0, 0, WIDTH / 2, HEIGHT / 2);
+        const dark = scenery ? sceneryParts(glow.data, WIDTH / 2, HEIGHT / 2) : null;
+        for (let k = 0; k < a.data.length; k += 4) {
+          const max = Math.max(glow.data[k], glow.data[k + 1], glow.data[k + 2]);
+          a.data[k] = a.data[k + 1] = a.data[k + 2] = Math.max(a.data[k], ((max - 10) * 255) / 245, dark ? dark[k >> 2] * 255 : 0);
+        }
+        out.ctx.fillStyle = "#000";
+        out.ctx.fillRect(WIDTH, 0, WIDTH / 2, HEIGHT);
+        out.ctx.putImageData(a, WIDTH, 0);
+        await add(t, duration);
+        i++;
       }
-      out.ctx.fillStyle = "#000";
-      out.ctx.fillRect(WIDTH, 0, WIDTH / 2, HEIGHT);
-      out.ctx.putImageData(a, WIDTH, 0);
-      await picture.add(t, duration);
-      i++;
-      onProgress(0.75 + Math.min(1, i / solids.length) * 0.24);
-    }
-    picture.close();
-    await output.finalize();
-    const buffer = target.buffer;
-    if (buffer && buffer.byteLength <= GIFT_VIDEO_MAX_BYTES) {
+    };
+
+    const audio = await input.getPrimaryAudioTrack();
+    const copyAudio = audio && (await audio.getCodec()) === "aac" ? audio : null;
+    const roomBits = (GIFT_VIDEO_MAX_BYTES * 8) / seconds - (copyAudio ? 200_000 : 0);
+    /** An MP4 with the original's sound, waiting for its picture. */
+    const openGift = async (picture: VideoSource) => {
+      const target = new mb.BufferTarget();
+      const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }), target });
+      output.addVideoTrack(picture);
+      const sound = copyAudio ? new mb.EncodedAudioPacketSource("aac") : null;
+      if (sound) output.addAudioTrack(sound);
+      await output.start();
+      if (sound && copyAudio) {
+        const decoderConfig = (await copyAudio.getDecoderConfig()) ?? undefined;
+        for await (const packet of new mb.EncodedPacketSink(copyAudio).packets()) {
+          const timestamp = packet.timestamp - start;
+          if (timestamp >= 0 && timestamp < seconds) await sound.add(packet.clone({ timestamp }), { decoderConfig });
+        }
+        sound.close();
+      }
+      return {
+        finish: async () => {
+          picture.close();
+          await output.finalize();
+          return target.buffer!;
+        },
+      };
+    };
+    const done = (buffer: ArrayBuffer): ConvertedGift => {
       onProgress(1);
-      return { file: new File([buffer], file.name.replace(/\.[^.]*$/, "") + "-gift.mp4", { type: "video/mp4" }), seconds, covered };
+      return {
+        file: new File([buffer], file.name.replace(/\.[^.]*$/, "") + "-gift.mp4", { type: "video/mp4" }),
+        seconds,
+        covered,
+        scenery,
+        remake: (other, report) => make(other, (done) => report(Math.max(0, (done - 0.75) * 4))),
+      };
+    };
+
+    // The sharp way: the browser makes short, nearly lossless pieces, and x264
+    // compresses them side by side while the next ones are drawn.
+    try {
+      const press = await openPress();
+      try {
+        const maxRate = Math.round(Math.min(MAX_BITRATE, roomBits / 1.2)); // each piece may start with a burst
+        const pieces: { from: number; pressed: Promise<ArrayBuffer> }[] = [];
+        let steps = 0;
+        const step = (frames: number) => onProgress(0.75 + Math.min(1, (steps += frames) / (solids.length * 2)) * 0.24);
+        let piece: { from: number; frames: number; output: Output; target: BufferTarget; picture: CanvasSource } | null = null;
+        const closePiece = async () => {
+          if (!piece) return;
+          const { from, frames, output, target, picture } = piece;
+          piece = null;
+          picture.close();
+          await output.finalize();
+          const pressed = press.press(target.buffer!, maxRate);
+          pressed.then(() => step(frames), () => {}); // a failure is thrown below
+          pieces.push({ from, pressed });
+        };
+        await draw(async (at, duration) => {
+          if (piece && at - piece.from >= PIECE_SECONDS - 0.001) await closePiece();
+          if (!piece) {
+            const target = new mb.BufferTarget();
+            const output = new mb.Output({ format: new mb.Mp4OutputFormat(), target });
+            const picture = new mb.CanvasSource(out.canvas, { codec: "avc", bitrate: PIECE_BITRATE });
+            output.addVideoTrack(picture);
+            await output.start();
+            piece = { from: at, frames: 0, output, target, picture };
+          }
+          await piece.picture.add(at - piece.from, duration);
+          piece.frames++;
+          step(1);
+        });
+        await closePiece();
+        const pressed = await Promise.all(pieces.map((p) => p.pressed));
+
+        const picture = new mb.EncodedVideoPacketSource("avc");
+        const gift = await openGift(picture);
+        for (const [n, buffer] of pressed.entries()) {
+          const pressedTrack = await new mb.Input({ source: new mb.BufferSource(buffer), formats: mb.ALL_FORMATS }).getPrimaryVideoTrack();
+          if (!pressedTrack) throw new Error("A piece came back empty");
+          const decoderConfig = (await pressedTrack.getDecoderConfig()) ?? undefined;
+          const shift = pieces[n].from - (await pressedTrack.getFirstTimestamp());
+          for await (const packet of new mb.EncodedPacketSink(pressedTrack).packets()) {
+            await picture.add(packet.clone({ timestamp: packet.timestamp + shift }), { decoderConfig });
+          }
+        }
+        const buffer = await gift.finish();
+        if (buffer.byteLength > GIFT_VIDEO_MAX_BYTES) throw new Error("The pieces came out too big");
+        return done(buffer);
+      } finally {
+        press.close();
+      }
+    } catch (e) {
+      console.warn("Sharp compression didn't work, so the browser's own encoder is used", e);
     }
-  }
-  throw new GiftConvertError("The gift came out too big. Try a shorter video.");
+
+    // The browser's own encoder; again with fewer bits if the file comes out too big.
+    let bits = Math.min(PLAIN_BITRATE, roomBits * 0.88);
+    for (let attempt = 0; attempt < 4; attempt++, bits *= 0.75) {
+      const picture = new mb.CanvasSource(out.canvas, { codec: "avc", bitrate: Math.round(bits), keyFrameInterval: 5, bitrateMode: "constant" });
+      const gift = await openGift(picture);
+      let i = 0;
+      await draw(async (at, duration) => {
+        await picture.add(at, duration);
+        onProgress(0.75 + Math.min(1, ++i / solids.length) * 0.24);
+      });
+      const buffer = await gift.finish();
+      if (buffer.byteLength <= GIFT_VIDEO_MAX_BYTES) return done(buffer);
+    }
+    throw new GiftConvertError("The gift came out too big. Try a shorter video.");
+  };
+  // Full-screen scenes are solid already, so they don't count.
+  const lostShare = lost.reduce((sum, v, i) => sum + (scenes[i * 6] > 0.5 ? 0 : v), 0) / lost.length;
+  return make(lostShare > 0.2, onProgress);
 }

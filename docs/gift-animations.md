@@ -30,6 +30,14 @@ browser (`src/lib/gift-convert.ts`):
   edge, and melts away over half a second when the video goes to black. Short
   flashes stay see-through. So a gift can open with a full-screen scene and end
   with its subject over the LIVE.
+- A place on black (a building with trees and a river) would lose its dark
+  parts, so with much dark, detailed scenery everything lit stays solid. The
+  page picks this by itself, and "Dark parts" switches it before you accept.
+- The preview shows gifts on black, or over a sample LIVE.
+- The result is compressed with x264 (FFmpeg's WebAssembly build, GPL, 35 MB,
+  loaded from jsDelivr by `src/lib/gift-press.worker.ts`), because browsers' own
+  encoders smear fine detail at this size. If it can't load, the browser's
+  encoder is used and the gift is a little softer.
 - No background is refused. The page plays the result, says how long it hides
   the LIVE, and uploads it only after "Use this gift".
 
