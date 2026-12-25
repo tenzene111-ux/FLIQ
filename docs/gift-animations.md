@@ -21,6 +21,10 @@ node scripts/gift-video.mjs frames/%04d.png dragon.mp4 --sound roar.m4a
 node scripts/gift-video.mjs dragon-black.mp4 dragon.mp4 --matte dragon-cutout.mp4
 ```
 
+Dark but solid things (a wooden bowl, black metal) always need the cut-out:
+black removal alone makes them see-through. Landscape clips are shown whole
+across the screen, so make gifts in 9:16; `--zoom 1.5` helps an existing one.
+
 Then Admin → Gifts → Animation → Upload, and press Play to check it. Files must
 be under 4 MB, which leaves good quality for gifts up to about 8 seconds. When
 files are stored on R2, its CORS policy must allow `GET` (see

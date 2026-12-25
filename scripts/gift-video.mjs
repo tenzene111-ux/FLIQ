@@ -16,9 +16,7 @@
 // --sound <file>  sound to use instead of the input's own
 // --max-mb <n>    biggest file to make (default 3.8; uploads stop at 4)
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { statSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 const { values: opt, positionals } = parseArgs({
@@ -66,8 +64,8 @@ const soundFrom = opt.sound ? `${next}:a` : info.streams.some((s) => s.codec_typ
 const zoomed = 2 * Math.round(360 * Math.max(1, Number(opt.zoom) || 1));
 const fit =
   picture.width > picture.height
-    ? `fps=30,scale=${zoomed}:-2:flags=lanczos,crop='min(iw,720)':'min(ih,1280)',pad=720:1280:-1:-1:color=black@0,setsar=1`
-    : "fps=30,scale=720:1280:force_original_aspect_ratio=increase:flags=lanczos,crop=720:1280,setsar=1";
+    ? `setpts=PTS-STARTPTS,fps=30,scale=${zoomed}:-2:flags=lanczos,crop='min(iw,720)':'min(ih,1280)',pad=720:1280:-1:-1:color=black@0,setsar=1`
+    : "setpts=PTS-STARTPTS,fps=30,scale=720:1280:force_original_aspect_ratio=increase:flags=lanczos,crop=720:1280,setsar=1";
 // The gift is stored multiplied by its transparency, on black.
 const filters = hasAlpha
   ? [
@@ -91,20 +89,19 @@ filters.push(
   `[left][right]overlay=720:0:shortest=1:format=gbrp,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[out]`,
 );
 
-const dir = mkdtempSync(join(tmpdir(), "gift-"));
-try {
-  const maxBytes = Number(opt["max-mb"]) * 1024 * 1024;
-  const audioRate = soundFrom ? 160_000 : 0;
-  // Two passes land close under the size limit; very short gifts don't need all of it.
-  const videoRate = Math.min(8_000_000, Math.floor((maxBytes * 8 * 0.95) / seconds - audioRate));
-  const common = ["-y", "-v", "error", ...inputs, "-filter_complex", filters.join(";"), "-map", "[out]",
+const maxBytes = Number(opt["max-mb"]) * 1024 * 1024;
+const audioRate = soundFrom ? 160_000 : 0;
+// Aim just under the size limit; very short gifts don't need all of it.
+const videoRate = Math.min(8_000_000, Math.floor((maxBytes * 8 * 0.9) / seconds - audioRate));
+execFileSync(
+  "ffmpeg",
+  ["-y", "-v", "error", ...inputs, "-filter_complex", filters.join(";"), "-map", "[out]",
     "-c:v", "libx264", "-preset", "slow", "-profile:v", "high", "-b:v", String(videoRate), "-maxrate", String(videoRate * 2), "-bufsize", String(videoRate * 2),
-    "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-passlogfile", join(dir, "pass")];
-  execFileSync("ffmpeg", [...common, "-pass", "1", "-an", "-f", "null", "-"], { stdio: "inherit" });
-  execFileSync("ffmpeg", [...common, "-pass", "2", ...(soundFrom ? ["-map", soundFrom, "-c:a", "aac", "-b:a", "160k", "-t", String(seconds)] : []), "-movflags", "+faststart", output], { stdio: "inherit" });
-  const size = statSync(output).size;
-  console.log(`${output}: ${seconds.toFixed(1)} s, ${(size / 1024 / 1024).toFixed(1)} MB, ${hasAlpha ? "own transparency" : opt.matte ? "black removed, matte kept solid" : "black removed"}${soundFrom ? ", with sound" : ", no sound"}`);
-  if (size > maxBytes) throw new Error("The file came out too big; make the gift shorter or raise --max-mb");
-} finally {
-  rmSync(dir, { recursive: true, force: true });
-}
+    "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+    ...(soundFrom ? ["-map", soundFrom, "-c:a", "aac", "-b:a", "160k"] : []),
+    "-t", String(seconds), "-movflags", "+faststart", output],
+  { stdio: "inherit" },
+);
+const size = statSync(output).size;
+console.log(`${output}: ${seconds.toFixed(1)} s, ${(size / 1024 / 1024).toFixed(1)} MB, ${hasAlpha ? "own transparency" : opt.matte ? "black removed, matte kept solid" : "black removed"}${soundFrom ? ", with sound" : ", no sound"}`);
+if (size > maxBytes) throw new Error("The file came out too big; make the gift shorter or raise --max-mb");
