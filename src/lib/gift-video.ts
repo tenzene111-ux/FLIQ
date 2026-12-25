@@ -8,8 +8,9 @@ export const GIFT_VIDEO = { width: 1080, height: 1280 } as const;
 /** The longest a gift video may hold the screen, loading included. */
 export const GIFT_VIDEO_LIMIT_MS = 20_000;
 
-/** Whether a gift's animation is a transparent video rather than a Lottie file. */
+/** Whether a gift's animation is a transparent video rather than a Lottie file. Admin previews a new video from a blob: address. */
 export function isGiftVideo(url: string | null | undefined): boolean {
+  if (url?.startsWith("blob:")) return true;
   return Boolean(url && url.split(/[?#]/)[0].toLowerCase().endsWith(".mp4"));
 }
 
