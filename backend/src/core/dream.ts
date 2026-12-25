@@ -131,36 +131,50 @@ Reply with JSON only: {"title": "...", "logline": "one sentence", "start": "s1",
 
 /** Checks the model's storyboard: shape, links, reachability, endings. */
 export function validBoard(raw: unknown): Board | null {
-  if (!raw || typeof raw !== "object") return null;
-  const r = raw as Record<string, unknown>;
-  // Models sometimes send keys as numbers ("to": 2) or name the link "next".
+  return checkBoard(raw).board;
+}
+
+/** Like validBoard, and says what was wrong when it isn't usable. */
+export function checkBoard(raw: unknown): { board: Board | null; why: string } {
+  const no = (why: string) => ({ board: null, why });
+  if (!raw || typeof raw !== "object") return no("not JSON");
+  let r = raw as Record<string, unknown>;
+  // Some answers wrap the board: {"story": {...}}.
+  if (!Array.isArray(r.scenes)) {
+    const inner = Object.values(r).find((v) => v && typeof v === "object" && Array.isArray((v as Record<string, unknown>).scenes));
+    if (inner) r = inner as Record<string, unknown>;
+  }
+  // Models sometimes send keys as numbers ("to": 2) or use other names.
   const str = (v: unknown, max: number) =>
     typeof v === "number" && Number.isFinite(v) ? String(v).slice(0, max) : typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
-  const title = str(r.title, 80);
+  const title = str(r.title ?? r.name, 80);
   const scenesRaw = Array.isArray(r.scenes) ? r.scenes.slice(0, 7) : [];
-  if (!title || scenesRaw.length < 3) return null;
+  if (!title) return no("no title");
+  if (scenesRaw.length < 3) return no(`only ${scenesRaw.length} scenes`);
   const scenes: BoardScene[] = [];
   for (const s of scenesRaw) {
     const o = (s ?? {}) as Record<string, unknown>;
-    const key = str(o.key, 8);
-    const t = str(o.title, 60);
-    const narration = str(o.narration, 600);
-    if (!key || !t || !narration || scenes.some((x) => x.key === key)) return null;
+    const key = str(o.key ?? o.id, 12);
+    const t = str(o.title ?? o.name, 60) ?? (key ? `Scene ${scenes.length + 1}` : null);
+    const narration = str(o.narration ?? o.text ?? o.description, 600);
+    if (!key) return no("a scene has no key");
+    if (!narration) return no(`scene ${key} has no narration`);
+    if (scenes.some((x) => x.key === key)) return no(`two scenes are called ${key}`);
     const choices = (Array.isArray(o.choices) ? o.choices : [])
       .map((c) => {
-        const o = (c ?? {}) as Record<string, unknown>;
-        return { label: str(o.label ?? o.text, 60), to: str(o.to ?? o.next ?? o.target, 8) };
+        const x = (c ?? {}) as Record<string, unknown>;
+        return { label: str(x.label ?? x.text, 60), to: str(x.to ?? x.next ?? x.target ?? x.goto, 12) };
       })
       .filter((c): c is { label: string; to: string } => Boolean(c.label && c.to && c.to !== key))
       .slice(0, 3);
-    scenes.push({ key, title: t, narration, imagePrompt: str(o.imagePrompt, 400) ?? narration.slice(0, 300), choices, ending: choices.length ? null : (str(o.ending, 40) ?? "The end") });
+    scenes.push({ key, title: t ?? key, narration, imagePrompt: str(o.imagePrompt, 400) ?? narration.slice(0, 300), choices, ending: choices.length ? null : (str(o.ending, 40) ?? "The end") });
   }
   const keys = new Set(scenes.map((s) => s.key));
   for (const s of scenes) {
     s.choices = s.choices.filter((c) => keys.has(c.to));
     if (!s.choices.length && !s.ending) s.ending = "The end";
   }
-  const start = str(r.start, 8) && keys.has(String(r.start)) ? String(r.start) : scenes[0].key;
+  const start = str(r.start, 12) && keys.has(String(r.start)) ? String(r.start) : scenes[0].key;
   // Everything reachable from the start, and at least one ending reachable.
   const seen = new Set([start]);
   const queue = [start];
@@ -174,8 +188,9 @@ export function validBoard(raw: unknown): Board | null {
     }
   }
   const kept = scenes.filter((s) => seen.has(s.key));
-  if (kept.length < 3 || !kept.some((s) => s.choices.length === 0)) return null;
-  return { title, logline: str(r.logline, 200) ?? "", start, scenes: kept };
+  if (kept.length < 3) return no(`only ${kept.length} scenes can be reached from the start`);
+  if (!kept.some((s) => s.choices.length === 0)) return no("no ending can be reached");
+  return { board: { title, logline: str(r.logline, 200) ?? "", start, scenes: kept }, why: "" };
 }
 
 async function askBoard(messages: { role: string; content: string }[]) {
@@ -211,12 +226,13 @@ async function askBoard(messages: { role: string; content: string }[]) {
   return { parsed, content, micros, cutOff: data.choices?.[0]?.finish_reason === "length" };
 }
 
-async function writeBoard(prompt: string, style: string): Promise<{ board: Board | null; refuse?: string; micros: number }> {
+async function writeBoard(prompt: string, style: string): Promise<{ board: Board | null; refuse?: string; why?: string; micros: number }> {
   const messages = [
     { role: "system", content: SYSTEM },
     { role: "user", content: `Visual style: ${style}.\nIdea: ${prompt}` },
   ];
   let micros = 0;
+  let why = "";
   // One retry: if the first board is cut off or doesn't hold together, ask
   // again for a shorter one that follows the rules.
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -224,9 +240,10 @@ async function writeBoard(prompt: string, style: string): Promise<{ board: Board
     micros += got.micros;
     const refuse = (got.parsed as { refuse?: unknown } | null)?.refuse;
     if (typeof refuse === "string" && refuse.trim()) return { board: null, refuse: refuse.trim().slice(0, 200), micros };
-    const board = validBoard(got.parsed);
-    if (board) return { board, micros };
-    console.warn(`[dream] storyboard attempt ${attempt + 1} unusable${got.cutOff ? " (cut off)" : ""}: ${got.content.slice(0, 300)}`);
+    const checked = checkBoard(got.parsed);
+    if (checked.board) return { board: checked.board, micros };
+    why = got.cutOff ? "cut off" : checked.why;
+    console.warn(`[dream] storyboard attempt ${attempt + 1} unusable (${why}): ${got.content.slice(0, 600)}`);
     messages.push(
       { role: "assistant", content: got.content.slice(0, 6000) || "{}" },
       {
@@ -236,7 +253,7 @@ async function writeBoard(prompt: string, style: string): Promise<{ board: Board
       },
     );
   }
-  return { board: null, micros };
+  return { board: null, why, micros };
 }
 
 // ---------- media ----------
@@ -380,10 +397,10 @@ async function runStoryboard(jobId: string) {
   await prisma.dream.update({ where: { id: d.id }, data: { status: "writing" } });
   try {
     if (!(await underCap())) throw new Error("FLIQ DREAM has reached this month's spending limit. Try again next month.");
-    const { board, refuse, micros } = await writeBoard(d.prompt, d.style);
+    const { board, refuse, why, micros } = await writeBoard(d.prompt, d.style);
     await addCost(d.id, micros);
     if (refuse) return blockDream(d.id, jobId, refuse);
-    if (!board) throw new Error("The story didn't come out right.");
+    if (!board) throw new Error(`The story didn't come out right${why ? ` (${why})` : ""}. Try again or change the idea a little.`);
     const text = [board.title, board.logline, ...board.scenes.flatMap((s) => [s.title, s.narration, ...s.choices.map((c) => c.label)])].join("\n");
     const safe = await checkPrompt(text);
     if (!safe.ok) return blockDream(d.id, jobId, safe.reason);
