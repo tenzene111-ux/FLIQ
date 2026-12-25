@@ -4,9 +4,10 @@ Large (1,000+ coins) and legendary (10,000+) gifts can play a full-screen
 transparent video with sound. Small and medium gifts use Lottie files; giving
 one a video makes it play as Large (`giftTier` in `src/lib/gift-tiers.ts`).
 
-MP4 can't carry transparency, so a gift file is 1080 x 1280 and holds two
-pictures: the gift (720 x 1280) on the left and its transparency (360 x 640,
-white = solid) at the top right. The website puts them together with WebGL
+MP4 can't carry transparency, so a gift file is 1296 x 1536 and holds two
+pictures: the gift (864 x 1536) on the left and its transparency (432 x 768,
+white = solid) at the top right. Older 1080 x 1280 files have the same
+proportions and still play. The website puts them together with WebGL
 (`src/components/live/GiftVideo.tsx`), the app with a shader
 (`mobile/shaders/gift_alpha.frag`). The app needs Flutter's Impeller renderer;
 phones without it, and any file that fails to play, get the built-in effect.
@@ -41,8 +42,10 @@ node scripts/gift-video.mjs frames/%04d.png dragon.mp4 --sound roar.m4a
 node scripts/gift-video.mjs dragon-black.mp4 dragon.mp4 --matte dragon-cutout.mp4
 ```
 
-Finished gift files must be under 4 MB, which leaves good quality for gifts up
-to about 8 seconds. When files are stored on R2, its CORS policy must allow
+Finished gift files must be under 9.5 MB; the page makes about 8 MB
+for 10 seconds. Files over 4 MB are sent in parts, because Vercel refuses
+bigger requests (`src/app/api/admin/gifts/upload/parts`). That needs R2.
+Gifts don't get sharper than their original, so convert finals, not 480p drafts. When files are stored on R2, its CORS policy must allow
 `GET` (see `docs/direct-uploads.md`).
 
 ## Making one with an AI video tool

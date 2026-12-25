@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { GIFT_VIDEO } from "@/lib/gift-video";
+import { GIFT_VIDEO, OLD_GIFT_VIDEO } from "@/lib/gift-video";
 
 // Plays a transparent gift video once, with its sound, over the LIVE. The
 // file holds the gift and its transparency side by side (see gift-video.ts);
@@ -22,7 +22,7 @@ const FRAGMENT = `
 precision mediump float;
 uniform sampler2D video;
 varying vec2 p;
-const vec2 edge = vec2(0.5 / ${GIFT_VIDEO.width}.0, 0.5 / ${GIFT_VIDEO.height}.0);
+const vec2 edge = vec2(0.5 / ${OLD_GIFT_VIDEO.width}.0, 0.5 / ${OLD_GIFT_VIDEO.height}.0);
 void main() {
   vec2 atColor = vec2(clamp(p.x * 2.0 / 3.0, edge.x, 2.0 / 3.0 - edge.x), p.y);
   vec2 atAlpha = vec2(clamp(2.0 / 3.0 + p.x / 3.0, 2.0 / 3.0 + edge.x, 1.0 - edge.x), clamp(p.y * 0.5, edge.y, 0.5 - edge.y));
@@ -134,8 +134,8 @@ export function GiftVideo({ url, onStart, onDone, onFail }: { url: string; onSta
     <canvas
       ref={canvasRef}
       data-testid="gift-video"
-      width={720}
-      height={1280}
+      width={(GIFT_VIDEO.width * 2) / 3}
+      height={GIFT_VIDEO.height}
       className="absolute top-0 left-1/2 h-full max-w-none -translate-x-1/2"
     />
   );

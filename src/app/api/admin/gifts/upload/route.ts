@@ -1,14 +1,14 @@
 import { withAdmin, jsonError, jsonOk } from "@/lib/api";
 import { getStorage } from "@/lib/storage";
-import { GIFT_VIDEO, mp4Size } from "@/lib/gift-video";
+import { GIFT_VIDEO_MAX_BYTES, isGiftVideoSize, mp4Size } from "@/lib/gift-video";
 
 // Uploads one file for a gift: its animation (Lottie .json, or a transparent
 // gift .mp4 for large and legendary gifts), sound or icon.
-// Returns the public address to save on the gift.
+// Returns the public address to save on the gift. On Vercel, files over 4 MB
+// come in through ./parts instead.
 
 const KINDS = {
-  // Vercel refuses requests over 4.5 MB.
-  animation: { types: ["application/json", "video/mp4"], maxBytes: 4 * 1024 * 1024, ext: "" },
+  animation: { types: ["application/json", "video/mp4"], maxBytes: GIFT_VIDEO_MAX_BYTES, ext: "" },
   sound: { types: ["audio/mp4", "audio/x-m4a", "audio/aac", "audio/mpeg"], maxBytes: 2 * 1024 * 1024, ext: "" },
   icon: { types: ["image/png", "image/webp", "image/gif"], maxBytes: 300 * 1024, ext: "" },
 } as const;
@@ -38,8 +38,7 @@ export const POST = withAdmin(async (req) => {
   if (type === "video/mp4") {
     // Admin → Gifts converts videos before sending them (src/lib/gift-convert.ts).
     // An ordinary video would show as a solid rectangle over the LIVE.
-    const size = mp4Size(buffer);
-    if (size?.width !== GIFT_VIDEO.width || size.height !== GIFT_VIDEO.height) {
+    if (!isGiftVideoSize(mp4Size(buffer))) {
       return jsonError("That video isn't a transparent gift video. Upload it in Admin → Gifts, which converts it.", 422);
     }
   } else if (kind === "animation") {

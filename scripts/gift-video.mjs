@@ -14,7 +14,7 @@
 //                 1.5 makes it half as big again and trims the sides
 // --fps <n>       frame rate of a PNG sequence (default 30)
 // --sound <file>  sound to use instead of the input's own
-// --max-mb <n>    biggest file to make (default 3.8; uploads stop at 4)
+// --max-mb <n>    biggest file to make (default 9; uploads stop at 9.5)
 import { execFileSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { parseArgs } from "node:util";
@@ -26,12 +26,12 @@ const { values: opt, positionals } = parseArgs({
     zoom: { type: "string", default: "1" },
     fps: { type: "string", default: "30" },
     sound: { type: "string" },
-    "max-mb": { type: "string", default: "3.8" },
+    "max-mb": { type: "string", default: "9" },
   },
 });
 const [input, output] = positionals;
 if (!input || !output) {
-  console.error("Usage: node scripts/gift-video.mjs <input> <output.mp4> [--matte file] [--sound file] [--fps 30] [--max-mb 3.8]");
+  console.error("Usage: node scripts/gift-video.mjs <input> <output.mp4> [--matte file] [--sound file] [--fps 30] [--max-mb 9]");
   process.exit(1);
 }
 
@@ -59,13 +59,13 @@ const matteIndex = opt.matte ? next++ : -1;
 if (opt.sound) inputs.push("-i", opt.sound);
 const soundFrom = opt.sound ? `${next}:a` : info.streams.some((s) => s.codec_type === "audio") ? "0:a" : null;
 
-// Portrait input fills 720 x 1280, cropping what doesn't fit. Landscape input
+// Portrait input fills 864 x 1536, cropping what doesn't fit. Landscape input
 // would lose its sides that way, so it keeps its width with empty space around.
-const zoomed = 2 * Math.round(360 * Math.max(1, Number(opt.zoom) || 1));
+const zoomed = 2 * Math.round(432 * Math.max(1, Number(opt.zoom) || 1));
 const fit =
   picture.width > picture.height
-    ? `setpts=PTS-STARTPTS,fps=30,scale=${zoomed}:-2:flags=lanczos,crop='min(iw,720)':'min(ih,1280)',pad=720:1280:-1:-1:color=black@0,setsar=1`
-    : "setpts=PTS-STARTPTS,fps=30,scale=720:1280:force_original_aspect_ratio=increase:flags=lanczos,crop=720:1280,setsar=1";
+    ? `setpts=PTS-STARTPTS,fps=30,scale=${zoomed}:-2:flags=lanczos,crop='min(iw,864)':'min(ih,1536)',pad=864:1536:-1:-1:color=black@0,setsar=1`
+    : "setpts=PTS-STARTPTS,fps=30,scale=864:1536:force_original_aspect_ratio=increase:flags=lanczos,crop=864:1536,setsar=1";
 // The gift is stored multiplied by its transparency, on black.
 const filters = hasAlpha
   ? [
@@ -84,15 +84,15 @@ const filters = hasAlpha
         : [`[glow]null[alpha]`]),
     ];
 filters.push(
-  `[gift]pad=1080:1280:0:0:black[left]`,
-  `[alpha]scale=360:640:flags=area,format=gbrp[right]`,
-  `[left][right]overlay=720:0:shortest=1:format=gbrp,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[out]`,
+  `[gift]pad=1296:1536:0:0:black[left]`,
+  `[alpha]scale=432:768:flags=area,format=gbrp[right]`,
+  `[left][right]overlay=864:0:shortest=1:format=gbrp,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[out]`,
 );
 
 const maxBytes = Number(opt["max-mb"]) * 1024 * 1024;
 const audioRate = soundFrom ? 160_000 : 0;
 // Aim just under the size limit; very short gifts don't need all of it.
-const videoRate = Math.min(8_000_000, Math.floor((maxBytes * 8 * 0.9) / seconds - audioRate));
+const videoRate = Math.min(6_500_000, Math.floor((maxBytes * 8 * 0.9) / seconds - audioRate));
 execFileSync(
   "ffmpeg",
   ["-y", "-v", "error", ...inputs, "-filter_complex", filters.join(";"), "-map", "[out]",
