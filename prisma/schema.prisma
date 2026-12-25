@@ -118,6 +118,10 @@ model User {
   marketProfile      MarketProfile?
   dreams             Dream[]
   dreamProgress      DreamProgress[]
+  spots              Spot[]
+  spotFinds          SpotFind[]
+  spotReports        SpotReport[]
+  spotSettings       SpotSettings?
   proofSettings      ProofSettings?
   revenueShares      RevenueShare[]
   copyrightClaims    CopyrightClaim[]          @relation("claimant")
@@ -341,6 +345,7 @@ model Video {
   revenueShares    RevenueShare[]
   copyrightClaims  CopyrightClaim[]
   giftTransactions GiftTransaction[]
+  spots            Spot[]
 
   @@index([userId])
   @@index([createdAt])
@@ -2383,4 +2388,85 @@ model DreamProgress {
   updatedAt DateTime @updatedAt
 
   @@id([userId, dreamId])
+}
+
+// ---------- FLIQ SPOT: videos and messages left at real places ----------
+
+/// A message or video left where its maker was standing. Exact position is
+/// never sent to other people: they get a blurred one, and the content only
+/// opens when they are really there.
+model Spot {
+  id          String    @id @default(cuid())
+  code        String    @unique
+  userId      String
+  kind        String // message | video
+  text        String?
+  videoId     String?
+  lat         Float
+  lng         Float
+  radiusM     Int       @default(50) // how close you must be to open it
+  visibility  String    @default("public") // public | followers | mutuals | people | private
+  peopleIds   String[]  @default([])
+  expiresAt   DateTime?
+  visibleFrom DateTime  @default(now()) // a short delay, so a spot never shows where its maker is right now
+  finds       Int       @default(0)
+  reports     Int       @default(0)
+  hidden      Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video       Video?       @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  findsList   SpotFind[]
+  reportsList SpotReport[]
+
+  @@index([lat, lng])
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+}
+
+/// Who opened a spot. Makers only ever see the count, never who or when.
+model SpotFind {
+  spotId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  spot Spot @relation(fields: [spotId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([spotId, userId])
+}
+
+model SpotReport {
+  spotId    String
+  userId    String
+  reason    String
+  createdAt DateTime @default(now())
+
+  spot Spot @relation(fields: [spotId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([spotId, userId])
+}
+
+model SpotSettings {
+  userId      String    @id
+  approximate Boolean   @default(true) // only a rough position (about 1 km) leaves the phone
+  peopleSpots String    @default("mutuals") // who may leave a spot just for me: mutuals | nobody
+  // Last rough place this person searched from, to stop "teleporting" scans.
+  lastLat     Float?
+  lastLng     Float?
+  lastAt      DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Places the team keeps spot-free (schools, hospitals, places of worship...).
+model SpotZone {
+  id        String   @id @default(cuid())
+  name      String
+  lat       Float
+  lng       Float
+  radiusM   Int
+  createdAt DateTime @default(now())
 }

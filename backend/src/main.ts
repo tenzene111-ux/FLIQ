@@ -13,6 +13,7 @@ import { purgeOldPortalVisits } from './core/portals.js';
 import { runEventTimers } from './core/eventverse.js';
 import { runOpportunityTimers } from './core/opportunity.js';
 import { requeueStuckJobs, runDreamJobs } from './core/dream.js';
+import { removeExpiredSpots } from './core/spot.js';
 
 export async function createApp() {
   const websiteUrl = process.env.WEBSITE_URL;
@@ -62,6 +63,8 @@ if (process.env.NODE_ENV !== 'test') {
     runEventTimers().catch((err) => console.warn('Event reminders and payouts failed:', err instanceof Error ? err.message : err));
     runOpportunityTimers().catch((err) => console.warn('Marketplace auto-release failed:', err instanceof Error ? err.message : err));
     requeueStuckJobs().catch((err) => console.warn('Dream job requeue failed:', err instanceof Error ? err.message : err));
+    // FLIQ SPOT: temporary spots are deleted when their time is up.
+    removeExpiredSpots().catch((err) => console.warn('Spot cleanup failed:', err instanceof Error ? err.message : err));
   }, 60_000).unref();
 
   // Every 5 seconds: FLIQ DREAM's generation jobs (stories, pictures, videos).

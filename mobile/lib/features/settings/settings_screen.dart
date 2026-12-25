@@ -20,6 +20,7 @@ import 'screen_time.dart';
 import 'settings_pages.dart';
 import '../portals/my_portals_screen.dart';
 import '../dream/dreams_screen.dart';
+import '../spot/spot_screen.dart';
 import '../opportunity/marketplace_screen.dart';
 
 /// Settings: legal pages, sign out and account deletion (app stores require
@@ -155,6 +156,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.auto_awesome,
             label: 'Dream (AI stories)',
             onTap: () => _push(const DreamsScreen()),
+          ),
+          _Row(
+            key: const Key('settings_spot'),
+            icon: Icons.place_outlined,
+            label: 'Spot (places & location)',
+            onTap: () => _push(const SpotScreen()),
           ),
           _Row(
             key: const Key('settings_opportunity'),

@@ -469,6 +469,14 @@ class FliqNotification {
         ?.group(1);
   }
 
+  /// A FLIQ SPOT left just for you: "… [s:CODE]".
+  String? get spotCode {
+    if (type != 'spot') return null;
+    return RegExp(r'\[s:([A-Z0-9]{4,20})\]')
+        .firstMatch(commentText ?? '')
+        ?.group(1);
+  }
+
   /// A FLIQ DREAM update about one of your dreams: "… [d:CODE]".
   String? get dreamCode {
     if (type != 'dream') return null;
@@ -542,6 +550,10 @@ class FliqNotification {
           RegExp(r'\s*\[(o|k):[A-Z0-9]+\]'),
           '',
         ),
+      'spot' => (commentText ?? 'left a spot just for you.').replaceAll(
+        RegExp(r'\s*\[s:[A-Z0-9]+\]'),
+        '',
+      ),
       'event' => (commentText ?? 'sent you an event update.').replaceAll(
         RegExp(r'\s*\[e:[A-Z0-9]+\]'),
         '',
