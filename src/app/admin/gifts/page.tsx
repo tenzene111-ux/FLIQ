@@ -31,7 +31,11 @@ export default function AdminGiftsPage() {
   const [gifts, setGifts] = useState<AdminGift[] | null>(null);
   const [error, setError] = useState(false);
   const [converting, setConverting] = useState<{ id: string; done: number } | null>(null);
-  const fx = useGiftFx();
+  const videoFailed = useCallback(
+    () => toast("error", "This page couldn't read the gift's video, so the built-in effect plays. If it keeps happening, check the storage's CORS policy (docs/direct-uploads.md)."),
+    [],
+  );
+  const fx = useGiftFx(videoFailed);
   const combo = useRef(0);
 
   const load = useCallback(() => {
@@ -122,7 +126,7 @@ export default function AdminGiftsPage() {
           <h1 className="text-white text-xl font-bold">Gifts</h1>
           <p className="text-muted text-sm mt-1 max-w-2xl">
             Set each gift&apos;s price, tier and animation. Small and medium gifts slide in at the side and stack into combos;
-            large and legendary gifts fill the screen. Upload a Lottie .json for the animation, or a video for large and legendary gifts, a .m4a sound, and a
+            large and legendary gifts fill the screen. Upload a Lottie .json for the animation, or a video that plays full screen (whatever the tier), a .m4a sound, and a
             PNG icon. Videos need a pure black background; FLIQ makes it see-through and keeps the sound. Gifts without files play a built-in effect for their tier.
           </p>
         </div>
@@ -216,6 +220,7 @@ function GiftRow({
             </option>
           ))}
         </select>
+        {gift.tier !== null && gift.effectiveTier !== gift.tier && <span className="text-muted text-xs">Plays as {GIFT_TIERS[gift.effectiveTier - 1].name}, because it has a video</span>}
         <button onClick={onPreview} className="flex items-center gap-1 rounded-lg border border-border px-3 py-1.5 text-sm text-white">
           <Play size={14} /> Play
         </button>

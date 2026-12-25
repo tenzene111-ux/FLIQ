@@ -1,7 +1,8 @@
 # Big gift animations
 
 Large (1,000+ coins) and legendary (10,000+) gifts can play a full-screen
-transparent video with sound. Small and medium gifts use Lottie files.
+transparent video with sound. Small and medium gifts use Lottie files; giving
+one a video makes it play as Large (`giftTier` in `src/lib/gift-tiers.ts`).
 
 MP4 can't carry transparency, so a gift file is 1080 x 1280 and holds two
 pictures: the gift (720 x 1280) on the left and its transparency (360 x 640,
