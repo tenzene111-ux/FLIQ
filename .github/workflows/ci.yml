@@ -216,3 +216,5 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Tests
         run: flutter test
+      - name: Transparent gift videos (the renderer phones use)
+        run: flutter test --enable-impeller test/features/live/gift_alpha_test.dart

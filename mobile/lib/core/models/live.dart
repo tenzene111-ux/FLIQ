@@ -303,7 +303,7 @@ class LiveChatEvent {
 
   /// 1 small, 2 medium, 3 large (full screen), 4 legendary.
   final int giftTier;
-  final String? giftAnimationUrl; // Lottie .json
+  final String? giftAnimationUrl; // Lottie .json, or a transparent .mp4
   final String? giftSoundUrl;
   final String? giftIconUrl;
   final int quantity;

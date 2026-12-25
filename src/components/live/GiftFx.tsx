@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { GIFT_TIERS, type GiftTier } from "@/lib/gift-tiers";
+import { GIFT_VIDEO_LIMIT_MS, isGiftVideo } from "@/lib/gift-video";
+import { GiftVideo } from "./GiftVideo";
 
 // TikTok-style gift effects for a LIVE room.
 //  - Small and medium gifts slide in from the left with the sender's photo,
@@ -9,8 +11,9 @@ import { GIFT_TIERS, type GiftTier } from "@/lib/gift-tiers";
 //  - Medium gifts also play their animation over the video.
 //  - Large and legendary gifts take the whole screen, one at a time, with
 //    sound; legendary ones also show who sent them.
-// A gift with a Lottie file plays it; without one, a built-in effect for its
-// tier plays, so every gift looks alive before real artwork is uploaded.
+// A gift with a Lottie file plays it, and a large or legendary gift can have a
+// transparent video instead (GiftVideo.tsx). Without a file, a built-in effect
+// for its tier plays, so every gift looks alive before real artwork is uploaded.
 
 export interface GiftFxEvent {
   id: string;
@@ -67,7 +70,8 @@ export function useGiftFx() {
 
   useEffect(() => {
     if (!overlay) return;
-    const t = setTimeout(advance, durationOf(tierOf(overlay)) + 250);
+    // A gift video ends the effect itself; the limit is only a safety net.
+    const t = setTimeout(advance, isGiftVideo(overlay.giftAnimationUrl) ? GIFT_VIDEO_LIMIT_MS : durationOf(tierOf(overlay)) + 250);
     return () => clearTimeout(t);
   }, [overlay, advance]);
 
@@ -122,7 +126,7 @@ export function useGiftFx() {
         ))}
       </div>
       {medium && <MediumEffect key={medium.id} event={medium} />}
-      {overlay && <FullScreenEffect key={overlay.id} event={overlay} />}
+      {overlay && <FullScreenEffect key={overlay.id} event={overlay} onDone={advance} />}
     </>
   );
 
@@ -254,17 +258,29 @@ function MediumEffect({ event }: { event: GiftFxEvent }) {
   );
 }
 
-function FullScreenEffect({ event }: { event: GiftFxEvent }) {
+function FullScreenEffect({ event, onDone }: { event: GiftFxEvent; onDone: () => void }) {
   const tier = tierOf(event);
   const ms = durationOf(tier);
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
-  useSound(event.giftSoundUrl);
+  const [started, setStarted] = useState(false);
+  const start = useCallback(() => setStarted(true), []);
+  const isVideo = isGiftVideo(event.giftAnimationUrl);
+  const video = isVideo && !failed;
+  useSound(video && !started ? undefined : event.giftSoundUrl);
   const legendary = tier === 4;
+
+  // A video that can't play gives way to the built-in effect for its usual time.
+  useEffect(() => {
+    if (!isVideo || !failed) return;
+    const t = setTimeout(onDone, ms + 250);
+    return () => clearTimeout(t);
+  }, [isVideo, failed, ms, onDone]);
 
   return (
     <div data-testid="gift-fullscreen" data-tier={tier} className="absolute inset-0 z-30 pointer-events-none overflow-hidden">
-      <div
+      {/* A video brings its own light. */}
+      {!video && <div
         className="absolute inset-0"
         style={{
           background: legendary
@@ -272,8 +288,10 @@ function FullScreenEffect({ event }: { event: GiftFxEvent }) {
             : "radial-gradient(circle at 50% 45%, rgba(236,72,153,0.4), transparent 65%)",
           animation: `gift-glow ${ms}ms ease-in-out both`,
         }}
-      />
-      {event.giftAnimationUrl && !failed ? (
+      />}
+      {video ? (
+        <GiftVideo url={event.giftAnimationUrl!} onStart={start} onDone={onDone} onFail={fail} />
+      ) : event.giftAnimationUrl && !failed ? (
         <LottiePlayer url={event.giftAnimationUrl} onFail={fail} className="absolute inset-0" />
       ) : (
         <div className="absolute inset-0 flex items-center justify-center">
@@ -284,7 +302,7 @@ function FullScreenEffect({ event }: { event: GiftFxEvent }) {
           {legendary && <Particles emoji={event.giftEmoji ?? "🎁"} count={8} spread={220} />}
         </div>
       )}
-      {legendary && (
+      {legendary && (!video || started) && (
         <div className="absolute top-[14%] inset-x-0 flex justify-center" style={{ animation: `gift-card-in ${ms}ms ease-out both` }}>
           <div className="flex items-center gap-3 rounded-2xl px-4 py-2 bg-gradient-to-r from-amber-400/90 via-pink-500/90 to-violet-600/90 shadow-lg">
             {event.avatarUrl ? (

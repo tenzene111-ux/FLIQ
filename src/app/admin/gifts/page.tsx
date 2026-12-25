@@ -25,7 +25,7 @@ interface AdminGift {
 
 type FileKind = "animation" | "sound" | "icon";
 const FIELD: Record<FileKind, "animationUrl" | "soundUrl" | "iconUrl"> = { animation: "animationUrl", sound: "soundUrl", icon: "iconUrl" };
-const ACCEPT: Record<FileKind, string> = { animation: ".json,application/json", sound: ".m4a,.mp3,audio/mp4,audio/mpeg", icon: "image/png,image/webp,image/gif" };
+const ACCEPT: Record<FileKind, string> = { animation: ".json,.mp4,application/json,video/mp4", sound: ".m4a,.mp3,audio/mp4,audio/mpeg", icon: "image/png,image/webp,image/gif" };
 
 export default function AdminGiftsPage() {
   const [gifts, setGifts] = useState<AdminGift[] | null>(null);
@@ -107,7 +107,7 @@ export default function AdminGiftsPage() {
           <h1 className="text-white text-xl font-bold">Gifts</h1>
           <p className="text-muted text-sm mt-1 max-w-2xl">
             Set each gift&apos;s price, tier and animation. Small and medium gifts slide in at the side and stack into combos;
-            large and legendary gifts fill the screen. Upload a Lottie .json for the animation, a .m4a sound for big gifts, and a
+            large and legendary gifts fill the screen. Upload a Lottie .json for the animation, or a transparent gift .mp4 for large and legendary gifts, a .m4a sound, and a
             PNG icon. Gifts without files play a built-in effect for their tier.
           </p>
         </div>
@@ -218,7 +218,7 @@ function GiftRow({
 
 function FileSlot({ kind, url, onUpload, onClear }: { kind: FileKind; url: string | null; onUpload: (f: File) => void; onClear: () => void }) {
   const input = useRef<HTMLInputElement>(null);
-  const label = kind === "animation" ? "Animation (Lottie .json)" : kind === "sound" ? "Sound (.m4a)" : "Icon (.png)";
+  const label = kind === "animation" ? "Animation (.json or gift .mp4)" : kind === "sound" ? "Sound (.m4a)" : "Icon (.png)";
   return (
     <span className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2 py-1.5">
       <span className={url ? "text-emerald-400" : "text-muted"}>{url ? "✓" : "–"}</span>

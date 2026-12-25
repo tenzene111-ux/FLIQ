@@ -44,9 +44,12 @@ only signed calls.
 3. Bucket → **Settings → CORS policy** → add:
 
    ```json
-   [{ "AllowedOrigins": ["https://fliq-beta.vercel.app"], "AllowedMethods": ["PUT"],
+   [{ "AllowedOrigins": ["https://fliq-beta.vercel.app"], "AllowedMethods": ["PUT", "GET"],
       "AllowedHeaders": ["Content-Type"], "ExposeHeaders": ["ETag"], "MaxAgeSeconds": 3600 }]
    ```
+
+   `GET` lets the website read gift animations (Lottie files and transparent
+   gift videos) from the bucket.
 
 4. R2 → **Manage API tokens** → **Create API token** → Object Read & Write,
    this bucket only → `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`.

@@ -1,11 +1,14 @@
 import { withAdmin, jsonError, jsonOk } from "@/lib/api";
 import { getStorage } from "@/lib/storage";
+import { GIFT_VIDEO, mp4Size } from "@/lib/gift-video";
 
-// Uploads one file for a gift: its Lottie animation (.json), sound or icon.
+// Uploads one file for a gift: its animation (Lottie .json, or a transparent
+// gift .mp4 for large and legendary gifts), sound or icon.
 // Returns the public address to save on the gift.
 
 const KINDS = {
-  animation: { types: ["application/json"], maxBytes: 3 * 1024 * 1024, ext: "json" },
+  // Vercel refuses requests over 4.5 MB.
+  animation: { types: ["application/json", "video/mp4"], maxBytes: 4 * 1024 * 1024, ext: "" },
   sound: { types: ["audio/mp4", "audio/x-m4a", "audio/aac", "audio/mpeg"], maxBytes: 2 * 1024 * 1024, ext: "" },
   icon: { types: ["image/png", "image/webp", "image/gif"], maxBytes: 300 * 1024, ext: "" },
 } as const;
@@ -22,16 +25,23 @@ export const POST = withAdmin(async (req) => {
   const name = file.name.toLowerCase();
   const type =
     kind === "animation" && name.endsWith(".json") ? "application/json"
+    : kind === "animation" && name.endsWith(".mp4") ? "video/mp4"
     : kind === "sound" && name.endsWith(".m4a") ? "audio/mp4"
     : kind === "sound" && name.endsWith(".mp3") ? "audio/mpeg"
     : file.type;
   if (!(rule.types as readonly string[]).includes(type)) {
-    return jsonError(kind === "animation" ? "Animations must be Lottie .json files" : kind === "sound" ? "Sounds must be .m4a or .mp3" : "Icons must be .png, .webp or .gif", 415);
+    return jsonError(kind === "animation" ? "Animations must be Lottie .json files or gift .mp4 videos" : kind === "sound" ? "Sounds must be .m4a or .mp3" : "Icons must be .png, .webp or .gif", 415);
   }
   if (file.size > rule.maxBytes) return jsonError(`That file is too big (limit ${Math.round(rule.maxBytes / 1024)} KB)`, 413);
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  if (kind === "animation") {
+  if (type === "video/mp4") {
+    // An ordinary video would show as a solid rectangle over the LIVE.
+    const size = mp4Size(buffer);
+    if (size?.width !== GIFT_VIDEO.width || size.height !== GIFT_VIDEO.height) {
+      return jsonError("That video isn't a transparent gift video. Convert it with scripts/gift-video.mjs first.", 422);
+    }
+  } else if (kind === "animation") {
     // A Lottie file is JSON with a version, a size and layers.
     const lottie = (() => {
       try {
@@ -45,7 +55,7 @@ export const POST = withAdmin(async (req) => {
     }
   }
 
-  const ext = rule.ext || (type === "audio/mpeg" ? "mp3" : type === "audio/mp4" || type === "audio/x-m4a" || type === "audio/aac" ? "m4a" : type.split("/")[1]);
+  const ext = rule.ext || (type === "application/json" ? "json" : type === "video/mp4" ? "mp4" : type === "audio/mpeg" ? "mp3" : type === "audio/mp4" || type === "audio/x-m4a" || type === "audio/aac" ? "m4a" : type.split("/")[1]);
   const { url } = await getStorage().upload(buffer, { folder: `gifts/${kind}`, ext, contentType: type });
   return jsonOk({ url });
 });

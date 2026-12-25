@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fliq_mobile/core/models/live.dart';
 import 'package:fliq_mobile/features/live/gift_fx.dart';
+import 'package:fliq_mobile/features/live/gift_video.dart';
+
+import '../../helpers/fake_video_player.dart';
 
 LiveChatEvent gift(
   String id, {
@@ -10,6 +13,7 @@ LiveChatEvent gift(
   String name = 'Rose',
   int tier = 1,
   int quantity = 1,
+  String? animationUrl,
 }) => LiveChatEvent.fromJson({
   'id': id,
   'type': 'gift',
@@ -21,6 +25,7 @@ LiveChatEvent gift(
   'giftEmoji': '🌹',
   'giftTier': tier,
   'quantity': quantity,
+  'giftAnimationUrl': animationUrl,
   'createdAt': DateTime.now().millisecondsSinceEpoch,
 });
 
@@ -105,6 +110,50 @@ void main() {
     expect(find.text('tashi sent Thunder Dragon'), findsNothing);
 
     await tester.pump(const Duration(seconds: 4));
+    expect(find.byKey(const Key('gift_fullscreen')), findsNothing);
+  });
+
+  testWidgets('a gift video holds the screen until it ends', (tester) async {
+    final player = FakeVideoPlayer.install();
+    GiftVideo.skipShader = true;
+    addTearDown(() => GiftVideo.skipShader = false);
+    final fx = await pumpLayer(tester);
+    fx.push(
+      gift('1', name: 'Dragon', tier: 4, animationUrl: 'https://x.test/d.mp4'),
+    );
+    fx.push(gift('2', user: 'pema', name: 'Rocket', tier: 3));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(player.calls, contains('play 0'));
+    expect(find.text('maya sent Dragon'), findsOneWidget);
+
+    // Longer than a legendary gift's usual 5.5 s.
+    await tester.pump(const Duration(seconds: 8));
+    expect(find.byType(GiftVideo), findsOneWidget);
+
+    player.complete(0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(GiftVideo), findsNothing);
+    expect(find.byKey(const Key('gift_fullscreen')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.byKey(const Key('gift_fullscreen')), findsNothing);
+  });
+
+  testWidgets('a gift video that cannot play shows the built-in effect', (
+    tester,
+  ) async {
+    // No shader filters in ordinary widget tests, like on an older phone.
+    FakeVideoPlayer.install();
+    final fx = await pumpLayer(tester);
+    fx.push(
+      gift('1', name: 'Dragon', tier: 4, animationUrl: 'https://x.test/d.mp4'),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(GiftVideo), findsNothing);
+    expect(find.text('maya sent Dragon'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
     expect(find.byKey(const Key('gift_fullscreen')), findsNothing);
   });
 
