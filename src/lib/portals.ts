@@ -13,11 +13,11 @@ import { canSeeCapsule } from "@/lib/capsules";
 //      video stays followers-only, a group chat needs its admin's portal, a
 //      time capsule keeps its audience). A portal never widens access.
 
-export const KINDS = ["video", "profile", "chat", "community", "live", "event", "interactive", "capsule"] as const;
+export const KINDS = ["video", "profile", "chat", "community", "live", "event", "interactive", "capsule", "world"] as const;
 export type Kind = (typeof KINDS)[number];
 
-/** Kinds that need a FLIQ feature that isn't built yet. */
-export const COMING = [{ kind: "world", label: "Digital world", arrivesWith: "FLIQ REALM" }] as const;
+/** Kinds that need a FLIQ feature that isn't built yet (none now: worlds arrived with FLIQ REALM). */
+export const COMING: readonly { kind: string; label: string; arrivesWith: string }[] = [];
 
 export const ACCESS = ["everyone", "followers", "mutuals", "invited", "link"] as const;
 export type Access = (typeof ACCESS)[number];
@@ -366,6 +366,45 @@ async function capsuleTarget(id: string, viewerId: string | null): Promise<Resol
   };
 }
 
+/** A FLIQ REALM world (targetId is its code), with the world's own entry rules. */
+async function worldTarget(code: string, viewerId: string | null): Promise<Resolved> {
+  const r = await prisma.realm.findUnique({
+    where: { code },
+    select: { code: true, title: true, description: true, ownerId: true, status: true, visibility: true, members: { select: { userId: true, role: true } }, owner: { select: userSelect } },
+  });
+  const gone: Resolved = { ok: false, reason: "This world isn't available." };
+  if (!r || r.owner.status !== "active") return gone;
+  if (!viewerId) return { ok: false, reason: "Sign in to enter this world." };
+  const member = r.members.find((m) => m.userId === viewerId);
+  const crew = r.ownerId === viewerId || member?.role === "editor";
+  if (!crew) {
+    if (member?.role === "banned" || r.status !== "published" || r.visibility === "private") return gone;
+    const blocked = await prisma.blockedUser.findFirst({
+      where: { OR: [{ blockerId: viewerId, blockedId: r.ownerId }, { blockerId: r.ownerId, blockedId: viewerId }] },
+      select: { id: true },
+    });
+    if (blocked) return gone;
+    if (r.visibility === "followers") {
+      const f = await prisma.follow.findUnique({ where: { followerId_followingId: { followerId: viewerId, followingId: r.ownerId } }, select: { status: true } });
+      if (f?.status !== "accepted") return { ok: false, reason: "Only the creator's followers can enter this world." };
+    }
+  }
+  return {
+    ok: true,
+    action: "open",
+    target: {
+      kind: "world",
+      id: r.code,
+      title: clip(r.title, 80) || "World",
+      subtitle: `World by @${r.owner.username}`,
+      imageUrl: r.owner.avatarUrl,
+      owner: serializeUserBrief(r.owner),
+      status: r.status,
+      open: { realmCode: r.code },
+    },
+  };
+}
+
 /** What a portal of this kind leads to, as [viewerId] may see it. */
 export async function resolveTarget(
   kind: string,
@@ -387,6 +426,8 @@ export async function resolveTarget(
       return liveTarget(kind, targetId, viewerId);
     case "capsule":
       return capsuleTarget(targetId, viewerId);
+    case "world":
+      return worldTarget(targetId, viewerId);
     default:
       return { ok: false, reason: "This kind of portal isn't available yet." };
   }
@@ -442,6 +483,12 @@ export async function mayShare(
     case "capsule": {
       const c = await prisma.timeCapsule.findUnique({ where: { id: targetId }, select: { ownerId: true } });
       if (!c || c.ownerId !== ownerId) return { ok: false, reason: "You can only make portals to your own time capsules." };
+      break;
+    }
+    case "world": {
+      const r = await prisma.realm.findUnique({ where: { code: targetId }, select: { ownerId: true, status: true, visibility: true } });
+      if (!r || r.status !== "published") return { ok: false, reason: "Pick a published world." };
+      if (r.ownerId !== ownerId && r.visibility !== "public") return { ok: false, reason: "You can only make portals to your own worlds or public ones." };
       break;
     }
   }

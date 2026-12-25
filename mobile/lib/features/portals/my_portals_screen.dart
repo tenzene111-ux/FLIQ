@@ -1,3 +1,5 @@
+import '../../core/data/realm_api.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -521,6 +523,16 @@ class _NewPortalScreenState extends State<NewPortalScreen> {
               imageUrl: r.host.avatarUrl,
             ),
         ],
+        'world' => [
+          for (final r in await _api.realmMine())
+            if (r.status == 'published' && r.isOwner)
+              (
+                id: r.code,
+                title: r.title,
+                subtitle: 'Your world',
+                imageUrl: null,
+              ),
+        ],
         'capsule' => [
           for (final c in await _api.capsules('mine'))
             (
@@ -678,10 +690,9 @@ class _NewPortalScreenState extends State<NewPortalScreen> {
       'event',
       'interactive',
       'capsule',
+      'world',
     ];
-    final coming = widget.coming.isEmpty
-        ? const [ComingKind('world', 'Digital world', 'FLIQ REALM')]
-        : widget.coming;
+    final coming = widget.coming;
     return GridView.count(
       padding: const EdgeInsets.all(FliqSizes.pad),
       crossAxisCount: 2,
@@ -747,6 +758,7 @@ class _NewPortalScreenState extends State<NewPortalScreen> {
           'live' => 'Nobody is LIVE right now',
           'event' => 'No scheduled LIVEs',
           'capsule' => 'No time capsules yet',
+          'world' => 'No published worlds yet',
           _ => 'Nothing to pick yet',
         },
         message: _kind == 'event'

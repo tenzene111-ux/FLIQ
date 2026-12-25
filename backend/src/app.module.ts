@@ -28,12 +28,13 @@ import { OpportunityController } from './future/opportunity.controller.js';
 import { DreamController } from './future/dream.controller.js';
 import { SpotController } from './future/spot.controller.js';
 import { MirrorController } from './future/mirror.controller.js';
+import { RealmController } from './future/realm.controller.js';
 import { SoundsController } from './sounds/sounds.controller.js';
 
 @Module({
   controllers: [HealthController, AuthController, FeedController, VideosController, UsersController, LiveController, LiveHostController, PkController, WalletController, AnalyticsController, InboxController, NotificationsController, RoomToolsController, CapsulesController, ChoicesController, DnaController, CoCreateController, ProofController, MemoryController,
     AgentController, VoiceController,
-    PortalsController, EventverseController, OpportunityController, DreamController, SpotController, MirrorController, SoundsController],
+    PortalsController, EventverseController, OpportunityController, DreamController, SpotController, MirrorController, RealmController, SoundsController],
   providers: [{ provide: APP_FILTER, useClass: ApiErrorFilter }],
 })
 export class AppModule {}

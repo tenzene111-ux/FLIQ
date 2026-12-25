@@ -123,6 +123,12 @@ model User {
   spotReports        SpotReport[]
   spotSettings       SpotSettings?
   mirror             Mirror?
+  realms             Realm[]
+  realmMembers       RealmMember[]
+  realmPlayers       RealmPlayer[]
+  realmScores        RealmScore[]
+  realmEvents        RealmEvent[]
+  realmReports       RealmReport[]
   proofSettings      ProofSettings?
   revenueShares      RevenueShare[]
   copyrightClaims    CopyrightClaim[]          @relation("claimant")
@@ -2500,4 +2506,116 @@ model MirrorVisit {
   day      String // YYYY-MM-DD (UTC)
 
   @@id([ownerId, viewerId, day])
+}
+
+// ---------- FLIQ REALM ----------
+// Small interactive worlds made from a sentence: a safe template, a theme and
+// objects from a fixed catalogue (decor, collectibles, quiz boards,
+// checkpoints, signs). Several people can be in one at once.
+
+model Realm {
+  id          String    @id @default(cuid())
+  code        String    @unique
+  ownerId     String
+  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title       String
+  description String    @default("")
+  prompt      String    @default("")
+  aiMade      Boolean   @default(false)
+  template    String    @default("meadow")
+  theme       String    @default("forest")
+  objects     Json      @default("[]")
+  status      String    @default("draft") // draft | published | hidden
+  visibility  String    @default("public") // public | followers | link | private
+  maxPlayers  Int       @default(12)
+  plays       Int       @default(0)
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  publishedAt DateTime?
+
+  members RealmMember[]
+  players RealmPlayer[]
+  scores  RealmScore[]
+  events  RealmEvent[]
+  reports RealmReport[]
+
+  @@index([status, visibility, publishedAt])
+  @@index([ownerId])
+}
+
+model RealmMember {
+  realmId   String
+  userId    String
+  role      String   @default("editor") // editor | banned
+  createdAt DateTime @default(now())
+  realm     Realm    @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([realmId, userId])
+  @@index([userId])
+}
+
+model RealmPlayer {
+  realmId  String
+  userId   String
+  x        Float     @default(0)
+  z        Float     @default(0)
+  yaw      Float     @default(0)
+  joinedAt DateTime  @default(now())
+  lastSeen DateTime  @default(now())
+  finishMs Int?
+  raceAt   DateTime?
+  raceNext Int       @default(1)
+  realm    Realm     @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([realmId, userId])
+  @@index([realmId, lastSeen])
+}
+
+model RealmScore {
+  realmId   String
+  userId    String
+  objectId  String
+  points    Int
+  createdAt DateTime @default(now())
+  realm     Realm    @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([realmId, userId, objectId])
+  @@index([realmId])
+}
+
+model RealmEvent {
+  id        String   @id @default(cuid())
+  realmId   String
+  userId    String
+  kind      String // chat | collect | quiz | finish | join
+  text      String   @default("")
+  createdAt DateTime @default(now())
+  realm     Realm    @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([realmId, createdAt])
+}
+
+model RealmReport {
+  realmId    String
+  reporterId String
+  reason     String
+  createdAt  DateTime @default(now())
+  realm      Realm    @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  reporter   User     @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@id([realmId, reporterId])
+}
+
+// How many AI world setups someone used on a day (3 free, then 1 coin each).
+model RealmGen {
+  userId String
+  day    String
+  count  Int    @default(0)
+
+  @@id([userId, day])
 }

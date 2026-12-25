@@ -30,7 +30,9 @@ export type LedgerKind =
   | "deal_payment"
   | "deal_refund"
   | "dream_charge"
-  | "dream_refund";
+  | "dream_refund"
+  | "realm_ai"
+  | "realm_ai_refund";
 
 export class InsufficientFundsError extends Error {
   constructor(public currency: Currency) {

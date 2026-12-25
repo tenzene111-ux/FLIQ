@@ -92,11 +92,11 @@ try {
     check(h.data.history?.[0]?.portal?.code === code1 && h.data.history?.[0]?.from?.id === noahVideo.id, "history keeps where they came from");
     const mine = await call(demo, "GET", "");
     check(mine.data.portals?.find((p) => p.code === code1)?.opens === 1, "the creator sees how many times it was opened");
-    check(mine.data.kinds?.includes("event") && mine.data.coming?.[0]?.kind === "world", "kinds list says digital worlds come with FLIQ REALM");
+    check(mine.data.kinds?.includes("event") && mine.data.kinds?.includes("world") && mine.data.coming?.length === 0, "kinds include FLIQ REALM worlds, and nothing is still to come");
   }
   {
     const r = await call(demo, "POST", "", { kind: "world", targetId: "x" });
-    check(r.status === 400 && /REALM/.test(r.data.error), "a digital-world portal isn't faked before FLIQ REALM");
+    check(r.status === 400 && /published world/.test(r.data.error), "a portal to a world that doesn't exist is refused");
     const bad = await call(demo, "POST", "", { kind: "video", targetId: "nope" });
     check(bad.status === 400, "a portal to something that doesn't exist is refused");
   }
