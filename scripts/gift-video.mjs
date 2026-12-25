@@ -9,6 +9,9 @@
 //   becomes see-through glow and black disappears.
 // --matte <file>  a cut-out of the same video (white = solid gift). Keeps dark
 //                 parts of the gift solid, which black removal alone can't.
+//                 A cut-out with its own transparency works too.
+// --zoom <n>      for landscape input, which is shown whole across the screen:
+//                 1.5 makes it half as big again and trims the sides
 // --fps <n>       frame rate of a PNG sequence (default 30)
 // --sound <file>  sound to use instead of the input's own
 // --max-mb <n>    biggest file to make (default 3.8; uploads stop at 4)
@@ -22,6 +25,7 @@ const { values: opt, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     matte: { type: "string" },
+    zoom: { type: "string", default: "1" },
     fps: { type: "string", default: "30" },
     sound: { type: "string" },
     "max-mb": { type: "string", default: "3.8" },
@@ -39,21 +43,31 @@ const sequence = input.includes("%");
 const info = probe(input);
 const picture = info.streams.find((s) => s.codec_type === "video");
 if (!picture) throw new Error("No picture in the input");
-const hasAlpha = /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(picture.pix_fmt ?? "") || picture.tags?.alpha_mode === "1" || picture.tags?.ALPHA_MODE === "1";
+const alphaIn = (s) => /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(s.pix_fmt ?? "") || s.tags?.alpha_mode === "1" || s.tags?.ALPHA_MODE === "1";
+// ffmpeg's own VP8/VP9 decoders drop transparency; libvpx keeps it.
+const decoderFor = (s) => {
+  const name = alphaIn(s) && { vp8: "libvpx", vp9: "libvpx-vp9" }[s.codec_name];
+  return name ? ["-c:v", name] : [];
+};
+const hasAlpha = alphaIn(picture);
+const matte = opt.matte && probe(opt.matte).streams.find((s) => s.codec_type === "video");
 const seconds = sequence ? Number(picture.nb_frames ?? picture.duration_ts) / Number(opt.fps) : Number(info.format.duration);
 if (!(seconds > 0)) throw new Error("Can't tell how long the input is");
 
-// ffmpeg's own VP8/VP9 decoders drop transparency; libvpx keeps it.
-const decoder = hasAlpha && { vp8: "libvpx", vp9: "libvpx-vp9" }[picture.codec_name];
-const inputs = [...(sequence ? ["-framerate", opt.fps] : []), ...(decoder ? ["-c:v", decoder] : []), "-i", input];
+const inputs = [...(sequence ? ["-framerate", opt.fps] : []), ...decoderFor(picture), "-i", input];
 let next = 1;
-if (opt.matte) inputs.push("-i", opt.matte);
+if (matte) inputs.push(...decoderFor(matte), "-i", opt.matte);
 const matteIndex = opt.matte ? next++ : -1;
 if (opt.sound) inputs.push("-i", opt.sound);
 const soundFrom = opt.sound ? `${next}:a` : info.streams.some((s) => s.codec_type === "audio") ? "0:a" : null;
 
-// Fill 720 x 1280, cropping what doesn't fit.
-const fit = "fps=30,scale=720:1280:force_original_aspect_ratio=increase:flags=lanczos,crop=720:1280,setsar=1";
+// Portrait input fills 720 x 1280, cropping what doesn't fit. Landscape input
+// would lose its sides that way, so it keeps its width with empty space around.
+const zoomed = 2 * Math.round(360 * Math.max(1, Number(opt.zoom) || 1));
+const fit =
+  picture.width > picture.height
+    ? `fps=30,scale=${zoomed}:-2:flags=lanczos,crop='min(iw,720)':'min(ih,1280)',pad=720:1280:-1:-1:color=black@0,setsar=1`
+    : "fps=30,scale=720:1280:force_original_aspect_ratio=increase:flags=lanczos,crop=720:1280,setsar=1";
 // The gift is stored multiplied by its transparency, on black.
 const filters = hasAlpha
   ? [
@@ -68,7 +82,7 @@ const filters = hasAlpha
       `[r][g]blend=all_mode=lighten[rg]`,
       `[rg][bl]blend=all_mode=lighten,lut=y='clip((val-10)*255/245,0,255)',format=gray[glow]`,
       ...(opt.matte
-        ? [`[${matteIndex}:v]${fit},format=gray[solid]`, `[glow][solid]blend=all_mode=lighten:shortest=1[alpha]`]
+        ? [`[${matteIndex}:v]${alphaIn(matte) ? "format=yuva444p,alphaextract," : ""}format=gbrp,${fit},extractplanes=g[solid]`, `[glow][solid]blend=all_mode=lighten:shortest=1[alpha]`]
         : [`[glow]null[alpha]`]),
     ];
 filters.push(
