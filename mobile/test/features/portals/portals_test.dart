@@ -87,7 +87,7 @@ class _PortalServer {
 
   late final client = MockClient((r) async {
     final path = r.url.path.replaceFirst('/api', '');
-    if (!path.startsWith('/portals')) {
+    if (!path.startsWith('/portals') && !path.startsWith('/realm')) {
       final copy = http.Request(r.method, r.url)
         ..headers.addAll(r.headers)
         ..bodyBytes = r.bodyBytes;
@@ -123,13 +123,7 @@ class _PortalServer {
     if (path == '/portals' && r.method == 'GET') {
       return _json({
         'kinds': ['video', 'profile'],
-        'coming': [
-          {
-            'kind': 'world',
-            'label': 'Digital world',
-            'arrivesWith': 'FLIQ REALM',
-          },
-        ],
+        'coming': [],
         'portals': mine,
         'journeys': [],
       });
@@ -172,6 +166,26 @@ class _PortalServer {
     if (path == '/portals/history' && r.method == 'DELETE') {
       history.clear();
       return _json({'deleted': 1});
+    }
+    if (path == '/realm/mine') {
+      return _json({
+        'realms': [
+          {
+            'code': 'wld12345',
+            'title': 'Lantern Island',
+            'status': 'published',
+            'role': 'owner',
+            'owner': {'id': 'u1', 'username': 'alice', 'displayName': 'Alice'},
+          },
+          {
+            'code': 'draft111',
+            'title': 'Not ready',
+            'status': 'draft',
+            'role': 'owner',
+            'owner': {'id': 'u1', 'username': 'alice', 'displayName': 'Alice'},
+          },
+        ],
+      });
     }
     if (path.startsWith('/portals/on/video/'))
       return _json({'portals': onVideo});
@@ -494,7 +508,7 @@ void main() {
     expect(body['onProfile'], true);
   });
 
-  testWidgets('digital worlds are shown as coming with FLIQ REALM, not faked', (
+  testWidgets('portals can lead to your published FLIQ REALM worlds', (
     tester,
   ) async {
     final s = _PortalServer();
@@ -506,16 +520,12 @@ void main() {
       const Offset(0, -200),
     );
     await tester.pump();
-    expect(find.text('Arrives with FLIQ REALM'), findsOneWidget);
+    expect(find.text('Arrives with FLIQ REALM'), findsNothing);
     await tester.tap(find.byKey(const Key('kind_world')));
     await _settle(tester);
-    expect(find.text('New portal'), findsOneWidget);
-    await tester.drag(find.byType(GridView), const Offset(0, 2000));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('kind_video')));
-    await _settle(tester);
     expect(find.text('Where does it lead?'), findsOneWidget);
-    expect(find.byKey(const Key('pick_p1')), findsOneWidget);
+    expect(find.byKey(const Key('pick_wld12345')), findsOneWidget);
+    expect(find.byKey(const Key('pick_draft111')), findsNothing);
   });
 
   testWidgets('building a journey keeps the steps in order', (tester) async {

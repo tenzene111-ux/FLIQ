@@ -1,3 +1,5 @@
+import '../realm/realm_play_screen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -186,6 +188,9 @@ Widget? portalTargetScreen(PortalTarget t) {
     case 'capsule':
       final id = o['capsuleId'] as String?;
       return id == null ? null : CapsuleScreen(capsuleId: id);
+    case 'world':
+      final code = o['realmCode'] as String?;
+      return code == null ? null : RealmPlayScreen(code: code);
   }
   return null;
 }

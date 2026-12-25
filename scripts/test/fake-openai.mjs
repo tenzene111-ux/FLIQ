@@ -18,7 +18,9 @@
 // REFUSE gets a refusal, BROKEN gets an unusable answer), "draws" a 1x1 PNG
 // (/v1/images/generations; BLOCKME is refused as unsafe) and answers Gemini's
 // video call (/v1beta/interactions with x-goog-api-key: gm-test) with a few
-// bytes standing in for an MP4. Moderation flags the word fliq-test-unsafe.
+// bytes standing in for an MP4. For FLIQ REALM it sets up a small island world
+// (REFUSE / BROKEN / UNSAFEWORLD in the idea test the failure paths).
+// Moderation flags the word fliq-test-unsafe.
 import http from "node:http";
 
 const PORT = Number(process.env.PORT || 54324);
@@ -90,6 +92,31 @@ http
       calls.images++;
       if (/BLOCKME/.test(json.prompt ?? "")) return send(res, 400, { error: { message: "Your request was rejected by the safety system.", code: "moderation_blocked" } });
       return send(res, 200, { data: [{ b64_json: PNG.toString("base64") }] });
+    }
+    if (req.method === "POST" && req.url === "/v1/chat/completions" && /You are FLIQ REALM/.test(json.messages?.[0]?.content ?? "")) {
+      calls.realms = (calls.realms ?? 0) + 1;
+      const idea = String(json.messages.at(-1)?.content ?? "");
+      const world = {
+        title: "Lantern Island",
+        description: "Find the glowing stars and race around the shore.",
+        template: "island",
+        theme: "ocean",
+        objects: [
+          { type: "tree", x: 300, z: 200 },
+          { type: "lamp", x: -300, z: 100 },
+          { type: "dragon", x: 0, z: 0 },
+          { type: "sign", x: 0, z: -300, label: /UNSAFEWORLD/.test(idea) ? "fliq-test-unsafe" : "Welcome to Lantern Island" },
+          { type: "star", x: 100, z: 100 },
+          { type: "star", x: -100, z: 300 },
+          { type: "gem", x: 5000, z: 0 },
+          { type: "quiz", x: 200, z: -200, question: "What colour is the sky on a clear day?", options: ["Blue", "Green"], answer: 0 },
+          { type: "quiz", x: 250, z: -250, question: "Broken quiz" },
+          { type: "checkpoint", x: 0, z: 600 },
+          { type: "checkpoint", x: 600, z: 0 },
+        ],
+      };
+      const content = /REFUSE/.test(idea) ? JSON.stringify({ refuse: "That needs a famous character." }) : /BROKEN/.test(idea) ? "{\"title\": 3}" : JSON.stringify(world);
+      return send(res, 200, { choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 400, completion_tokens: 500 } });
     }
     if (req.method === "POST" && req.url === "/v1/chat/completions" && /You are FLIQ DREAM/.test(json.messages?.[0]?.content ?? "")) {
       calls.stories++;

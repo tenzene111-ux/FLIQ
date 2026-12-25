@@ -1,3 +1,4 @@
+import '../realm/realm_list_screen.dart';
 import '../cocreate/co_projects_screen.dart';
 import '../future/future_screen.dart';
 
@@ -247,6 +248,14 @@ class _CreateScreenState extends State<CreateScreen> {
                   title: 'My 3D space',
                   subtitle: 'Build a space from your videos, collections and communities',
                   onTap: () => _open(const MirrorEditorScreen()),
+                ),
+                const SizedBox(height: 10),
+                _MoreRow(
+                  key: const Key('create_realm'),
+                  icon: Icons.public_rounded,
+                  title: 'Worlds',
+                  subtitle: 'Describe a world and play in it with friends',
+                  onTap: () => _open(const RealmListScreen()),
                 ),
                 const SizedBox(height: 10),
                 _MoreRow(

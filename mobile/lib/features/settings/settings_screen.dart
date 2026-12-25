@@ -1,3 +1,4 @@
+import '../realm/realm_list_screen.dart';
 import '../agent/agent_setup_screen.dart';
 import '../proof/proof_screen.dart';
 
@@ -169,6 +170,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.view_in_ar_rounded,
             label: 'My 3D space (Mirror)',
             onTap: () => _push(const MirrorEditorScreen()),
+          ),
+          _Row(
+            key: const Key('settings_realm'),
+            icon: Icons.public_rounded,
+            label: 'My worlds (Realm)',
+            onTap: () => _push(const RealmListScreen(startOnMine: true)),
           ),
           _Row(
             key: const Key('settings_opportunity'),

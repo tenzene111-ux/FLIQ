@@ -70,11 +70,17 @@ class Projected {
 }
 
 /// Where a world point lands on screen, or null if it's behind you.
-Offset? projectPoint(Vector3 world, MirrorCamera cam, Size screen) {
+/// [horizon] is how far down the screen eye level is (0.5 = the middle).
+Offset? projectPoint(
+  Vector3 world,
+  MirrorCamera cam,
+  Size screen, {
+  double horizon = 0.5,
+}) {
   final v = cam.view.transformed3(world);
   final w = 1 + v.z / kFocal;
   if (v.z < -kFocal + kNear) return null;
-  return Offset(screen.width / 2 + v.x / w, screen.height * 0.5 + v.y / w);
+  return Offset(screen.width / 2 + v.x / w, screen.height * horizon + v.y / w);
 }
 
 /// Works out what's visible, far to near (so near things draw on top), with
@@ -82,8 +88,9 @@ Offset? projectPoint(Vector3 world, MirrorCamera cam, Size screen) {
 List<Projected> projectAll(
   List<Placement> items,
   MirrorCamera cam,
-  Size screen,
-) {
+  Size screen, {
+  double horizon = 0.5,
+}) {
   final view = cam.view;
   final out = <Projected>[];
   for (var i = 0; i < items.length; i++) {
@@ -101,7 +108,7 @@ List<Projected> projectAll(
     if (nx * toEyeX + nz * toEyeZ <= 0) continue;
     final perspective = Matrix4.identity()..setEntry(3, 2, 1 / kFocal);
     final m =
-        Matrix4.translationValues(screen.width / 2, screen.height * 0.5, 0)
+        Matrix4.translationValues(screen.width / 2, screen.height * horizon, 0)
           ..multiply(perspective)
           ..multiply(view)
           ..multiply(Matrix4.translationValues(p.x, p.y, p.z))

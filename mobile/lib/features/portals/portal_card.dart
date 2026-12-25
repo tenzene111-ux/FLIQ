@@ -31,11 +31,7 @@ class PortalKind {
       Icons.hourglass_bottom_rounded,
       FliqColors.success,
     ),
-    'world': PortalKind(
-      'Digital world',
-      Icons.public_rounded,
-      FliqColors.muted,
-    ),
+    'world': PortalKind('World', Icons.public_rounded, FliqColors.cyan),
   };
 
   static PortalKind of(String kind) =>
