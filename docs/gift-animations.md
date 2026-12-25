@@ -12,23 +12,32 @@ phones without it, and any file that fails to play, get the built-in effect.
 
 ## From a source file to a gift
 
+**A video on a pure black background** (Higgsfield, Kling and so on) goes in as
+it is: Admin → Gifts → Animation → Upload, in Chrome on a computer, up to 15
+seconds. The page makes the background see-through before it uploads, which
+takes a minute or more, then press Play to check it. It is all done in the
+browser (`src/lib/gift-convert.ts`):
+
+- A small model (U²-Net-P, `public/models/u2netp.onnx`, Apache-2.0) finds the
+  main object, so dark but solid things such as a wooden bowl stay solid.
+  Bright, colourful parts stay solid too; glow and gold sparkles turn
+  see-through.
+- Portrait videos fill the screen. Wide ones are zoomed as far as they can be
+  without cutting off anything solid, so 9:16 still gives a bigger, sharper gift.
+- Videos with a bright background are refused.
+
+**A designer's file with transparency** (ProRes 4444 or a PNG sequence), or a
+video with its own cut-out, goes through the script first:
+
 ```bash
-# A designer's file with transparency (ProRes 4444 or a PNG sequence)
 node scripts/gift-video.mjs dragon.mov dragon.mp4
 node scripts/gift-video.mjs frames/%04d.png dragon.mp4 --sound roar.m4a
-
-# An AI video on pure black, plus its cut-out so dark parts stay solid
 node scripts/gift-video.mjs dragon-black.mp4 dragon.mp4 --matte dragon-cutout.mp4
 ```
 
-Dark but solid things (a wooden bowl, black metal) always need the cut-out:
-black removal alone makes them see-through. Landscape clips are shown whole
-across the screen, so make gifts in 9:16; `--zoom 1.5` helps an existing one.
-
-Then Admin → Gifts → Animation → Upload, and press Play to check it. Files must
-be under 4 MB, which leaves good quality for gifts up to about 8 seconds. When
-files are stored on R2, its CORS policy must allow `GET` (see
-`docs/direct-uploads.md`).
+Finished gift files must be under 4 MB, which leaves good quality for gifts up
+to about 8 seconds. When files are stored on R2, its CORS policy must allow
+`GET` (see `docs/direct-uploads.md`).
 
 ## Making one with an AI video tool
 

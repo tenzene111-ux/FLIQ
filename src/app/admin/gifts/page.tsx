@@ -25,11 +25,12 @@ interface AdminGift {
 
 type FileKind = "animation" | "sound" | "icon";
 const FIELD: Record<FileKind, "animationUrl" | "soundUrl" | "iconUrl"> = { animation: "animationUrl", sound: "soundUrl", icon: "iconUrl" };
-const ACCEPT: Record<FileKind, string> = { animation: ".json,.mp4,application/json,video/mp4", sound: ".m4a,.mp3,audio/mp4,audio/mpeg", icon: "image/png,image/webp,image/gif" };
+const ACCEPT: Record<FileKind, string> = { animation: ".json,.mp4,.mov,.webm,application/json,video/*", sound: ".m4a,.mp3,audio/mp4,audio/mpeg", icon: "image/png,image/webp,image/gif" };
 
 export default function AdminGiftsPage() {
   const [gifts, setGifts] = useState<AdminGift[] | null>(null);
   const [error, setError] = useState(false);
+  const [converting, setConverting] = useState<{ id: string; done: number } | null>(null);
   const fx = useGiftFx();
   const combo = useRef(0);
 
@@ -60,7 +61,21 @@ export default function AdminGiftsPage() {
     toast("success", "Saved");
   }
 
-  async function upload(g: AdminGift, kind: FileKind, file: File) {
+  async function upload(g: AdminGift, kind: FileKind, original: File) {
+    let file = original;
+    if (kind === "animation" && !original.name.toLowerCase().endsWith(".json")) {
+      if (converting) return toast("error", "Wait for the other video to finish converting");
+      setConverting({ id: g.id, done: 0 });
+      const { convertGiftVideo, GiftConvertError } = await import("@/lib/gift-convert");
+      try {
+        file = await convertGiftVideo(original, (done) => setConverting({ id: g.id, done }));
+      } catch (e) {
+        console.error(e);
+        return toast("error", e instanceof GiftConvertError ? e.message : "Couldn't convert that video. Try Chrome on a computer.");
+      } finally {
+        setConverting(null);
+      }
+    }
     const form = new FormData();
     form.append("kind", kind);
     form.append("file", file);
@@ -107,8 +122,8 @@ export default function AdminGiftsPage() {
           <h1 className="text-white text-xl font-bold">Gifts</h1>
           <p className="text-muted text-sm mt-1 max-w-2xl">
             Set each gift&apos;s price, tier and animation. Small and medium gifts slide in at the side and stack into combos;
-            large and legendary gifts fill the screen. Upload a Lottie .json for the animation, or a transparent gift .mp4 for large and legendary gifts, a .m4a sound, and a
-            PNG icon. Gifts without files play a built-in effect for their tier.
+            large and legendary gifts fill the screen. Upload a Lottie .json for the animation, or a video for large and legendary gifts, a .m4a sound, and a
+            PNG icon. Videos need a pure black background; FLIQ makes it see-through and keeps the sound. Gifts without files play a built-in effect for their tier.
           </p>
         </div>
         <button onClick={add} className="shrink-0 flex items-center gap-1.5 rounded-xl bg-fliq-magenta px-3 py-2 text-sm font-semibold text-white">
@@ -128,7 +143,7 @@ export default function AdminGiftsPage() {
           ) : (
             <div className="flex flex-col gap-3">
               {gifts.map((g) => (
-                <GiftRow key={g.id} gift={g} onSave={(p) => save(g, p)} onUpload={(k, f) => upload(g, k, f)} onPreview={() => preview(g)} />
+                <GiftRow key={g.id} gift={g} converting={converting?.id === g.id ? converting.done : null} onSave={(p) => save(g, p)} onUpload={(k, f) => upload(g, k, f)} onPreview={() => preview(g)} />
               ))}
             </div>
           )}
@@ -146,11 +161,14 @@ export default function AdminGiftsPage() {
 
 function GiftRow({
   gift,
+  converting,
   onSave,
   onUpload,
   onPreview,
 }: {
   gift: AdminGift;
+  /** How far its video is with converting (0 to 1), or null. */
+  converting: number | null;
   onSave: (patch: Partial<AdminGift>) => void;
   onUpload: (kind: FileKind, file: File) => void;
   onPreview: () => void;
@@ -210,6 +228,11 @@ function GiftRow({
         {(["animation", "sound", "icon"] as FileKind[]).map((kind) => (
           <FileSlot key={kind} kind={kind} url={gift[FIELD[kind]]} onUpload={(f) => onUpload(kind, f)} onClear={() => onSave({ [FIELD[kind]]: null })} />
         ))}
+        {converting !== null && (
+          <span role="status" className="self-center text-white">
+            Making the background see-through… {Math.round(converting * 100)}% (keep this page open)
+          </span>
+        )}
         <span className="text-muted self-center ml-auto">Sent {formatCount(gift.timesSent)} times</span>
       </div>
     </div>
@@ -218,7 +241,7 @@ function GiftRow({
 
 function FileSlot({ kind, url, onUpload, onClear }: { kind: FileKind; url: string | null; onUpload: (f: File) => void; onClear: () => void }) {
   const input = useRef<HTMLInputElement>(null);
-  const label = kind === "animation" ? "Animation (.json or gift .mp4)" : kind === "sound" ? "Sound (.m4a)" : "Icon (.png)";
+  const label = kind === "animation" ? "Animation (.json or video)" : kind === "sound" ? "Sound (.m4a)" : "Icon (.png)";
   return (
     <span className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2 py-1.5">
       <span className={url ? "text-emerald-400" : "text-muted"}>{url ? "✓" : "–"}</span>

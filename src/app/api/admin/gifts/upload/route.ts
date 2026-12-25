@@ -36,10 +36,11 @@ export const POST = withAdmin(async (req) => {
 
   const buffer = Buffer.from(await file.arrayBuffer());
   if (type === "video/mp4") {
+    // Admin → Gifts converts videos before sending them (src/lib/gift-convert.ts).
     // An ordinary video would show as a solid rectangle over the LIVE.
     const size = mp4Size(buffer);
     if (size?.width !== GIFT_VIDEO.width || size.height !== GIFT_VIDEO.height) {
-      return jsonError("That video isn't a transparent gift video. Convert it with scripts/gift-video.mjs first.", 422);
+      return jsonError("That video isn't a transparent gift video. Upload it in Admin → Gifts, which converts it.", 422);
     }
   } else if (kind === "animation") {
     // A Lottie file is JSON with a version, a size and layers.
