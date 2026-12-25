@@ -37,7 +37,8 @@ import { ReportSheet } from "@/components/moderation/ReportSheet";
 import { GuestInviteSheet } from "@/components/live/GuestInviteSheet";
 import { ModerationSheet } from "@/components/live/ModerationSheet";
 import { GiftSheet } from "@/components/live/GiftSheet";
-import { useGiftFx } from "@/components/live/GiftFx";
+import { CoinAmount, useGiftFx } from "@/components/live/GiftFx";
+import { HostGiftsSheet, type LiveGiftSummary } from "@/components/live/HostGiftsSheet";
 import { formatCount, formatDuration } from "@/lib/utils";
 
 interface PersonBrief {
@@ -93,6 +94,7 @@ interface LiveEvent {
   giftSoundUrl?: string;
   giftIconUrl?: string;
   quantity?: number;
+  giftCoins?: number;
   deleted?: boolean;
   createdAt: number;
 }
@@ -125,6 +127,9 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
   const [guestInviteOpen, setGuestInviteOpen] = useState(false);
   const [moderationOpen, setModerationOpen] = useState(false);
   const [giftOpen, setGiftOpen] = useState(false);
+  // Host: gifts received so far in this LIVE.
+  const [received, setReceived] = useState<LiveGiftSummary | null>(null);
+  const [receivedOpen, setReceivedOpen] = useState(false);
   const [guests, setGuests] = useState<Guest[]>([]);
   const [messageMenu, setMessageMenu] = useState<LiveEvent | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
@@ -227,6 +232,23 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
   useEffect(() => {
     if (cam.ready && reconnecting) setReconnecting(false);
   }, [cam.ready, reconnecting]);
+
+  // Loaded on arrival and again for every new gift.
+  const isHost = Boolean(stream?.isHost);
+  const lastGiftId = events.findLast((e) => e.type === "gift")?.id;
+  useEffect(() => {
+    if (!isHost) return;
+    let stale = false;
+    fetch(`/api/live/${id}/gifts`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && !stale) setReceived(d);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [isHost, id, lastGiftId]);
 
   function triggerHeart() {
     const heartId = Date.now() + Math.random();
@@ -513,6 +535,18 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
         </div>
       </div>
 
+      {received && (
+        <button
+          data-testid="host-gifts"
+          onClick={() => setReceivedOpen(true)}
+          aria-label={`${received.coins.toLocaleString("en-US")} coins received. See gifts`}
+          className="absolute left-4 top-[calc(max(env(safe-area-inset-top),14px)+44px)] z-10 bg-black/50 rounded-full px-3 py-1.5 flex items-center gap-2 text-white text-sm"
+        >
+          <Gift size={14} />
+          <CoinAmount coins={received.coins} />
+        </button>
+      )}
+
       {floatingHearts.map((fid) => (
         <Heart key={fid} size={28} fill="#f43f5e" className="absolute right-6 bottom-32 text-danger animate-heart-burst pointer-events-none" style={{ animationDuration: "1.8s" }} />
       ))}
@@ -531,8 +565,14 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
 
         <div className="max-h-[32vh] overflow-y-auto no-scrollbar px-4 pb-2 flex flex-col gap-1.5">
           {events
-            .filter((e) => e.type !== "join" && e.type !== "gift" && !e.deleted)
-            .map((e) => (
+            .filter((e) => e.type !== "join" && !e.deleted)
+            .map((e) =>
+              e.type === "gift" ? (
+              <p key={e.id} className="text-xs text-amber-300 bg-black/30 rounded-lg px-2.5 py-1.5 w-fit max-w-[85%]">
+                <span className="font-semibold text-white">{e.username}</span> sent {e.giftEmoji} {e.giftName ?? "a gift"}
+                {(e.quantity ?? 1) > 1 ? ` x${e.quantity}` : ""} {(e.giftCoins ?? 0) > 0 && <CoinAmount coins={e.giftCoins!} />}
+              </p>
+              ) : (
               <button
                 key={e.id}
                 onClick={() => setMessageMenu(e)}
@@ -548,7 +588,8 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
                   </span>
                 )}
               </button>
-            ))}
+              ),
+            )}
         </div>
 
         {stream?.slowModeSeconds ? (
@@ -597,6 +638,7 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
           <ReportSheet open={reportOpen} onClose={() => setReportOpen(false)} targetType={reportTarget.type} targetId={reportTarget.id} />
           {stream.isHost && (
             <>
+              <HostGiftsSheet open={receivedOpen} onClose={() => setReceivedOpen(false)} summary={received} />
               <GuestInviteSheet
                 open={guestInviteOpen}
                 onClose={() => setGuestInviteOpen(false)}

@@ -263,6 +263,14 @@ async function liveChecks(host, viewer) {
       const wallet = await same("wallet after the gift", viewer, "/api/wallet");
       check("one gift's coins were taken", wallet?.balance === cheapest.coinCost);
       await same("host's wallet", host, "/api/wallet");
+      const received = await same("gifts received, as host", host, `/api/live/${liveId}/gifts`);
+      check(
+        "the host sees who sent what and for how many coins",
+        received?.coins === cheapest.coinCost && received?.gifts?.[0]?.user?.id === me.id && received.gifts[0].gift.name === cheapest.name && received.topGifters?.[0]?.coins === cheapest.coinCost,
+      );
+      await same("gifts received, not the host", viewer, `/api/live/${liveId}/gifts`);
+      const giftEvent = (await call(API, host, `/api/live/${liveId}/chat`)).data?.events?.find((e) => e.type === "gift");
+      check("the gift in chat carries its coins", giftEvent?.giftCoins === cheapest.coinCost);
       const own = await call(API, host, `/api/live/${liveId}/gifts`, { method: "POST", body: { giftId: cheapest.id } });
       check("can't gift your own LIVE", own.status === 400 && own.data?.error === "You can't gift your own live");
       await db.$disconnect();

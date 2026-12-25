@@ -55,6 +55,16 @@ class FakeFliqServer {
   bool capsuleNotification = false;
   bool realtimeEnabled = false;
   bool creatorJoined = false;
+
+  /// Chat, joins and gifts in a LIVE, and what its host received.
+  final liveEvents = <Map<String, dynamic>>[];
+  Map<String, dynamic> liveGiftSummary = {
+    'coins': 0,
+    'diamonds': 0,
+    'giftCount': 0,
+    'topGifters': [],
+    'gifts': [],
+  };
   final chat = <Map<String, dynamic>>[
     {
       'id': 'm1',
@@ -873,6 +883,14 @@ class FakeFliqServer {
           {'id': 'g1', 'name': 'Rose', 'emoji': '🌹', 'coinCost': 10},
         ],
       });
+    }
+    if (RegExp(r'^/live/\w+/chat$').hasMatch(path) && r.method == 'GET') {
+      final since = r.url.queryParameters['since'];
+      final from = liveEvents.indexWhere((e) => e['id'] == since) + 1;
+      return json({'events': liveEvents.sublist(from)});
+    }
+    if (RegExp(r'^/live/\w+/gifts$').hasMatch(path) && r.method == 'GET') {
+      return json(liveGiftSummary);
     }
     if (RegExp(r'^/live/\w+/gifts$').hasMatch(path)) {
       return json({

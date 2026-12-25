@@ -14,6 +14,7 @@ LiveChatEvent gift(
   int tier = 1,
   int quantity = 1,
   String? animationUrl,
+  int? coins,
 }) => LiveChatEvent.fromJson({
   'id': id,
   'type': 'gift',
@@ -25,6 +26,7 @@ LiveChatEvent gift(
   'giftEmoji': '🌹',
   'giftTier': tier,
   'quantity': quantity,
+  'giftCoins': coins,
   'giftAnimationUrl': animationUrl,
   'createdAt': DateTime.now().millisecondsSinceEpoch,
 });
@@ -60,6 +62,23 @@ void main() {
     // Banners leave after a few seconds.
     await tester.pump(const Duration(seconds: 4));
     expect(find.byKey(const Key('gift_lane')), findsNothing);
+  });
+
+  testWidgets('banners and full-screen gifts show the coins', (tester) async {
+    final fx = await pumpLayer(tester);
+    fx.push(gift('1', coins: 10));
+    fx.push(gift('2', coins: 10));
+    fx.push(gift('3', user: 'pema', name: 'Rocket', tier: 3, coins: 12500));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('20'), findsOneWidget); // the combo's total
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('gift_card_coins')),
+        matching: find.text('12,500'),
+      ),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 5));
   });
 
   testWidgets('different senders get their own banners, two at most', (
@@ -103,11 +122,12 @@ void main() {
     expect(find.byKey(const Key('gift_fullscreen')), findsOneWidget);
     expect(find.text('tashi sent Thunder Dragon'), findsOneWidget);
 
-    // After the dragon's 5.5 s, the rocket plays next (no sender card: tier 3).
+    // After the dragon's 5.5 s, the rocket plays next, with its own sender.
     await tester.pump(const Duration(seconds: 6));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const Key('gift_fullscreen')), findsOneWidget);
     expect(find.text('tashi sent Thunder Dragon'), findsNothing);
+    expect(find.text('pema sent Rocket'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 4));
     expect(find.byKey(const Key('gift_fullscreen')), findsNothing);

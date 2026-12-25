@@ -15,6 +15,7 @@ import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
 import '../events/event_interact_sheet.dart';
 import 'gift_fx.dart';
+import 'host_gifts.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/safety.dart';
 
@@ -72,6 +73,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   final List<LiveChatEvent> _chat = [];
   final GiftFxController _gifts = GiftFxController();
   String? _lastEventId;
+  bool _chatLoaded = false;
+  LiveGiftSummary? _received; // host: gifts so far in this LIVE
   Timer? _chatPoll;
   Timer? _stagePoll;
   final _message = TextEditingController();
@@ -84,11 +87,15 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 
   bool get _isAudio => widget.room.isAudio;
 
+  /// Room the host's gift total takes under the header.
+  double get _pillSpace => _received == null ? 0 : 44;
+
   @override
   void initState() {
     super.initState();
     _myUsername; // read now; dispose can't look it up
     if (!widget.isHost) _api.joinLive(widget.room.id).ignore();
+    if (widget.isHost) _fetchReceived();
     _fetchChat();
     _chatPoll = Timer.periodic(const Duration(seconds: 2), (_) => _fetchChat());
     _fetchStage();
@@ -581,7 +588,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     final theirs = _camera(uid: pk.them.uid ?? -1, user: pk.them.host);
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.only(top: 112),
+        padding: EdgeInsets.only(top: 112 + _pillSpace),
         child: AspectRatio(
           aspectRatio: 3 / 2,
           child: Row(
@@ -711,16 +718,23 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 
   Future<void> _fetchChat() async {
     try {
-      final firstLoad = _lastEventId == null;
       final events = await _api.liveChat(widget.room.id, since: _lastEventId);
+      // The first answer is what was said before I came in. In a new room it's
+      // empty, and the very first gift must still play.
+      final firstLoad = !_chatLoaded;
+      _chatLoaded = true;
       if (!mounted || events.isEmpty) return;
       // Play gifts as they arrive; joining a room doesn't replay old ones.
       if (!firstLoad) {
         _gifts.reduceMotion = MediaQuery.of(context).disableAnimations;
+        var newGift = false;
         final seenIds = _chat.map((e) => e.id).toSet();
         for (final e in events) {
-          if (e.type == 'gift' && !seenIds.contains(e.id)) _gifts.push(e);
+          if (e.type != 'gift' || seenIds.contains(e.id)) continue;
+          _gifts.push(e);
+          newGift = true;
         }
+        if (newGift && widget.isHost) _fetchReceived();
       }
       setState(() {
         final seen = _chat.map((e) => e.id).toSet();
@@ -736,6 +750,24 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         }
       });
     } catch (_) {}
+  }
+
+  Future<void> _fetchReceived() async {
+    try {
+      final received = await _api.liveGifts(widget.room.id);
+      if (mounted) setState(() => _received = received);
+    } catch (_) {
+      // The next gift loads it again.
+    }
+  }
+
+  void _openReceived() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF161616),
+      builder: (_) => HostGiftsSheet(api: _api, liveId: widget.room.id),
+    );
   }
 
   Future<void> _sendMessage() async {
@@ -1081,7 +1113,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       decoration: const BoxDecoration(gradient: _brandGradient),
       child: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.only(top: 72),
+          padding: EdgeInsets.only(top: 72 + _pillSpace),
           child: Column(
             children: [
               _Seat(
@@ -1263,6 +1295,17 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                       ],
                     ),
                   ),
+                  if (_received != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        child: HostGiftsPill(
+                          summary: _received!,
+                          onTap: _openReceived,
+                        ),
+                      ),
+                    ),
                   if (_event != null) _eventBar(_event!),
                   if (_stage?.pk != null) _pkBar(_stage!.pk!),
                   const Spacer(),
@@ -1581,6 +1624,14 @@ class _ChatLine extends StatelessWidget {
               text: body,
               style: TextStyle(color: color),
             ),
+            if (e.type == 'gift' && (e.giftCoins ?? 0) > 0)
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: CoinAmount(e.giftCoins!),
+                ),
+              ),
           ],
         ),
         style: const TextStyle(shadows: [Shadow(blurRadius: 4)]),

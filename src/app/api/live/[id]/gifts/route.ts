@@ -4,11 +4,21 @@ import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk, checkRateLimit } from "@/lib/api";
 import { getOrCreateWallet } from "@/lib/wallet";
 import { pushLiveEvent } from "@/lib/live-chat";
+import { liveGiftSummary } from "@/lib/live-gifts";
 import { logLiveEvent } from "@/lib/live-events";
 import { moveAll, InsufficientFundsError } from "@/lib/ledger";
 import { coinsToDiamonds } from "@/lib/money-rules";
 import { addGiftToBattle } from "@/lib/pk";
 import { giftEventFields } from "@/lib/gift-tiers";
+
+// The host's own view of what this LIVE has earned: totals, top gifters and
+// the latest gifts with who sent them.
+export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
+  const stream = await prisma.liveStream.findUnique({ where: { id: params.id }, select: { userId: true } });
+  if (!stream) return jsonError("Live stream not found", 404);
+  if (stream.userId !== user.id) return jsonError("Only the host can see this", 403);
+  return jsonOk(await liveGiftSummary(params.id));
+});
 
 // requestId: a random id the app makes once per tap. If the same request
 // arrives twice (a retry after a dropped connection, a double tap), the
@@ -78,6 +88,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
       avatarUrl: user.avatarUrl,
       ...giftEventFields(gift),
       quantity: parsed.data.quantity,
+      giftCoins: totalCost,
     });
     logLiveEvent(stream.id, "LIVE_GIFT", user.id, { giftId: gift.id, quantity: parsed.data.quantity, coinAmount: totalCost });
 

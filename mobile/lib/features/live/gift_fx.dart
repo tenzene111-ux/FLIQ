@@ -6,6 +6,7 @@ import 'package:lottie/lottie.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/models/live.dart';
+import '../feed/format.dart';
 import 'gift_video.dart';
 
 /// TikTok-style gift effects for a LIVE room, the same as the website's:
@@ -13,7 +14,8 @@ import 'gift_video.dart';
 ///    from one person stack into a combo (x2, x3 ...);
 ///  - medium gifts (tier 2) also pop up over the video;
 ///  - large and legendary gifts (tiers 3 and 4) fill the screen one at a
-///    time, with sound; legendary ones also show who sent them.
+///    time, with sound, and a card saying who sent them.
+/// The banner and the card both show the coins the gift is worth.
 /// A gift with a Lottie file plays it, and a large or legendary gift can have
 /// a transparent video instead (gift_video.dart); without a file, a built-in
 /// effect for its tier plays.
@@ -52,6 +54,7 @@ class GiftFxController extends ChangeNotifier {
     if (same != null) {
       same
         ..count += qty
+        ..coins += e.giftCoins ?? 0
         ..bump += 1;
       _expireLater(same);
     } else {
@@ -140,8 +143,42 @@ class GiftLane {
   final String key;
   final LiveChatEvent event;
   int count;
+
+  /// Coins of every gift in this combo; 0 when the server didn't say.
+  late int coins = event.giftCoins ?? 0;
   int bump = 0;
   Timer? timer;
+}
+
+/// A gold coin and an exact number of coins.
+class CoinAmount extends StatelessWidget {
+  const CoinAmount(this.coins, {super.key, this.size = 13});
+
+  final int coins;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          Icons.monetization_on,
+          size: size + 2,
+          color: const Color(0xFFFFD54F),
+        ),
+        const SizedBox(width: 3),
+        Text(
+          formatCoins(coins),
+          style: TextStyle(
+            fontSize: size,
+            fontWeight: FontWeight.w800,
+            color: const Color(0xFFFFD54F),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// Draws the gift effects over the LIVE video. Put it on top in a Stack;
@@ -167,6 +204,14 @@ class GiftFxLayer extends StatelessWidget {
                   alignment: const Alignment(0, -0.25),
                   child: _MediumEffect(key: ValueKey(medium.id), event: medium),
                 ),
+              if (full != null)
+                _FullScreenEffect(
+                  key: ValueKey(full.id),
+                  event: full,
+                  controller: controller,
+                ),
+              // Above the full-screen effect, so a big gift never hides who sent
+              // the others.
               Positioned(
                 left: 8,
                 top: MediaQuery.sizeOf(context).height * 0.36,
@@ -181,12 +226,6 @@ class GiftFxLayer extends StatelessWidget {
                   ],
                 ),
               ),
-              if (full != null)
-                _FullScreenEffect(
-                  key: ValueKey(full.id),
-                  event: full,
-                  controller: controller,
-                ),
             ],
           );
         },
@@ -293,6 +332,12 @@ class _LaneBanner extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 11, color: Colors.white70),
                   ),
+                  if (lane.coins > 0)
+                    CoinAmount(
+                      lane.coins,
+                      key: const Key('gift_lane_coins'),
+                      size: 12,
+                    ),
                 ],
               ),
             ),
@@ -457,9 +502,9 @@ class _FullScreenEffectState extends State<_FullScreenEffect>
             onDone: () => widget.controller.endFullScreen(e),
             onFail: _videoFailed,
           ),
-          if (legendary && _videoStarted)
+          if (_videoStarted)
             Align(
-              alignment: const Alignment(0, -0.72),
+              alignment: const Alignment(0, -0.6),
               child: _SenderCard(event: e, duration: duration),
             ),
         ],
@@ -514,11 +559,10 @@ class _FullScreenEffectState extends State<_FullScreenEffect>
             sparkle: legendary ? '🌟' : '✨',
           ),
         ),
-        if (legendary)
-          Align(
-            alignment: const Alignment(0, -0.72),
-            child: _SenderCard(event: e, duration: duration),
-          ),
+        Align(
+          alignment: const Alignment(0, -0.6),
+          child: _SenderCard(event: e, duration: duration),
+        ),
       ],
     );
   }
@@ -533,6 +577,7 @@ class _SenderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final avatarUrl = event.avatarUrl;
+    final coins = event.giftCoins ?? 0;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
       duration: const Duration(milliseconds: 500),
@@ -569,14 +614,34 @@ class _SenderCard extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Flexible(
-              child: Text(
-                '${event.username} sent ${event.giftName ?? 'a gift'}'
-                '${event.quantity > 1 ? ' x${event.quantity}' : ''}',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 14,
-                  shadows: [Shadow(blurRadius: 4, color: Colors.black45)],
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${event.username} sent ${event.giftName ?? 'a gift'}'
+                    '${event.quantity > 1 ? ' x${event.quantity}' : ''}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 14,
+                      shadows: [Shadow(blurRadius: 4, color: Colors.black45)],
+                    ),
+                  ),
+                  if (coins > 0)
+                    Container(
+                      key: const Key('gift_card_coins'),
+                      margin: const EdgeInsets.only(top: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black54,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: CoinAmount(coins, size: 14),
+                    ),
+                ],
               ),
             ),
           ],
