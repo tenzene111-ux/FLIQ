@@ -57,6 +57,12 @@ export const POST = withAdmin(async (req) => {
   }
 
   const ext = rule.ext || (type === "application/json" ? "json" : type === "video/mp4" ? "mp4" : type === "audio/mpeg" ? "mp3" : type === "audio/mp4" || type === "audio/x-m4a" || type === "audio/aac" ? "m4a" : type.split("/")[1]);
-  const { url } = await getStorage().upload(buffer, { folder: `gifts/${kind}`, ext, contentType: type });
-  return jsonOk({ url });
+  try {
+    const { url } = await getStorage().upload(buffer, { folder: `gifts/${kind}`, ext, contentType: type });
+    return jsonOk({ url });
+  } catch (err) {
+    // Only admins see this, so say what the storage answered.
+    console.error(err);
+    return jsonError(`The file storage didn't take the file: ${err instanceof Error ? err.message.slice(0, 200) : "unknown reason"}`, 502);
+  }
 });

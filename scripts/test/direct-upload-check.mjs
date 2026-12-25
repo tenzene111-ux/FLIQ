@@ -151,6 +151,10 @@ othersPhoto.append("postType", "photo");
 othersPhoto.append("photoUrls", signed.uploads?.[0]?.publicUrl ?? "");
 check((await api("/videos", { method: "POST", body: othersPhoto }, other.auth)).status === 422, "someone else's picture can't be reused");
 
+// Files the website itself sends to R2 (gift files, avatars, sounds).
+const service = await json(await post("/admin/services/test", { id: "r2" }));
+check(service.ok === true, `the website can store a file in R2 itself (${service.message ?? service.error})`);
+
 if (failed) {
   console.error(`\n${failed} direct upload check(s) failed`);
   process.exit(1);

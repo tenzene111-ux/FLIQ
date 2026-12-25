@@ -44,7 +44,7 @@ only signed calls.
 3. Bucket → **Settings → CORS policy** → add:
 
    ```json
-   [{ "AllowedOrigins": ["https://fliq-beta.vercel.app"], "AllowedMethods": ["PUT", "GET"],
+   [{ "AllowedOrigins": ["https://fliqapp.app", "https://fliq-beta.vercel.app"], "AllowedMethods": ["PUT", "GET"],
       "AllowedHeaders": ["Content-Type"], "ExposeHeaders": ["ETag"], "MaxAgeSeconds": 3600 }]
    ```
 
