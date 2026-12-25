@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../agent/profile_agent.dart';
+import '../mirror/mirror_screen.dart';
 import '../collections/favorite_folders.dart';
 import 'qr_screen.dart';
 
@@ -297,6 +298,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: const FliqIcon(FliqGlyph.share, size: 20),
       ),
     );
+    // FLIQ MIRROR: the way into this creator's 3D space.
+    final mirrorButton = SizedBox(
+      width: 56,
+      height: 46,
+      child: OutlinedButton(
+        key: const Key('profile_mirror'),
+        style: button.copyWith(
+          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+        ),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => MirrorScreen(username: p.user.username),
+          ),
+        ),
+        child: Tooltip(
+          message: p.isOwn ? 'My 3D space' : 'Enter 3D space',
+          child: const Icon(Icons.view_in_ar_rounded, size: 21),
+        ),
+      ),
+    );
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
@@ -361,6 +382,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
+                      mirrorButton,
+                      const SizedBox(width: 8),
                       shareButton,
                     ],
                   )
@@ -395,6 +418,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           child: const Text('Message'),
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      mirrorButton,
                       const SizedBox(width: 8),
                       shareButton,
                     ],

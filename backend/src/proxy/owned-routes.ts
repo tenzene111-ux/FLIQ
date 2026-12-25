@@ -99,6 +99,7 @@ const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   [['GET', 'POST', 'PATCH', 'DELETE'], /^\/api\/opportunity(?:\/[^?]*)?$/],
   [['GET', 'POST', 'PATCH', 'DELETE'], /^\/api\/dream(?:\/[^?]*)?$/],
   [['GET', 'POST', 'PATCH', 'DELETE'], /^\/api\/spot(?:\/[^?]*)?$/],
+  [['GET', 'POST', 'PUT'], /^\/api\/mirror(?:\/[^?]*)?$/],
   // The sound library and Favorites (uploading a sound stays on the website).
   [['GET'], /^\/api\/sounds$/],
   [['GET'], new RegExp(`^/api/sounds/${SEGMENT}$`)],

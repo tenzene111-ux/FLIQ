@@ -21,6 +21,7 @@ import '../portals/my_portals_screen.dart';
 import '../events/events_screen.dart';
 import '../dream/dreams_screen.dart';
 import '../spot/spot_screen.dart';
+import '../mirror/mirror_editor_screen.dart';
 import '../opportunity/marketplace_screen.dart';
 
 export 'camera_screen.dart' show PickVideo;
@@ -238,6 +239,14 @@ class _CreateScreenState extends State<CreateScreen> {
                   title: 'Spot',
                   subtitle: 'Leave a message or video at a real place for people to find',
                   onTap: () => _open(const SpotScreen()),
+                ),
+                const SizedBox(height: 10),
+                _MoreRow(
+                  key: const Key('create_mirror'),
+                  icon: Icons.view_in_ar_rounded,
+                  title: 'My 3D space',
+                  subtitle: 'Build a space from your videos, collections and communities',
+                  onTap: () => _open(const MirrorEditorScreen()),
                 ),
                 const SizedBox(height: 10),
                 _MoreRow(
