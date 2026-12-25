@@ -12,12 +12,16 @@ export const GIFT_TIERS: { tier: GiftTier; name: string; minCoins: number; durat
   { tier: 4, name: "Legendary", minCoins: 10000, durationMs: 5500, fullScreen: true },
 ];
 
-/** The tier set in Admin, or the one its price falls in. */
-export function giftTier(gift: { coinCost: number; tier?: number | null }): GiftTier {
-  if (gift.tier && gift.tier >= 1 && gift.tier <= 4) return gift.tier as GiftTier;
+/**
+ * The tier set in Admin, or the one its price falls in. A gift with a video is
+ * at least Large, because only full-screen gifts can play one.
+ */
+export function giftTier(gift: { coinCost: number; tier?: number | null; animationUrl?: string | null }): GiftTier {
   let tier: GiftTier = 1;
-  for (const t of GIFT_TIERS) if (gift.coinCost >= t.minCoins) tier = t.tier;
-  return tier;
+  if (gift.tier && gift.tier >= 1 && gift.tier <= 4) tier = gift.tier as GiftTier;
+  else for (const t of GIFT_TIERS) if (gift.coinCost >= t.minCoins) tier = t.tier;
+  const video = /\.mp4($|[?#])/i.test(gift.animationUrl ?? "");
+  return video && tier < 3 ? 3 : tier;
 }
 
 type GiftRow = { id: string; name: string; emoji: string; coinCost: number; tier?: number | null; animationUrl?: string | null; soundUrl?: string | null; iconUrl?: string | null };

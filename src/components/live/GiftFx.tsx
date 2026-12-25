@@ -54,7 +54,8 @@ function reducedMotion() {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function useGiftFx() {
+/** `onVideoFail` hears when a gift's video can't play and the built-in effect takes over. */
+export function useGiftFx(onVideoFail?: () => void) {
   const [lanes, setLanes] = useState<Lane[]>([]);
   const [overlay, setOverlay] = useState<GiftFxEvent | null>(null);
   const [medium, setMedium] = useState<GiftFxEvent | null>(null);
@@ -126,7 +127,7 @@ export function useGiftFx() {
         ))}
       </div>
       {medium && <MediumEffect key={medium.id} event={medium} />}
-      {overlay && <FullScreenEffect key={overlay.id} event={overlay} onDone={advance} />}
+      {overlay && <FullScreenEffect key={overlay.id} event={overlay} onDone={advance} onVideoFail={onVideoFail} />}
     </>
   );
 
@@ -258,7 +259,7 @@ function MediumEffect({ event }: { event: GiftFxEvent }) {
   );
 }
 
-function FullScreenEffect({ event, onDone }: { event: GiftFxEvent; onDone: () => void }) {
+function FullScreenEffect({ event, onDone, onVideoFail }: { event: GiftFxEvent; onDone: () => void; onVideoFail?: () => void }) {
   const tier = tierOf(event);
   const ms = durationOf(tier);
   const [failed, setFailed] = useState(false);
@@ -273,9 +274,10 @@ function FullScreenEffect({ event, onDone }: { event: GiftFxEvent; onDone: () =>
   // A video that can't play gives way to the built-in effect for its usual time.
   useEffect(() => {
     if (!isVideo || !failed) return;
+    onVideoFail?.();
     const t = setTimeout(onDone, ms + 250);
     return () => clearTimeout(t);
-  }, [isVideo, failed, ms, onDone]);
+  }, [isVideo, failed, ms, onDone, onVideoFail]);
 
   return (
     <div data-testid="gift-fullscreen" data-tier={tier} className="absolute inset-0 z-30 pointer-events-none overflow-hidden">
