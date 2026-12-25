@@ -1199,6 +1199,10 @@ class FliqApi {
   Future<void> sendLiveReaction(String id, String emoji) =>
       client.post('/live/$id/chat', body: {'type': 'reaction', 'emoji': emoji});
 
+  /// What the host received in this LIVE (host only).
+  Future<LiveGiftSummary> liveGifts(String id) async =>
+      LiveGiftSummary.fromJson(await client.get('/live/$id/gifts'));
+
   Future<List<GiftItem>> gifts() async {
     final data = await client.get('/gifts');
     return ((data['gifts'] as List?) ?? const [])

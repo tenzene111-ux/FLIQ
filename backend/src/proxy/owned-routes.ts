@@ -43,7 +43,7 @@ const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   [['POST', 'DELETE'], new RegExp(`^/api/live/${SEGMENT}/join$`), sharedStore],
   [['GET'], new RegExp(`^/api/live/${SEGMENT}/rtc$`), agoraKeys],
   [['GET'], new RegExp(`^/api/live/${SEGMENT}/stage$`), sharedStore],
-  [['POST'], new RegExp(`^/api/live/${SEGMENT}/gifts$`), sharedStore],
+  [['GET', 'POST'], new RegExp(`^/api/live/${SEGMENT}/gifts$`), sharedStore],
   // Phase 6 part 2: starting, ending and running a LIVE, PK battles, wallet history.
   [['GET'], /^\/api\/wallet\/transactions$/],
   [['GET'], /^\/api\/analytics\/overview$/],

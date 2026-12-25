@@ -15,6 +15,12 @@ String formatCount(int n) {
   return '$n';
 }
 
+/// 12500 → "12,500": coins are money, so they're never rounded.
+String formatCoins(int n) => '$n'.replaceAllMapped(
+  RegExp(r'(?<=\d)(?=(\d{3})+$)'),
+  (_) => ',',
+);
+
 String timeAgo(DateTime t) {
   final d = DateTime.now().difference(t);
   if (d.inMinutes < 1) return 'now';

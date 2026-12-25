@@ -21,6 +21,7 @@ export interface LiveEvent {
   giftSoundUrl?: string;
   giftIconUrl?: string;
   quantity?: number;
+  giftCoins?: number; // what the sender paid for the whole gift
   deleted?: boolean;
   createdAt: number;
 }

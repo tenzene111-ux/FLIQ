@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Coins } from "lucide-react";
 import { GIFT_TIERS, type GiftTier } from "@/lib/gift-tiers";
 import { GIFT_VIDEO_LIMIT_MS, isGiftVideo } from "@/lib/gift-video";
 import { GiftVideo } from "./GiftVideo";
@@ -10,7 +11,8 @@ import { GiftVideo } from "./GiftVideo";
 //    and stack into a combo (x2, x3 ...) when the same person repeats them.
 //  - Medium gifts also play their animation over the video.
 //  - Large and legendary gifts take the whole screen, one at a time, with
-//    sound; legendary ones also show who sent them.
+//    sound and a card saying who sent them.
+// The banner and the card both show the coins the gift is worth.
 // A gift with a Lottie file plays it, and a large or legendary gift can have a
 // transparent video instead (GiftVideo.tsx). Without a file, a built-in effect
 // for its tier plays, so every gift looks alive before real artwork is uploaded.
@@ -28,12 +30,14 @@ export interface GiftFxEvent {
   giftSoundUrl?: string;
   giftIconUrl?: string;
   quantity?: number;
+  giftCoins?: number;
 }
 
 interface Lane {
   key: string;
   event: GiftFxEvent;
   count: number;
+  coins: number;
   bump: number;
   expiresAt: number;
 }
@@ -87,8 +91,8 @@ export function useGiftFx(onVideoFail?: () => void) {
       setLanes((prev) => {
         const live = prev.filter((l) => l.expiresAt > now);
         const same = live.find((l) => l.key === key);
-        if (same) return live.map((l) => (l === same ? { ...l, count: l.count + qty, bump: l.bump + 1, expiresAt: now + LANE_MS } : l));
-        const lane: Lane = { key, event: e, count: qty, bump: 0, expiresAt: now + LANE_MS };
+        if (same) return live.map((l) => (l === same ? { ...l, count: l.count + qty, coins: l.coins + (e.giftCoins ?? 0), bump: l.bump + 1, expiresAt: now + LANE_MS } : l));
+        const lane: Lane = { key, event: e, count: qty, coins: e.giftCoins ?? 0, bump: 0, expiresAt: now + LANE_MS };
         return [...live, lane].slice(-LANES);
       });
 
@@ -121,7 +125,7 @@ export function useGiftFx(onVideoFail?: () => void) {
 
   const node = (
     <>
-      <div className="absolute left-2 top-[38%] z-20 flex flex-col gap-2 pointer-events-none" aria-live="polite">
+      <div className="absolute left-2 top-[38%] z-40 flex flex-col gap-2 pointer-events-none" aria-live="polite">
         {lanes.map((l) => (
           <GiftLane key={l.key} lane={l} />
         ))}
@@ -132,6 +136,15 @@ export function useGiftFx(onVideoFail?: () => void) {
   );
 
   return { push, node };
+}
+
+/** A gold coin and an exact number of coins. */
+export function CoinAmount({ coins, className = "" }: { coins: number; className?: string }) {
+  return (
+    <span className={`inline-flex items-center gap-1 font-bold text-amber-300 ${className}`}>
+      <Coins size="1em" aria-label="coins" /> {coins.toLocaleString("en-US")}
+    </span>
+  );
 }
 
 function GiftIcon({ event, size }: { event: GiftFxEvent; size: number }) {
@@ -160,6 +173,7 @@ function GiftLane({ lane }: { lane: Lane }) {
       <span className="flex flex-col leading-tight min-w-0 max-w-[120px]">
         <span className="text-white text-xs font-semibold truncate">{e.username}</span>
         <span className="text-white/80 text-[11px] truncate">sent {e.giftName ?? "a gift"}</span>
+        {lane.coins > 0 && <CoinAmount coins={lane.coins} className="text-xs" />}
       </span>
       <span className="ml-1">
         <GiftIcon event={e} size={34} />
@@ -304,8 +318,8 @@ function FullScreenEffect({ event, onDone, onVideoFail }: { event: GiftFxEvent; 
           {legendary && <Particles emoji={event.giftEmoji ?? "🎁"} count={8} spread={220} />}
         </div>
       )}
-      {legendary && (!video || started) && (
-        <div className="absolute top-[14%] inset-x-0 flex justify-center" style={{ animation: `gift-card-in ${ms}ms ease-out both` }}>
+      {(!video || started) && (
+        <div className="absolute top-[20%] inset-x-0 flex justify-center" style={{ animation: `gift-card-in ${ms}ms ease-out both` }}>
           <div className="flex items-center gap-3 rounded-2xl px-4 py-2 bg-gradient-to-r from-amber-400/90 via-pink-500/90 to-violet-600/90 shadow-lg">
             {event.avatarUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -313,9 +327,12 @@ function FullScreenEffect({ event, onDone, onVideoFail }: { event: GiftFxEvent; 
             ) : (
               <span className="w-10 h-10 rounded-full bg-white/30 flex items-center justify-center font-bold text-white">{event.username.slice(0, 1).toUpperCase()}</span>
             )}
-            <span className="text-white text-sm font-bold drop-shadow">
-              {event.username} sent {event.giftName ?? "a gift"}
-              {(event.quantity ?? 1) > 1 ? ` x${event.quantity}` : ""}
+            <span className="flex flex-col items-start gap-1 text-white text-sm font-bold drop-shadow">
+              <span>
+                {event.username} sent {event.giftName ?? "a gift"}
+                {(event.quantity ?? 1) > 1 ? ` x${event.quantity}` : ""}
+              </span>
+              {(event.giftCoins ?? 0) > 0 && <CoinAmount coins={event.giftCoins!} className="rounded-full bg-black/50 px-2 py-0.5" />}
             </span>
           </div>
         </div>

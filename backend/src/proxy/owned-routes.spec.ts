@@ -47,6 +47,7 @@ describe('isOwnedRoute', () => {
     ['DELETE', '/api/live/live1/join'],
     ['GET', '/api/live/live1/rtc'],
     ['GET', '/api/live/live1/stage'],
+    ['GET', '/api/live/live1/gifts'],
     ['POST', '/api/live/live1/gifts'],
     ['GET', '/api/wallet/transactions'],
     ['GET', '/api/analytics/overview'],

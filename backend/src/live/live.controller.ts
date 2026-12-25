@@ -16,6 +16,7 @@ import {
   getPinnedMessage,
   pushLiveEvent,
 } from '../core/live-chat.js';
+import { liveGiftSummary } from '../core/live-gifts.js';
 import { logLiveEvent } from '../core/live-events.js';
 import { matchesKeywordFilter } from '../core/ranking.js';
 import { checkPost, blockedMessage } from '../core/moderation.js';
@@ -281,6 +282,17 @@ export class LiveController {
     };
   }
 
+  // The host's own view of what this LIVE has earned: totals, top gifters and
+  // the latest gifts with who sent them.
+  @Get(':id/gifts')
+  async giftSummary(@Req() req: Request, @Param('id') id: string) {
+    const user = await requireUser(req);
+    const stream = await prisma.liveStream.findUnique({ where: { id }, select: { userId: true } });
+    if (!stream) apiError('Live stream not found', 404);
+    if (stream.userId !== user.id) apiError('Only the host can see this', 403);
+    return liveGiftSummary(id);
+  }
+
   // requestId: made once per tap, so a retried request never charges twice.
   @Post(':id/gifts')
   async gift(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Param('id') id: string, @Body() body: unknown) {
@@ -346,6 +358,7 @@ export class LiveController {
         avatarUrl: user.avatarUrl,
         ...giftEventFields(gift),
         quantity: parsed.data.quantity,
+        giftCoins: totalCost,
       });
       logLiveEvent(stream.id, 'LIVE_GIFT', user.id, { giftId: gift.id, quantity: parsed.data.quantity, coinAmount: totalCost });
       res.status(201);

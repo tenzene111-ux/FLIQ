@@ -266,6 +266,7 @@ class LiveChatEvent {
     this.giftSoundUrl,
     this.giftIconUrl,
     this.quantity = 1,
+    this.giftCoins,
     this.createdAt,
   });
 
@@ -285,6 +286,7 @@ class LiveChatEvent {
     giftSoundUrl: j['giftSoundUrl'] as String?,
     giftIconUrl: j['giftIconUrl'] as String?,
     quantity: (j['quantity'] as num?)?.toInt() ?? 1,
+    giftCoins: (j['giftCoins'] as num?)?.toInt(),
     createdAt: j['createdAt'] is num
         ? DateTime.fromMillisecondsSinceEpoch((j['createdAt'] as num).toInt())
         : null,
@@ -307,7 +309,77 @@ class LiveChatEvent {
   final String? giftSoundUrl;
   final String? giftIconUrl;
   final int quantity;
+
+  /// Coins the sender paid for the whole gift.
+  final int? giftCoins;
   final DateTime? createdAt;
+}
+
+/// One gift the host received in a LIVE.
+class ReceivedGift {
+  ReceivedGift({
+    required this.user,
+    required this.giftName,
+    required this.giftEmoji,
+    required this.quantity,
+    required this.coins,
+    required this.createdAt,
+  });
+
+  factory ReceivedGift.fromJson(Map<String, dynamic> j) {
+    final gift = (j['gift'] as Map).cast<String, dynamic>();
+    return ReceivedGift(
+      user: FliqUser.fromJson((j['user'] as Map).cast<String, dynamic>()),
+      giftName: (gift['name'] as String?) ?? 'a gift',
+      giftEmoji: (gift['emoji'] as String?) ?? '🎁',
+      quantity: (j['quantity'] as num?)?.toInt() ?? 1,
+      coins: (j['coins'] as num?)?.toInt() ?? 0,
+      createdAt: DateTime.parse(j['createdAt'] as String).toLocal(),
+    );
+  }
+
+  final FliqUser user;
+  final String giftName;
+  final String giftEmoji;
+  final int quantity;
+  final int coins;
+  final DateTime createdAt;
+}
+
+/// Everything a host received in one LIVE. Only the host can load it.
+class LiveGiftSummary {
+  LiveGiftSummary({
+    required this.coins,
+    required this.diamonds,
+    required this.giftCount,
+    required this.topGifters,
+    required this.gifts,
+  });
+
+  factory LiveGiftSummary.fromJson(Map<String, dynamic> j) => LiveGiftSummary(
+    coins: (j['coins'] as num?)?.toInt() ?? 0,
+    diamonds: (j['diamonds'] as num?)?.toInt() ?? 0,
+    giftCount: (j['giftCount'] as num?)?.toInt() ?? 0,
+    topGifters: ((j['topGifters'] as List?) ?? const [])
+        .map(
+          (g) => (
+            user: FliqUser.fromJson(
+              ((g as Map)['user'] as Map).cast<String, dynamic>(),
+            ),
+            coins: (g['coins'] as num?)?.toInt() ?? 0,
+          ),
+        )
+        .toList(),
+    gifts: ((j['gifts'] as List?) ?? const [])
+        .map((g) => ReceivedGift.fromJson((g as Map).cast<String, dynamic>()))
+        .toList(),
+  );
+
+  final int coins;
+  final int diamonds;
+  final int giftCount;
+  final List<({FliqUser user, int coins})> topGifters;
+  final List<ReceivedGift> gifts;
 }
 
 class GiftItem {
