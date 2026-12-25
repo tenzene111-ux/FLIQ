@@ -1,10 +1,22 @@
 // Transparent gift videos for large and legendary gifts. MP4s can't carry
 // transparency, so the file holds two pictures side by side: the gift itself
-// (720 x 1280) on the left, and its transparency at half size at the top
-// right. scripts/gift-video.mjs makes them; GiftVideo.tsx and the app's
+// (864 x 1536) on the left, and its transparency at half size at the top
+// right. Players only rely on those proportions, so older, smaller files
+// (720 x 1280) still play. scripts/gift-video.mjs makes them; GiftVideo.tsx and the app's
 // gift_video.dart play them.
 
-export const GIFT_VIDEO = { width: 1080, height: 1280 } as const;
+/** As big as a phone that stops at Full HD video can decode (H.264 level 4.1). */
+export const GIFT_VIDEO = { width: 1296, height: 1536 } as const;
+/** What gift files were before; still accepted. */
+export const OLD_GIFT_VIDEO = { width: 1080, height: 1280 } as const;
+/** The biggest gift video. Viewers download it during the LIVE. */
+export const GIFT_VIDEO_MAX_BYTES = 9.5 * 1024 * 1024;
+/** Vercel refuses requests over 4.5 MB, so bigger files are sent in parts of this size. */
+export const GIFT_PART_BYTES = 4 * 1024 * 1024;
+
+export function isGiftVideoSize(size: { width: number; height: number } | null) {
+  return [GIFT_VIDEO, OLD_GIFT_VIDEO].some((s) => size?.width === s.width && size.height === s.height);
+}
 /** The longest a gift video may hold the screen, loading included. */
 export const GIFT_VIDEO_LIMIT_MS = 20_000;
 

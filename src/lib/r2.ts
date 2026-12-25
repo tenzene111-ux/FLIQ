@@ -114,9 +114,18 @@ export async function deleteR2Upload(url: string) {
     .catch(() => undefined);
 }
 
-/** Server-side upload (avatars, covers and the like). */
-export async function putToR2(buffer: Buffer, opts: { folder: string; ext: string; contentType: string }) {
-  const key = `${opts.folder}/${nanoid(12)}.${opts.ext}`;
+/** Reads an object back through the API, or null if it isn't there. */
+export async function getFromR2(key: string): Promise<Buffer | null> {
+  const signed = await aws().sign(objectUrl(key), { method: "GET" });
+  const res = await fetch(signed.url, { headers: signed.headers, cache: "no-store" });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`R2 read failed (${res.status})`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+/** Server-side upload (avatars, covers and the like). `name` replaces the random file name. */
+export async function putToR2(buffer: Buffer, opts: { folder: string; ext: string; contentType: string; name?: string }) {
+  const key = `${opts.folder}/${opts.name ?? nanoid(12)}.${opts.ext}`;
   const headers = { "Content-Type": opts.contentType };
   // Signed first, then sent with a plain fetch: aws().fetch passes a Request,
   // and Next.js then sends its body without a Content-Length, which R2 refuses (411).

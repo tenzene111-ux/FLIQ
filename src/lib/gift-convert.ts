@@ -1,4 +1,4 @@
-import { GIFT_VIDEO } from "@/lib/gift-video";
+import { GIFT_VIDEO, GIFT_VIDEO_MAX_BYTES, isGiftVideoSize } from "@/lib/gift-video";
 
 // Turns an ordinary video on a black background, such as one straight from an
 // AI video tool, into a transparent gift video (format: gift-video.ts). Runs
@@ -15,11 +15,11 @@ import { GIFT_VIDEO } from "@/lib/gift-video";
 //  3. Draw and encode the picture and its transparency side by side, and copy
 //     the sound across.
 
-const WIDTH = 720; // the gift's picture; its transparency is drawn at half size
-const HEIGHT = 1280;
-const SAFE_WIDTH = 580; // what a very tall phone still shows of the 720
+const WIDTH = 864; // the gift's picture; its transparency is drawn at half size
+const HEIGHT = 1536;
+const SAFE_WIDTH = 696; // what a very tall phone still shows of the 864
 const MAX_SECONDS = 15;
-const MAX_BYTES = 3.9 * 1024 * 1024; // uploads stop at 4 MB
+const MAX_BITRATE = 8_000_000; // Chrome uses about 80% of it; more would stall on slower phones
 const MODEL_SIZE = 320; // as in gift-finder.worker.ts
 
 export class GiftConvertError extends Error {}
@@ -263,7 +263,7 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
   const h = await track.getDisplayHeight();
   const start = await track.getFirstTimestamp();
   const seconds = (await track.computeDuration()) - start;
-  if (w === GIFT_VIDEO.width && h === GIFT_VIDEO.height) return { file, seconds, covered: 0 };
+  if (isGiftVideoSize({ width: w, height: h })) return { file, seconds, covered: 0 };
   if (!(await track.canDecode()) || !(await mb.canEncodeVideo("avc", { width: GIFT_VIDEO.width, height: GIFT_VIDEO.height }))) {
     throw new GiftConvertError("This browser can't convert videos. Use Chrome on a computer.");
   }
@@ -332,7 +332,7 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
   // 3. Draw and encode; again with fewer bits if the file comes out too big.
   const audio = await input.getPrimaryAudioTrack();
   const copyAudio = audio && (await audio.getCodec()) === "aac" ? audio : null;
-  let bits = Math.min(8_000_000, (MAX_BYTES * 8 * 0.88) / seconds - (copyAudio ? 200_000 : 0));
+  let bits = Math.min(MAX_BITRATE, (GIFT_VIDEO_MAX_BYTES * 8 * 0.88) / seconds - (copyAudio ? 200_000 : 0));
   for (let attempt = 0; attempt < 4; attempt++, bits *= 0.75) {
     const out = canvas2d(GIFT_VIDEO.width, GIFT_VIDEO.height);
     const alpha = canvas2d(WIDTH / 2, HEIGHT / 2);
@@ -341,7 +341,7 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
     const matteData = matte.ctx.createImageData(aw, ah);
     const target = new mb.BufferTarget();
     const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }), target });
-    const picture = new mb.CanvasSource(out.canvas, { codec: "avc", bitrate: Math.round(bits), keyFrameInterval: 2 });
+    const picture = new mb.CanvasSource(out.canvas, { codec: "avc", bitrate: Math.round(bits), keyFrameInterval: 5, bitrateMode: "constant" });
     output.addVideoTrack(picture);
     const sound = copyAudio ? new mb.EncodedAudioPacketSource("aac") : null;
     if (sound) output.addAudioTrack(sound);
@@ -374,7 +374,7 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
         ctx.fillStyle = "#000";
         ctx.fillRect(0, 0, WIDTH * k, HEIGHT * k);
         ctx.drawImage(source, box[0] * k, box[1] * k, box[2] * k, box[3] * k);
-        if (wide) fadeEdges(ctx, box[0] * k, box[1] * k, box[2] * k, box[3] * k, 60 * k);
+        if (wide) fadeEdges(ctx, box[0] * k, box[1] * k, box[2] * k, box[3] * k, 72 * k);
         if (hide > 0) {
           ctx.fillStyle = `rgba(0,0,0,${hide})`;
           ctx.fillRect(0, 0, WIDTH * k, HEIGHT * k);
@@ -405,10 +405,10 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
     picture.close();
     await output.finalize();
     const buffer = target.buffer;
-    if (buffer && buffer.byteLength <= MAX_BYTES) {
+    if (buffer && buffer.byteLength <= GIFT_VIDEO_MAX_BYTES) {
       onProgress(1);
       return { file: new File([buffer], file.name.replace(/\.[^.]*$/, "") + "-gift.mp4", { type: "video/mp4" }), seconds, covered };
     }
   }
-  throw new GiftConvertError("The gift came out over 4 MB. Try a shorter video.");
+  throw new GiftConvertError("The gift came out too big. Try a shorter video.");
 }

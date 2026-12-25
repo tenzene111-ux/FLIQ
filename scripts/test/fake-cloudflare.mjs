@@ -91,6 +91,21 @@ http
       res.writeHead(200, { etag: '"x"' });
       return res.end();
     }
+    if ((req.method === "GET" || req.method === "DELETE") && p.startsWith("/r2/fliq/")) {
+      const auth = String(req.headers.authorization || "");
+      if (!auth.startsWith("AWS4-HMAC-SHA256 Credential=r2key/")) return send(res, 403, { error: "SignatureDoesNotMatch" });
+      const key = p.slice("/r2/fliq/".length);
+      if (req.method === "DELETE") {
+        objects.delete(key);
+        files.delete(key);
+        res.writeHead(204);
+        return res.end();
+      }
+      const f = files.get(key);
+      if (!f) return send(res, 404, { error: "NoSuchKey" });
+      res.writeHead(200, { "content-type": f.type || "application/octet-stream" });
+      return res.end(f.body);
+    }
     if (p === "/_test/webhook") return send(res, 200, { url: webhook });
     if (p.startsWith("/_test/ready/")) {
       const v = videos.get(p.split("/")[3]);

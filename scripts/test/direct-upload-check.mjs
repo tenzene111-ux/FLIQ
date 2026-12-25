@@ -155,6 +155,42 @@ check((await api("/videos", { method: "POST", body: othersPhoto }, other.auth)).
 const service = await json(await post("/admin/services/test", { id: "r2" }));
 check(service.ok === true, `the website can store a file in R2 itself (${service.message ?? service.error})`);
 
+// A gift video too big for one request goes up in parts (Admin → Gifts).
+const box = (type, ...inside) => {
+  const body = Buffer.concat(inside);
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(body.length + 8);
+  head.write(type, 4, "latin1");
+  return Buffer.concat([head, body]);
+};
+const giftVideo = (width, height) => {
+  const tkhd = Buffer.alloc(84);
+  tkhd.writeUInt32BE(width * 65536, 76);
+  tkhd.writeUInt32BE(height * 65536, 80);
+  return Buffer.concat([box("ftyp", Buffer.from("isom0000")), box("moov", box("trak", box("tkhd", tkhd))), box("mdat", Buffer.alloc(5 * 1024 * 1024, 7))]);
+};
+const PART = 4 * 1024 * 1024;
+const sendParts = async (gift, id, skip = -1) => {
+  const parts = Math.ceil(gift.length / PART);
+  for (let i = 0; i < parts; i++) {
+    if (i === skip) continue;
+    const r = await api(`/admin/gifts/upload/parts?id=${id}&part=${i}`, { method: "PUT", body: gift.subarray(i * PART, (i + 1) * PART) });
+    if (!r.ok) return r;
+  }
+  return post("/admin/gifts/upload/parts", { id, parts });
+};
+const gift = giftVideo(1296, 1536);
+const joined = await sendParts(gift, "test-gift-parts-0001");
+const joinedUrl = (await json(joined)).url;
+const back = joinedUrl ? Buffer.from(await (await fetch(joinedUrl)).arrayBuffer()) : Buffer.alloc(0);
+check(joined.ok && back.equals(gift), `a big gift video goes up in parts and comes back whole (${joined.status})`);
+check((await sendParts(giftVideo(1920, 1080), "test-gift-parts-0002")).status === 422, "an ordinary video is refused as a gift");
+check((await sendParts(gift, "test-gift-parts-0003", 1)).status === 409, "a missing part is noticed");
+const leftParts = Object.keys(await json(await fetch(`${CF}/_test/objects`))).filter((k) => k.startsWith("gifts/parts/"));
+check(leftParts.length === 0, "no parts are left behind");
+const notAdmin = await api("/admin/gifts/upload/parts?id=test-gift-parts-0004&part=0", { method: "PUT", body: "x" }, other.auth);
+check(notAdmin.status === 403, "only admins can upload gifts");
+
 if (failed) {
   console.error(`\n${failed} direct upload check(s) failed`);
   process.exit(1);

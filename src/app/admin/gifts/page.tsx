@@ -7,6 +7,7 @@ import { ListRowSkeleton } from "@/components/ui/Skeleton";
 import { toast } from "@/store/toast";
 import { cn, formatCount } from "@/lib/utils";
 import { GIFT_TIERS } from "@/lib/gift-tiers";
+import { GIFT_PART_BYTES } from "@/lib/gift-video";
 import { useGiftFx } from "@/components/live/GiftFx";
 
 interface AdminGift {
@@ -28,6 +29,37 @@ const FIELD: Record<FileKind, "animationUrl" | "soundUrl" | "iconUrl"> = { anima
 const ACCEPT: Record<FileKind, string> = { animation: ".json,.mp4,.mov,.webm,application/json,video/*", sound: ".m4a,.mp3,audio/mp4,audio/mpeg", icon: "image/png,image/webp,image/gif" };
 
 type ReadyVideo = { id: string; file: File; url: string; seconds: number; covered: number; sending: boolean };
+
+/** Sends one file for a gift; big videos go in parts (see upload/parts/route.ts). */
+async function sendGiftFile(kind: FileKind, file: File): Promise<Response> {
+  if (kind === "animation" && file.size > GIFT_PART_BYTES) {
+    const id = crypto.randomUUID();
+    const parts = Math.ceil(file.size / GIFT_PART_BYTES);
+    const sent = await Promise.all(
+      Array.from({ length: parts }, (_, i) =>
+        fetch(`/api/admin/gifts/upload/parts?id=${id}&part=${i}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: file.slice(i * GIFT_PART_BYTES, (i + 1) * GIFT_PART_BYTES),
+        }),
+      ),
+    );
+    const refused = sent.find((r) => !r.ok);
+    if (!refused) {
+      return fetch("/api/admin/gifts/upload/parts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, parts }),
+      });
+    }
+    if (refused.status !== 501) return refused;
+    // This server doesn't store files in R2, so it takes them whole.
+  }
+  const form = new FormData();
+  form.append("kind", kind);
+  form.append("file", file);
+  return fetch("/api/admin/gifts/upload", { method: "POST", body: form });
+}
 
 export default function AdminGiftsPage() {
   const [gifts, setGifts] = useState<AdminGift[] | null>(null);
@@ -110,10 +142,7 @@ export default function AdminGiftsPage() {
 
   /** Sends a file to the storage and puts it on the gift. True when that worked. */
   async function upload(g: AdminGift, kind: FileKind, file: File) {
-    const form = new FormData();
-    form.append("kind", kind);
-    form.append("file", file);
-    const res = await fetch("/api/admin/gifts/upload", { method: "POST", body: form });
+    const res = await sendGiftFile(kind, file);
     const d = await res.json().catch(() => ({}));
     if (!res.ok) {
       toast("error", d.error || "Upload failed");
