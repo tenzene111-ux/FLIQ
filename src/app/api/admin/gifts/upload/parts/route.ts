@@ -12,15 +12,14 @@ export const maxDuration = 60;
 const MAX_PARTS = Math.ceil(GIFT_VIDEO_MAX_BYTES / GIFT_PART_BYTES);
 const ID = /^[A-Za-z0-9-]{16,40}$/;
 const folder = (adminId: string, id: string) => `gifts/parts/${adminId}/${id}`;
-// 501 tells the page to send the file whole instead.
-const usable = () => process.env.STORAGE_PROVIDER === "r2" && isR2Enabled();
 const storageError = (err: unknown) => {
   console.error(err);
   return jsonError(`The file storage didn't take the file: ${err instanceof Error ? err.message.slice(0, 200) : "unknown reason"}`, 502);
 };
 
 export const PUT = withAdmin(async (req, { user }) => {
-  if (!usable()) return jsonError("Uploads in parts need R2", 501);
+  // 501 tells the page to send the file whole instead.
+  if (!isR2Enabled()) return jsonError("Uploads in parts need R2", 501);
   const query = new URL(req.url).searchParams;
   const id = query.get("id") ?? "";
   const part = Number(query.get("part") ?? NaN);
@@ -36,7 +35,8 @@ export const PUT = withAdmin(async (req, { user }) => {
 });
 
 export const POST = withAdmin(async (req, { user }) => {
-  if (!usable()) return jsonError("Uploads in parts need R2", 501);
+  // 501 tells the page to send the file whole instead.
+  if (!isR2Enabled()) return jsonError("Uploads in parts need R2", 501);
   const { id, parts } = ((await req.json().catch(() => null)) ?? {}) as { id?: unknown; parts?: unknown };
   if (typeof id !== "string" || !ID.test(id) || typeof parts !== "number" || !Number.isInteger(parts) || parts < 1 || parts > MAX_PARTS) {
     return jsonError("Bad upload", 422);
