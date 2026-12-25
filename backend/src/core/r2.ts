@@ -117,11 +117,16 @@ export async function deleteR2Upload(url: string) {
 /** Server-side upload (avatars, covers and the like). */
 export async function putToR2(buffer: Buffer, opts: { folder: string; ext: string; contentType: string }) {
   const key = `${opts.folder}/${nanoid(12)}.${opts.ext}`;
-  const res = await aws().fetch(objectUrl(key), {
-    method: "PUT",
-    headers: { "Content-Type": opts.contentType },
-    body: new Uint8Array(buffer),
-  });
-  if (!res.ok) throw new Error(`R2 upload failed (${res.status})`);
+  const headers = { "Content-Type": opts.contentType };
+  // Signed first, then sent with a plain fetch: aws().fetch passes a Request,
+  // and Next.js then sends its body without a Content-Length, which R2 refuses (411).
+  const signed = await aws().sign(objectUrl(key), { method: "PUT", headers });
+  const send = () => fetch(signed.url, { method: "PUT", headers: signed.headers, body: new Uint8Array(buffer), cache: "no-store" });
+  let res = await send();
+  if (res.status >= 500 || res.status === 429) res = await send();
+  if (!res.ok) {
+    const reason = (await res.text().catch(() => "")).match(/<Code>([^<]{1,60})<\/Code>/)?.[1];
+    throw new Error(`R2 upload failed (${res.status}${reason ? ` ${reason}` : ""})`);
+  }
   return { url: r2PublicUrl(key), key };
 }

@@ -83,6 +83,8 @@ http
       if (!urlSigned && !headerSigned) return send(res, 403, { error: "SignatureDoesNotMatch" });
       const [, , bucket, ...key] = p.split("/");
       if (bucket !== "fliq") return send(res, 404, { error: "NoSuchBucket" });
+      // Like R2, refuse a body that comes without its length.
+      if (!req.headers["content-length"]) return send(res, 411, { error: "MissingContentLength" });
       const body = await read(req);
       objects.set(key.join("/"), { type: req.headers["content-type"], size: body.length });
       files.set(key.join("/"), { type: req.headers["content-type"], body });
