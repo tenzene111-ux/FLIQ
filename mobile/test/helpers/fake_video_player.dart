@@ -89,4 +89,8 @@ class FakeVideoPlayer extends VideoPlayerPlatform {
 
   @override
   Future<void> setMixWithOthers(bool mixWithOthers) async {}
+
+  /// Plays a video to its end.
+  void complete(int playerId) =>
+      _events[playerId]!.add(VideoEvent(eventType: VideoEventType.completed));
 }

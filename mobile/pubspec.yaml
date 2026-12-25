@@ -92,6 +92,10 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # Shows transparent gift videos (lib/features/live/gift_video.dart).
+  shaders:
+    - shaders/gift_alpha.frag
+
   # FLIQ's brand font (same as the website), SIL Open Font License (assets/fonts/OFL.txt).
   fonts:
     - family: Outfit

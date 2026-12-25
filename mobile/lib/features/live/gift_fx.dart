@@ -6,6 +6,7 @@ import 'package:lottie/lottie.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../core/models/live.dart';
+import 'gift_video.dart';
 
 /// TikTok-style gift effects for a LIVE room, the same as the website's:
 ///  - every gift slides in at the left with the sender's photo, and repeats
@@ -13,8 +14,9 @@ import '../../core/models/live.dart';
 ///  - medium gifts (tier 2) also pop up over the video;
 ///  - large and legendary gifts (tiers 3 and 4) fill the screen one at a
 ///    time, with sound; legendary ones also show who sent them.
-/// A gift with a Lottie file plays it; without one, a built-in effect for
-/// its tier plays instead.
+/// A gift with a Lottie file plays it, and a large or legendary gift can have
+/// a transparent video instead (gift_video.dart); without a file, a built-in
+/// effect for its tier plays.
 class GiftFxController extends ChangeNotifier {
   GiftFxController({this.reduceMotion = false});
 
@@ -30,6 +32,9 @@ class GiftFxController extends ChangeNotifier {
     2 => const Duration(milliseconds: 2200),
     _ => const Duration(milliseconds: 1500),
   };
+
+  /// The longest a gift video may hold the screen, loading included.
+  static const videoLimit = Duration(seconds: 20);
 
   final List<GiftLane> lanes = [];
   final List<LiveChatEvent> _queue = [];
@@ -77,17 +82,32 @@ class GiftFxController extends ChangeNotifier {
 
   void _showFullScreen(LiveChatEvent e) {
     fullScreen = e;
-    _fullTimer?.cancel();
-    _fullTimer = Timer(
-      durationFor(e.giftTier) + const Duration(milliseconds: 250),
-      () {
-        fullScreen = null;
-        if (_queue.isNotEmpty) {
-          _showFullScreen(_queue.removeAt(0));
-        }
-        _notify();
-      },
+    _endAfter(
+      e,
+      isGiftVideo(e.giftAnimationUrl)
+          ? videoLimit
+          : durationFor(e.giftTier) + const Duration(milliseconds: 250),
     );
+  }
+
+  void _endAfter(LiveChatEvent e, Duration time) {
+    _fullTimer?.cancel();
+    _fullTimer = Timer(time, () => endFullScreen(e));
+  }
+
+  /// [e]'s gift video can't play, so its built-in effect starts now.
+  void videoFailed(LiveChatEvent e) {
+    if (_disposed || !identical(fullScreen, e)) return;
+    _endAfter(e, durationFor(e.giftTier) + const Duration(milliseconds: 250));
+  }
+
+  /// Takes [e] off the screen and plays the next gift waiting.
+  void endFullScreen(LiveChatEvent e) {
+    if (_disposed || !identical(fullScreen, e)) return;
+    _fullTimer?.cancel();
+    fullScreen = null;
+    if (_queue.isNotEmpty) _showFullScreen(_queue.removeAt(0));
+    _notify();
   }
 
   void _expireLater(GiftLane lane) {
@@ -162,7 +182,11 @@ class GiftFxLayer extends StatelessWidget {
                 ),
               ),
               if (full != null)
-                _FullScreenEffect(key: ValueKey(full.id), event: full),
+                _FullScreenEffect(
+                  key: ValueKey(full.id),
+                  event: full,
+                  controller: controller,
+                ),
             ],
           );
         },
@@ -355,9 +379,14 @@ class _MediumEffect extends StatelessWidget {
 }
 
 class _FullScreenEffect extends StatefulWidget {
-  const _FullScreenEffect({super.key, required this.event});
+  const _FullScreenEffect({
+    super.key,
+    required this.event,
+    required this.controller,
+  });
 
   final LiveChatEvent event;
+  final GiftFxController controller;
 
   @override
   State<_FullScreenEffect> createState() => _FullScreenEffectState();
@@ -368,12 +397,31 @@ class _FullScreenEffectState extends State<_FullScreenEffect>
   late final AnimationController _glow = AnimationController(
     vsync: this,
     duration: GiftFxController.durationFor(widget.event.giftTier),
-  )..forward();
+  );
   VideoPlayerController? _sound;
+
+  /// Playing a transparent video, which brings its own light.
+  late bool _video = isGiftVideo(widget.event.giftAnimationUrl);
+  bool _videoStarted = false;
 
   @override
   void initState() {
     super.initState();
+    if (!_video) _startEffect();
+  }
+
+  void _startEffect() {
+    _glow.forward();
+    _playSound();
+  }
+
+  void _videoFailed() {
+    setState(() => _video = false);
+    _startEffect();
+    widget.controller.videoFailed(widget.event);
+  }
+
+  void _playSound() {
     final url = widget.event.giftSoundUrl;
     if (url != null) {
       // video_player plays plain audio files too, so no extra plugin.
@@ -395,6 +443,28 @@ class _FullScreenEffectState extends State<_FullScreenEffect>
     final e = widget.event;
     final legendary = e.giftTier >= 4;
     final duration = GiftFxController.durationFor(e.giftTier);
+    if (_video) {
+      return Stack(
+        key: const Key('gift_fullscreen'),
+        fit: StackFit.expand,
+        children: [
+          GiftVideo(
+            url: e.giftAnimationUrl!,
+            onStart: () {
+              _playSound();
+              setState(() => _videoStarted = true);
+            },
+            onDone: () => widget.controller.endFullScreen(e),
+            onFail: _videoFailed,
+          ),
+          if (legendary && _videoStarted)
+            Align(
+              alignment: const Alignment(0, -0.72),
+              child: _SenderCard(event: e, duration: duration),
+            ),
+        ],
+      );
+    }
     return Stack(
       key: const Key('gift_fullscreen'),
       fit: StackFit.expand,
@@ -432,7 +502,7 @@ class _FullScreenEffectState extends State<_FullScreenEffect>
           },
         ),
         _LottieOrFallback(
-          url: e.giftAnimationUrl,
+          url: isGiftVideo(e.giftAnimationUrl) ? null : e.giftAnimationUrl,
           fit: BoxFit.cover,
           fallback: _BuiltInEffect(
             event: e,
