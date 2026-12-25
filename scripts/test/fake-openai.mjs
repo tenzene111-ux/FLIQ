@@ -15,7 +15,8 @@
 // the words a test hid in the sound as "SAY:<words>|"; no marker = silence)
 // and speaks (/v1/audio/speech returns a few bytes standing in for an MP3).
 // For FLIQ DREAM it writes a small branching storyboard (an idea containing
-// REFUSE gets a refusal, BROKEN gets an unusable answer), "draws" a 1x1 PNG
+// REFUSE gets a refusal, BROKEN gets an unusable answer, CUTOFF is cut off
+// the first time and complete on the retry), "draws" a 1x1 PNG
 // (/v1/images/generations; BLOCKME is refused as unsafe) and answers Gemini's
 // video call (/v1beta/interactions with x-goog-api-key: gm-test) with a few
 // bytes standing in for an MP4. For FLIQ REALM it sets up a small island world
@@ -120,7 +121,8 @@ http
     }
     if (req.method === "POST" && req.url === "/v1/chat/completions" && /You are FLIQ DREAM/.test(json.messages?.[0]?.content ?? "")) {
       calls.stories++;
-      const idea = String(json.messages.at(-1)?.content ?? "");
+      const idea = String(json.messages?.[1]?.content ?? "");
+      const retry = (json.messages?.length ?? 0) > 2;
       const board = {
         title: "The Lantern Fox",
         logline: "A fox with a glowing tail must choose how to save her valley.",
@@ -133,8 +135,14 @@ http
           { key: "s9", title: "Lost", narration: "Never reached.", imagePrompt: "nothing", choices: [], ending: "x" },
         ],
       };
+      // CUTOFF: the first answer is cut off half way (as a real model does when
+      // it runs out of tokens); the retry is complete.
+      if (/CUTOFF/.test(idea) && !retry) {
+        const content = JSON.stringify(board).slice(0, 180);
+        return send(res, 200, { choices: [{ message: { role: "assistant", content }, finish_reason: "length" }], usage: { prompt_tokens: 500, completion_tokens: 1800 } });
+      }
       const content = /REFUSE/.test(idea) ? JSON.stringify({ refuse: "That needs a famous character." }) : /BROKEN/.test(idea) ? "{\"title\": 3}" : JSON.stringify(board);
-      return send(res, 200, { choices: [{ message: { role: "assistant", content } }], usage: { prompt_tokens: 500, completion_tokens: 600 } });
+      return send(res, 200, { choices: [{ message: { role: "assistant", content }, finish_reason: "stop" }], usage: { prompt_tokens: 500, completion_tokens: 600 } });
     }
     if (req.method === "POST" && req.url === "/v1/audio/transcriptions") {
       calls.transcriptions++;

@@ -133,7 +133,9 @@ Reply with JSON only: {"title": "...", "logline": "one sentence", "start": "s1",
 export function validBoard(raw: unknown): Board | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+  // Models sometimes send keys as numbers ("to": 2) or name the link "next".
+  const str = (v: unknown, max: number) =>
+    typeof v === "number" && Number.isFinite(v) ? String(v).slice(0, max) : typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null;
   const title = str(r.title, 80);
   const scenesRaw = Array.isArray(r.scenes) ? r.scenes.slice(0, 7) : [];
   if (!title || scenesRaw.length < 3) return null;
@@ -145,7 +147,10 @@ export function validBoard(raw: unknown): Board | null {
     const narration = str(o.narration, 600);
     if (!key || !t || !narration || scenes.some((x) => x.key === key)) return null;
     const choices = (Array.isArray(o.choices) ? o.choices : [])
-      .map((c) => ({ label: str((c as Record<string, unknown>)?.label, 60), to: str((c as Record<string, unknown>)?.to, 8) }))
+      .map((c) => {
+        const o = (c ?? {}) as Record<string, unknown>;
+        return { label: str(o.label ?? o.text, 60), to: str(o.to ?? o.next ?? o.target, 8) };
+      })
       .filter((c): c is { label: string; to: string } => Boolean(c.label && c.to && c.to !== key))
       .slice(0, 3);
     scenes.push({ key, title: t, narration, imagePrompt: str(o.imagePrompt, 400) ?? narration.slice(0, 300), choices, ending: choices.length ? null : (str(o.ending, 40) ?? "The end") });
@@ -173,7 +178,7 @@ export function validBoard(raw: unknown): Board | null {
   return { title, logline: str(r.logline, 200) ?? "", start, scenes: kept };
 }
 
-async function writeBoard(prompt: string, style: string): Promise<{ board: Board | null; refuse?: string; micros: number }> {
+async function askBoard(messages: { role: string; content: string }[]) {
   const key = process.env.OPENAI_API_KEY;
   if (!key) throw new Error("Story writing isn't set up yet.");
   const res = await fetch(`${openaiBase()}/chat/completions`, {
@@ -181,28 +186,57 @@ async function writeBoard(prompt: string, style: string): Promise<{ board: Board
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
     body: JSON.stringify({
       model: STORY_MODEL(),
-      messages: [
-        { role: "system", content: SYSTEM },
-        { role: "user", content: `Visual style: ${style}.\nIdea: ${prompt}` },
-      ],
+      messages,
       temperature: 0.9,
-      max_tokens: 1800,
+      // A 7-scene board with picture prompts can pass 1,800 tokens, which cut
+      // the JSON off half way. Leave plenty of room.
+      max_tokens: 4000,
       response_format: { type: "json_object" },
     }),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.timeout(90_000),
   });
   if (!res.ok) throw new Error(`Story model answered ${res.status}`);
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+  const data = (await res.json()) as {
+    choices?: { message?: { content?: string }; finish_reason?: string }[];
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
   const micros = Math.ceil((data.usage?.prompt_tokens ?? 0) * 0.15 + (data.usage?.completion_tokens ?? 0) * 0.6);
+  const content = data.choices?.[0]?.message?.content ?? "";
   let parsed: unknown = null;
   try {
-    parsed = JSON.parse(data.choices?.[0]?.message?.content ?? "");
+    parsed = JSON.parse(content);
   } catch {
     parsed = null;
   }
-  const refuse = (parsed as { refuse?: unknown } | null)?.refuse;
-  if (typeof refuse === "string" && refuse.trim()) return { board: null, refuse: refuse.trim().slice(0, 200), micros };
-  return { board: validBoard(parsed), micros };
+  return { parsed, content, micros, cutOff: data.choices?.[0]?.finish_reason === "length" };
+}
+
+async function writeBoard(prompt: string, style: string): Promise<{ board: Board | null; refuse?: string; micros: number }> {
+  const messages = [
+    { role: "system", content: SYSTEM },
+    { role: "user", content: `Visual style: ${style}.\nIdea: ${prompt}` },
+  ];
+  let micros = 0;
+  // One retry: if the first board is cut off or doesn't hold together, ask
+  // again for a shorter one that follows the rules.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const got = await askBoard(messages);
+    micros += got.micros;
+    const refuse = (got.parsed as { refuse?: unknown } | null)?.refuse;
+    if (typeof refuse === "string" && refuse.trim()) return { board: null, refuse: refuse.trim().slice(0, 200), micros };
+    const board = validBoard(got.parsed);
+    if (board) return { board, micros };
+    console.warn(`[dream] storyboard attempt ${attempt + 1} unusable${got.cutOff ? " (cut off)" : ""}: ${got.content.slice(0, 300)}`);
+    messages.push(
+      { role: "assistant", content: got.content.slice(0, 6000) || "{}" },
+      {
+        role: "user",
+        content:
+          "That answer was cut off or broke the rules. Reply again with complete JSON only: 4 or 5 scenes, shorter narration, every choice's \"to\" must be the key of another scene, and at least 2 endings with no choices.",
+      },
+    );
+  }
+  return { board: null, micros };
 }
 
 // ---------- media ----------

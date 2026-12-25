@@ -117,11 +117,13 @@ try {
   check(job.length === 5 && job.every((j) => j.status === "done"), "one story job and one picture job per scene, all done");
   check((await db.dream.findUnique({ where: { code } })).costMicros > 0, "the provider cost is tracked for the spending cap");
 
-  const second = await call(demo, "POST", "", { prompt: "A robot gardener grows a forest on the moon", style: "anime" });
+  const second = await call(demo, "POST", "", { prompt: "CUTOFF A robot gardener grows a forest on the moon", style: "anime" });
   check(second.data.dream?.coinsCharged === 15 && (await wallet(D)) === 985, "the next illustrated dream costs 15 coins");
   const refused = await call(demo, "POST", "", { prompt: "REFUSE this idea about a dragon who sings" });
   check((await wallet(D)) === 970, "coins are taken when it's queued");
   await drain();
+  const cut = (await call(demo, "GET", `/${second.data.dream.code}`)).data.dream;
+  check(cut?.status === "ready" && cut.scenes?.length >= 3, "a story cut off half way is asked for again and comes out whole");
   const r = (await call(demo, "GET", `/${refused.data.dream.code}`)).data.dream;
   check(r?.status === "blocked" && /famous character/.test(r.error) && (await wallet(D)) === 985, "a story the model refuses is blocked and refunded");
   const blockedPic = await call(demo, "POST", "", { prompt: "BLOCKPIC a fox in a strange storm over the sea", media: "images" });
