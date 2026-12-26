@@ -21,6 +21,8 @@ import '../feed/video_grid.dart';
 import '../feed/video_pager_screen.dart';
 import '../creator/creator_screen.dart';
 import '../create/post_queue.dart';
+import '../create/scheduled_posts_screen.dart';
+import '../playlists/playlists.dart';
 import '../future/profile_capsules.dart';
 import '../portals/profile_portals.dart';
 import '../events/profile_events.dart';
@@ -62,6 +64,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   late String _tab = widget.initialTab;
   bool _tabLoading = false;
 
+  /// Counts reloads, so the playlists reload too.
+  int _loads = 0;
+
   StreamSubscription<PostEvent>? _posts;
 
   @override
@@ -95,6 +100,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _profile = results[0] as FliqProfile;
         _videos = results[1] as List<FliqVideo>;
         _error = null;
+        _loads++;
       });
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
@@ -191,7 +197,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  void _openVideo(int i) => openVideoPager(context, _videos, i);
+  /// Your own profile reloads afterwards: a post may have been deleted,
+  /// pinned or moved to a playlist.
+  Future<void> _openVideo(int i) async {
+    await openVideoPager(context, _videos, i);
+    if (mounted && (_profile?.isOwn ?? false)) await _load();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -499,6 +510,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
         ),
+        if (_tab == 'videos')
+          SliverToBoxAdapter(
+            child: ProfilePlaylists(
+              username: p.user.username,
+              isOwn: p.isOwn,
+              version: _loads,
+            ),
+          ),
+        if (_tab == 'drafts')
+          SliverToBoxAdapter(
+            child: ListTile(
+              key: const Key('open_scheduled'),
+              leading: const Icon(Icons.schedule_rounded),
+              title: const Text('Scheduled posts'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ScheduledPostsScreen(),
+                ),
+              ),
+            ),
+          ),
         if (_tab == 'saved')
           SliverToBoxAdapter(
             child: ListTile(
@@ -533,7 +566,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           )
         else
-          SliverVideoGrid(videos: _videos, onOpen: _openVideo),
+          SliverVideoGrid(
+            videos: _videos,
+            onOpen: _openVideo,
+            showPinned: _tab == 'videos',
+          ),
       ],
     );
   }

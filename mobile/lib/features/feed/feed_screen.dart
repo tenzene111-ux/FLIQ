@@ -93,6 +93,16 @@ class _FeedScreenState extends State<FeedScreen> {
     }
   }
 
+  /// Auto scroll: on to the next video. False at the end of the feed.
+  bool _next() {
+    if (!_controller.hasClients || _index + 1 >= _videos.length) return false;
+    _controller.nextPage(
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+    );
+    return true;
+  }
+
   void _openSearch() =>
       Navigator.of(context)
           .push(MaterialPageRoute(builder: (_) => const SearchScreen()));
@@ -251,6 +261,7 @@ class _FeedScreenState extends State<FeedScreen> {
           isActive: widget.isVisible && i == _index,
           preload: i == _index + 1,
           preloader: _preloader,
+          onFinished: _next,
         ),
       ),
     );

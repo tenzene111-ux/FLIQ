@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { finishDirectUpload, isStreamEnabled, ownStreamVideo, sendToStream } from "@/lib/video-stream";
 import { isOwnR2Upload } from "@/lib/r2";
 import { afterPublish } from "@/lib/publish";
+import { parseScheduleTime } from "@/lib/scheduled-posts";
 import { checkPost, autoReport, moderateNewPost, blockedMessage } from "@/lib/moderation";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { getStorage, MAX_VIDEO_BYTES, MAX_IMAGE_BYTES, ALLOWED_IMAGE_TYPES } from "@/lib/storage";
@@ -34,7 +35,19 @@ export const POST = withAuth(async (req, { user }) => {
   const cover = form.get("cover") ? String(form.get("cover")) : null;
   // "branch": a CHOICE clip, only shown inside its story (never in feeds or on profiles).
   const requestedStatus = String(form.get("status"));
-  const status = requestedStatus === "draft" ? "draft" : requestedStatus === "branch" ? "branch" : "published";
+  let status = requestedStatus === "draft" ? "draft" : requestedStatus === "branch" ? "branch" : "published";
+  // "Schedule post": the post waits as "scheduled" and goes out by itself
+  // (src/lib/scheduled-posts.ts). If the upload took so long that the time has
+  // passed, it's simply posted now.
+  let scheduledFor: Date | null = null;
+  if (status === "published" && form.get("scheduledFor")) {
+    const at = parseScheduleTime(String(form.get("scheduledFor")));
+    if ("error" in at) return jsonError(at.error, 422);
+    if (at.date.getTime() > Date.now()) {
+      scheduledFor = at.date;
+      status = "scheduled";
+    }
+  }
 
   // Duets, stitches and remixes follow the original's DNA rights: its
   // switches, and whether its creator lets anyone remix, asks first, or not at all.
@@ -171,6 +184,7 @@ export const POST = withAuth(async (req, { user }) => {
       soundId: soundId || undefined,
       // A direct upload waits as "processing" until Stream has encoded it.
       status: streamVideo ? "processing" : status,
+      scheduledFor,
       ...(streamVideo ? { streamUid: streamVideo.uid, publishOnReady: status } : {}),
       duetOfId,
       stitchOfId,

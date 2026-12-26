@@ -13,6 +13,7 @@ import { purgeOldPortalVisits } from './core/portals.js';
 import { runEventTimers } from './core/eventverse.js';
 import { runOpportunityTimers } from './core/opportunity.js';
 import { requeueStuckJobs, runDreamJobs } from './core/dream.js';
+import { publishDuePosts } from './core/scheduled-posts.js';
 import { removeExpiredSpots } from './core/spot.js';
 
 export async function createApp() {
@@ -51,6 +52,11 @@ if (process.env.NODE_ENV !== 'test') {
     Promise.all([deliverDueScheduled(), wipeExpiredMessages(), releaseDueCapsules()]).catch((err) =>
       console.warn('Message timers failed:', err instanceof Error ? err.message : err),
     );
+  }, 30_000).unref();
+
+  // Every 30 seconds: scheduled posts whose time has come go out.
+  setInterval(() => {
+    publishDuePosts().catch((err) => console.warn('Scheduled posts failed:', err instanceof Error ? err.message : err));
   }, 30_000).unref();
 
   // Every minute: add new history to the private search index of people who

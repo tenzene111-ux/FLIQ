@@ -46,6 +46,7 @@ class _PostChip extends StatelessWidget {
     PostPhase.processing => 'Processing…',
     PostPhase.done => switch (job.status) {
       'draft' => 'Saved to drafts',
+      'scheduled' => 'Scheduled',
       'processing' => 'Almost ready',
       _ => 'Posted',
     },

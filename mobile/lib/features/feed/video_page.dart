@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/auth/auth_state.dart';
 import '../../core/data/fliq_api.dart';
+import '../../core/data/posts_api.dart';
 import '../../core/models/caption.dart';
 import '../../core/models/choice.dart';
 import '../../core/models/comment.dart';
@@ -36,6 +38,7 @@ import 'share_sheet.dart';
 import 'video_preloader.dart';
 import '../portals/my_portals_screen.dart';
 import '../portals/video_portals.dart';
+import '../playlists/playlists.dart';
 
 /// Sound on or off for every video in the app (the speaker button).
 final feedMuted = ValueNotifier<bool>(false);
@@ -47,6 +50,9 @@ final feedSpeed = ValueNotifier<double>(1);
 /// A tap anywhere brings them back.
 final feedClean = ValueNotifier<bool>(false);
 
+/// "Auto scroll": when a video ends, the next one plays by itself.
+final feedAutoScroll = ValueNotifier<bool>(false);
+
 /// One full-screen post: the looping video (or photo carousel) with the
 /// like / comment / share rail and caption on top.
 class VideoPage extends StatefulWidget {
@@ -56,6 +62,7 @@ class VideoPage extends StatefulWidget {
     required this.isActive,
     this.preload = false,
     this.preloader,
+    this.onFinished,
   });
 
   final FliqVideo video;
@@ -64,6 +71,11 @@ class VideoPage extends StatefulWidget {
 
   /// Hands over a player the feed already got ready, if it has one.
   final VideoPreloader<VideoPlayerController>? preloader;
+
+  /// Auto scroll calls this when the post ends; it moves on to the next one
+  /// and returns true, or returns false if there isn't one (then this post
+  /// plays again). Null where posts aren't in a swipeable list.
+  final bool Function()? onFinished;
 
   @override
   State<VideoPage> createState() => _VideoPageState();
@@ -85,6 +97,11 @@ class _VideoPageState extends State<VideoPage> {
   bool _choiceEnded = false;
   int _heartSeq = 0;
 
+  // Auto scroll: the end was dealt with, and the photo slideshow.
+  bool _endHandled = false;
+  Timer? _slideshow;
+  final _photoPages = PageController();
+
   // Watch tracking for the For You feed: total seconds watched (loops count).
   DateTime? _activeSince;
   Duration _lastPosition = Duration.zero;
@@ -100,6 +117,7 @@ class _VideoPageState extends State<VideoPage> {
     feedMuted.addListener(_onSoundChanged);
     feedSpeed.addListener(_onSoundChanged);
     feedClean.addListener(_onCleanChanged);
+    feedAutoScroll.addListener(_onAutoScrollChanged);
     _sync();
   }
 
@@ -115,6 +133,9 @@ class _VideoPageState extends State<VideoPage> {
     feedMuted.removeListener(_onSoundChanged);
     feedSpeed.removeListener(_onSoundChanged);
     feedClean.removeListener(_onCleanChanged);
+    feedAutoScroll.removeListener(_onAutoScrollChanged);
+    _slideshow?.cancel();
+    _photoPages.dispose();
     _reportView();
     _player?.removeListener(_onTick);
     _player?.dispose();
@@ -123,6 +144,7 @@ class _VideoPageState extends State<VideoPage> {
 
   Future<void> _sync() async {
     if (v.isPhoto || _failed) {
+      _syncSlideshow();
       if (widget.isActive) {
         _activeSince ??= DateTime.now();
       } else {
@@ -151,8 +173,9 @@ class _VideoPageState extends State<VideoPage> {
       return;
     }
     if (!mounted || _player != null) return p.dispose();
-    // An interactive story stops at the end for its choices instead of looping.
-    if (v.choiceCount > 0) await p.setLooping(false);
+    // An interactive story stops at the end for its choices instead of
+    // looping, and auto scroll goes on to the next video.
+    if (v.choiceCount > 0 || _autoScrolls) await p.setLooping(false);
     if (!mounted) return p.dispose();
     p.addListener(_onTick);
     await _applySound(p);
@@ -166,6 +189,53 @@ class _VideoPageState extends State<VideoPage> {
     if (p == null) return;
     await p.setVolume(feedMuted.value ? 0 : 1);
     await p.setPlaybackSpeed(feedSpeed.value);
+  }
+
+  /// Auto scroll is on and there's a list to move through. Interactive
+  /// stories wait for a choice instead.
+  bool get _autoScrolls =>
+      feedAutoScroll.value && widget.onFinished != null && v.choiceCount == 0;
+
+  void _onAutoScrollChanged() {
+    if (v.isPhoto) return _syncSlideshow();
+    if (v.choiceCount == 0) _player?.setLooping(!_autoScrolls);
+  }
+
+  /// Nothing (comments, a menu, another page) is open on top of the video.
+  bool get _onTop => ModalRoute.of(context)?.isCurrent ?? true;
+
+  /// Auto scroll: the video ended. Goes on to the next one, or plays again
+  /// while something is open on top or this is the last one.
+  void _checkFinished() {
+    final p = _player;
+    if (p == null || !p.value.isCompleted) {
+      _endHandled = false;
+      return;
+    }
+    if (_endHandled || !widget.isActive || !_autoScrolls || !mounted) return;
+    _endHandled = true;
+    if (_onTop && widget.onFinished!()) return;
+    p.seekTo(Duration.zero);
+    p.play();
+  }
+
+  /// Auto scroll on a photo post: shows each photo for 3 seconds, then goes on.
+  void _syncSlideshow() {
+    _slideshow?.cancel();
+    _slideshow = null;
+    if (!v.isPhoto || !widget.isActive || !_autoScrolls) return;
+    _slideshow = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (!mounted || !_onTop || !_photoPages.hasClients) return;
+      final page = _photoPages.page?.round() ?? 0;
+      if (page + 1 < v.photos.length) {
+        _photoPages.nextPage(
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
+      } else if (!widget.onFinished!() && v.photos.length > 1) {
+        _photoPages.jumpToPage(0);
+      }
+    });
   }
 
   void _onSoundChanged() {
@@ -184,6 +254,7 @@ class _VideoPageState extends State<VideoPage> {
       _watched += delta; // skips the jump back when it loops
     _lastPosition = pos;
     if (v.choiceCount > 0) _checkChoices(pos);
+    _checkFinished();
   }
 
   /// An interactive story: its choices show on the video at the creator's
@@ -402,6 +473,77 @@ class _VideoPageState extends State<VideoPage> {
     }
   }
 
+  /// Your own post: puts it at the top of your profile, or takes it off.
+  Future<void> _togglePin() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      v.isPinned = await _api.togglePin(v.id);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            v.isPinned
+                ? 'Pinned to your profile'
+                : 'Unpinned from your profile',
+          ),
+        ),
+      );
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _publishDraft() async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await _api.publishDraft(v.id);
+      messenger.showSnackBar(const SnackBar(content: Text('Posted to FLIQ!')));
+      _leave();
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  Future<void> _deletePost() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(v.isPhoto ? 'Delete this post?' : 'Delete this video?'),
+        content: const Text("Its likes and comments go too. This can't be undone."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(d).pop(false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: const Key('delete_post_confirm'),
+            onPressed: () => Navigator.of(d).pop(true),
+            child: const Text(
+              'Delete',
+              style: TextStyle(color: Colors.redAccent),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    try {
+      await _api.deleteVideo(v.id);
+      messenger.showSnackBar(const SnackBar(content: Text('Deleted')));
+      _leave();
+    } on ApiException catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  /// Closes the player after its post is gone from this list (the home feed
+  /// just moves on to the next one).
+  void _leave() {
+    if (!mounted) return;
+    final nav = Navigator.of(context);
+    nav.canPop() ? nav.pop() : widget.onFinished?.call();
+  }
+
   /// Playback speed choices at the top of the long-press menu.
   Widget _speedRow(BuildContext sheet) => Padding(
     padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
@@ -459,6 +601,57 @@ class _VideoPageState extends State<VideoPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (!v.isPhoto) _speedRow(sheet),
+              if (widget.onFinished != null)
+                SwitchListTile(
+                  key: const Key('more_auto_scroll'),
+                  secondary: const Icon(Icons.swipe_up_rounded),
+                  title: const Text('Auto scroll'),
+                  subtitle: const Text('Play the next video by itself'),
+                  value: feedAutoScroll.value,
+                  activeThumbColor: Colors.white,
+                  activeTrackColor: FliqColors.magenta,
+                  onChanged: (on) {
+                    Navigator.of(sheet).pop();
+                    feedAutoScroll.value = on;
+                  },
+                ),
+              if (_isOwn && v.status == 'draft')
+                ListTile(
+                  key: const Key('more_post_draft'),
+                  leading: const Icon(Icons.arrow_upward_rounded),
+                  title: const Text('Post now'),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    _publishDraft();
+                  },
+                ),
+              if (_isOwn && v.status == 'published') ...[
+                ListTile(
+                  key: const Key('more_playlist'),
+                  leading: const Icon(Icons.playlist_add_rounded),
+                  title: const Text('Add to playlist'),
+                  subtitle: v.playlist == null
+                      ? null
+                      : Text('In ${v.playlist!.name}'),
+                  onTap: () async {
+                    Navigator.of(sheet).pop();
+                    if (await showAddToPlaylist(context, v) && mounted) {
+                      setState(() {});
+                    }
+                  },
+                ),
+                ListTile(
+                  key: const Key('more_pin'),
+                  leading: const Icon(Icons.push_pin_outlined),
+                  title: Text(
+                    v.isPinned ? 'Unpin from profile' : 'Pin to profile',
+                  ),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    _togglePin();
+                  },
+                ),
+              ],
               ListTile(
                 leading: const Icon(Icons.share_outlined),
                 title: const Text('Share'),
@@ -607,6 +800,22 @@ class _VideoPageState extends State<VideoPage> {
                   );
                 },
               ),
+              if (_isOwn)
+                ListTile(
+                  key: const Key('more_delete'),
+                  leading: const Icon(
+                    Icons.delete_outline,
+                    color: Colors.redAccent,
+                  ),
+                  title: const Text(
+                    'Delete',
+                    style: TextStyle(color: Colors.redAccent),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    _deletePost();
+                  },
+                ),
               if (!_isOwn) ...[
                 ListTile(
                   key: const Key('more_report'),
@@ -890,6 +1099,7 @@ class _VideoPageState extends State<VideoPage> {
   Widget _media() {
     if (v.isPhoto) {
       return PageView(
+        controller: _photoPages,
         children: [for (final url in v.photos) _PhotoSlide(url: url)],
       );
     }
@@ -1292,6 +1502,42 @@ class _VideoPageState extends State<VideoPage> {
                       ),
                     ),
                   ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (v.playlist != null) ...[
+          const SizedBox(height: 6),
+          GestureDetector(
+            key: const Key('caption_playlist'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              _player?.pause();
+              openPlaylist(context, v.playlist!.id, playingId: v.id).then((_) {
+                if (mounted) _sync();
+              });
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.playlist_play_rounded, size: 16),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      'Playlist · ${v.playlist!.name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, size: 16),
                 ],
               ),
             ),

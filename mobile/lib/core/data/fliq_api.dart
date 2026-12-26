@@ -226,10 +226,17 @@ class FliqApi {
     String videoId,
     String text, {
     String? parentId,
+    String? photoUrl,
+    String? sticker,
   }) async {
     final data = await client.post(
       '/videos/$videoId/comments',
-      body: {'text': text, 'parentId': ?parentId},
+      body: {
+        'text': text,
+        'parentId': ?parentId,
+        'photoUrl': ?photoUrl,
+        'sticker': ?sticker,
+      },
     );
     return FliqComment.fromJson(
       (data['comment'] as Map).cast<String, dynamic>(),
