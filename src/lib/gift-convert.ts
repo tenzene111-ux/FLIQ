@@ -312,11 +312,17 @@ export function outlineParts(px: Uint8ClampedArray, w: number, h: number): Uint8
   return Uint8ClampedArray.from(boxBlur(boxBlur(out, w, h, 2), w, h, 2), (v) => v * 255);
 }
 
-/** Averages each frame's outline with its neighbours', so that it doesn't flicker. */
+/** Averages each frame's outline with its neighbours', so that it doesn't flicker, but not across a cut. */
 export function steadyOutlines(outlines: Uint8ClampedArray[], fps: number): Uint8ClampedArray[] {
   const r = Math.max(1, Math.round(fps * 0.12));
+  // An eighth of the frame changing at once is a cut, not movement.
+  const cuts = outlines.map((o, i) => i > 0 && o.reduce((sum, v, k) => sum + Math.abs(v - outlines[i - 1][k]), 0) > o.length * 255 * 0.12);
   return outlines.map((outline, i) => {
-    const near = outlines.slice(Math.max(0, i - r), i + r + 1);
+    let from = i;
+    let to = i;
+    while (from > Math.max(0, i - r) && !cuts[from]) from--;
+    while (to < Math.min(outlines.length - 1, i + r) && !cuts[to + 1]) to++;
+    const near = outlines.slice(from, to + 1);
     return outline.map((_, k) => near.reduce((sum, o) => sum + o[k], 0) / near.length);
   });
 }
