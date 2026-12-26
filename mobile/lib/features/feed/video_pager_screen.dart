@@ -42,6 +42,18 @@ class _VideoPagerState extends State<VideoPager> {
     super.dispose();
   }
 
+  /// Auto scroll: on to the next video. False on the last one.
+  bool _next() {
+    if (!_controller.hasClients || _index + 1 >= widget.videos.length) {
+      return false;
+    }
+    _controller.nextPage(
+      duration: const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+    );
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) => PageView.builder(
     controller: _controller,
@@ -52,6 +64,7 @@ class _VideoPagerState extends State<VideoPager> {
       video: widget.videos[i],
       isActive: i == _index,
       preload: i == _index + 1,
+      onFinished: _next,
     ),
   );
 }

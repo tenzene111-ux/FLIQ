@@ -13,7 +13,8 @@ export const GET = withErrorHandling<{ id: string }>(async (_req, { params }) =>
   const viewer = await getCurrentUser();
   const video = await prisma.video.findUnique({ where: { id: params.id }, include: videoInclude(viewer?.id) });
   if (!video || video.status === "removed") return jsonError("This video isn't available", 404);
-  if (video.status === "draft" && video.userId !== viewer?.id) return jsonError("This video isn't available", 404);
+  const waiting = video.status === "draft" || video.status === "scheduled" || video.publishOnReady === "scheduled";
+  if (waiting && video.userId !== viewer?.id) return jsonError("This video isn't available", 404);
   if (video.privacy === "onlyMe" && video.userId !== viewer?.id) return jsonError("This video isn't available", 404);
 
   const followingIds = await getFollowingIdSet(viewer?.id);

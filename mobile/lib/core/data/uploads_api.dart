@@ -24,6 +24,7 @@ class PostOptions {
     this.coverDataUrl,
     this.captions = const [],
     this.location,
+    this.scheduledFor,
   });
 
   final String caption;
@@ -31,6 +32,9 @@ class PostOptions {
   /// A place name shown under the post (tapping it lists videos from there).
   final String? location;
   final String privacy;
+
+  /// Goes out by itself at this time instead of right away.
+  final DateTime? scheduledFor;
   final bool allowComments;
   final bool allowDuet;
   final bool allowStitch;
@@ -68,6 +72,7 @@ class PostOptions {
     coverDataUrl: coverDataUrl ?? this.coverDataUrl,
     captions: captions,
     location: location,
+    scheduledFor: scheduledFor,
   );
 
   Map<String, String> get fields => {
@@ -78,6 +83,8 @@ class PostOptions {
     'allowStitch': '$allowStitch',
     'allowDownload': '$allowDownload',
     'status': draft ? 'draft' : 'published',
+    if (scheduledFor != null && !draft)
+      'scheduledFor': scheduledFor!.toUtc().toIso8601String(),
     if (soundId != null) 'soundId': soundId!,
     if (location != null && location!.trim().isNotEmpty)
       'location': location!.trim(),
@@ -101,7 +108,7 @@ class UploadsApi {
 
   /// Uploads [file] and creates the post. [onProgress] gets 0..1 while the
   /// file uploads; [onProcessing] is called once it waits for Cloudflare.
-  /// Returns the post's status: "published", "draft", or "processing" if
+  /// Returns the post's status: "published", "scheduled", "draft", or "processing" if
   /// Cloudflare is still busy after the wait (it goes live by itself later).
   /// Uploads a clip for a FLIQ CHOICE story. It's posted with status
   /// "branch", so it never shows in feeds or on profiles, only in the story.

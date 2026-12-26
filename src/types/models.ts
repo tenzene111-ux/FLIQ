@@ -75,6 +75,8 @@ export interface CommentDTO {
   videoId: string;
   parentId: string | null;
   text: string;
+  photoUrl?: string | null;
+  sticker?: string | null;
   isDeleted: boolean;
   isPinned: boolean;
   createdAt: string;

@@ -26,6 +26,10 @@ void main() {
   testWidgets(
     'signed-in users land on the feed, can like, comment and open their profile',
     (tester) async {
+    // Tall enough for the profile's rows above its videos.
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
       final server = FakeFliqServer();
       final storage = InMemoryTokenStorage('tok-1');
       await tester.pumpWidget(

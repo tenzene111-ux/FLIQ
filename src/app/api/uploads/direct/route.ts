@@ -23,6 +23,8 @@ const schema = z.discriminatedUnion("kind", [
   }),
   // A story picture or short video, kept in R2 (stories last 24 hours).
   z.object({ kind: z.literal("story"), contentType: z.string() }),
+  // A photo in a comment (then POST the comment with photoUrl).
+  z.object({ kind: z.literal("comment"), contentType: z.string() }),
   // A sound someone uploads for others to use (then POST /api/sounds).
   z.object({ kind: z.literal("sound"), contentType: z.string() }),
   // A photo, video or voice message sent in a chat (then POST the message).
@@ -54,6 +56,13 @@ export const POST = withAuth(async (req, { user }) => {
     }
     const upload = await signImageUpload("stories", user.id, contentType);
     return jsonOk({ ...upload, mediaType: contentType.startsWith("video/") ? "video" : "image" });
+  }
+
+  if (parsed.data.kind === "comment") {
+    const { contentType } = parsed.data;
+    if (!isR2Enabled()) return jsonError("Photo comments are off", 404);
+    if (!ALLOWED_IMAGE_TYPES.includes(contentType)) return jsonError("Unsupported image type", 415);
+    return jsonOk(await signImageUpload("comments", user.id, contentType));
   }
 
   if (parsed.data.kind === "chat") {
