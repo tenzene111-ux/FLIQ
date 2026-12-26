@@ -6,12 +6,14 @@ import { GIFT_VIDEO, GIFT_VIDEO_MAX_BYTES, isGiftVideoSize } from "@/lib/gift-vi
 // in the admin's browser, so there is no upload limit on the original and no
 // server work.
 //
-//  1. Look at every frame: a small model (public/models/u2netp.onnx) finds the
-//     main object, and brightness and colour find small ones flying around it.
-//     Those stay solid; glow, smoke and sparkles become see-through light.
-//     A scene that fills the whole frame for a while stays solid from edge to
-//     edge, and melts away when the video goes to black. A place on black
-//     (a building with trees and a river) stays solid wherever it's lit.
+//  1. Look at every frame. Unless the admin picks another look (GiftLook),
+//     everything inside a smooth outline around the lit parts stays solid, so
+//     nothing dark in the gift gets holes. For the see-through look, a small
+//     model (public/models/u2netp.onnx) finds the main object, and brightness
+//     and colour find small ones flying around it; those stay solid, and glow,
+//     smoke and sparkles become see-through light. A scene that fills the
+//     whole frame for a while stays solid from edge to edge in every look, and
+//     melts away when the video goes to black.
 //  2. Wide videos get a slow zoom that is as close as it can be without
 //     anything solid leaving the part of the screen every phone shows.
 //  3. Draw the picture and its transparency side by side, compress them with
@@ -28,6 +30,13 @@ const PIECE_BITRATE = 30_000_000; // nearly lossless; only x264 sees it
 const PIECE_SECONDS = 2.5;
 const PRESS_LOAD_LIMIT_MS = 180_000; // 35 MB on a slow connection
 const MODEL_SIZE = 320; // as in gift-finder.worker.ts
+
+/**
+ * What stays solid: the `gift` with a soft dark outline, only its bright and
+ * main parts so that light shines `through`, or the whole `video`, black
+ * background and all.
+ */
+export type GiftLook = "gift" | "through" | "video";
 
 export class GiftConvertError extends Error {}
 
@@ -240,31 +249,76 @@ export function solidParts(px: Uint8ClampedArray, w: number, h: number, found: A
   return out;
 }
 
-/**
- * The share of a frame that is dark, detailed scenery (trees, water, roofs)
- * which solidParts leaves see-through. Smooth glow and mist don't count.
- */
-export function lostScenery(px: Uint8ClampedArray, w: number, h: number, solid: Uint8ClampedArray): number {
-  const sw = w >> 1;
-  const sh = h >> 1;
-  const light = new Float32Array(sw * sh);
-  const at = (i: number) => (((i / sw) | 0) * w + (i % sw)) * 2;
-  for (let i = 0; i < light.length; i++) light[i] = Math.max(px[at(i) * 4], px[at(i) * 4 + 1], px[at(i) * 4 + 2]);
-  const smooth = boxBlur(light, sw, sh, 2);
-  const detail = light.map((v, i) => (v > 12 && Math.abs(v - smooth[i]) > 2.5 + v * 0.03 ? 1 : 0));
-  const r = Math.round(Math.min(sw, sh) * 0.045);
-  const detailed = boxBlur(boxBlur(detail, sw, sh, r), sw, sh, r);
-  let lost = 0;
-  for (let i = 0; i < light.length; i++) if (detailed[i] > 0.25 && light[i] > 20 && light[i] < 157 && solid[at(i)] < 153) lost++;
-  return lost / light.length;
+const OUTLINE_WIDTH = 108; // outlines are smooth, so they are drawn small
+
+/** Distance from each pixel to the nearest one in `from`, in pixels, near enough. */
+function distances(from: Uint8Array, w: number, h: number) {
+  const d = new Float32Array(from.length);
+  for (let i = 0; i < d.length; i++) d[i] = from[i] ? 0 : 1e6;
+  const near = (i: number, j: number, step: number) => {
+    if (d[j] + step < d[i]) d[i] = d[j] + step;
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (x) near(i, i - 1, 1);
+      if (y) near(i, i - w, 1);
+      if (x && y) near(i, i - w - 1, Math.SQRT2);
+      if (x < w - 1 && y) near(i, i - w + 1, Math.SQRT2);
+    }
+  }
+  for (let y = h - 1; y >= 0; y--) {
+    for (let x = w - 1; x >= 0; x--) {
+      const i = y * w + x;
+      if (x < w - 1) near(i, i + 1, 1);
+      if (y < h - 1) near(i, i + w, 1);
+      if (x < w - 1 && y < h - 1) near(i, i + w + 1, Math.SQRT2);
+      if (x && y < h - 1) near(i, i + w - 1, Math.SQRT2);
+    }
+  }
+  return d;
 }
 
-/** For keeping scenery: how solid each pixel is, 0 to 1, by how lit it and what's right next to it are. */
-function sceneryParts(px: Uint8ClampedArray, w: number, h: number) {
+/**
+ * A smooth, filled outline around everything lit, 0 to 255: the gift can't get
+ * holes, however dark it is inside. Meant for a frame about OUTLINE_WIDTH wide.
+ */
+export function outlineParts(px: Uint8ClampedArray, w: number, h: number): Uint8ClampedArray {
   const light = new Float32Array(w * h);
   for (let i = 0; i < light.length; i++) light[i] = Math.max(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
-  const near = boxBlur(boxBlur(light, w, h, 3), w, h, 3);
-  return near.map((v, i) => ramp(Math.max(v, light[i] * 0.9), 8, 40));
+  const lit = boxBlur(light, w, h, 1).map((v) => (v > 18 ? 1 : 0));
+  const crowd = boxBlur(lit, w, h, 2); // lone sparkles get no outline
+  const size = Math.min(w, h);
+  const gap = Math.round(size * 0.13); // dark gaps up to twice this wide are filled
+  const rim = size * 0.03;
+  const soft = size * 0.045;
+  // Work with a margin that repeats the border, because what the frame cuts off goes on outside it.
+  const m = gap + Math.ceil(rim + soft) + 2;
+  const mw = w + 2 * m;
+  const mh = h + 2 * m;
+  const seed = new Uint8Array(mw * mh);
+  for (let y = 0; y < mh; y++) {
+    const from = Math.min(h - 1, Math.max(0, y - m)) * w;
+    for (let x = 0; x < mw; x++) {
+      const i = from + Math.min(w - 1, Math.max(0, x - m));
+      seed[y * mw + x] = lit[i] && crowd[i] > 0.3 ? 1 : 0;
+    }
+  }
+  // Grow by the gap, then shrink back to just outside the lit parts.
+  const outside = distances(seed, mw, mh).map((d) => (d > gap ? 1 : 0));
+  const depth = distances(Uint8Array.from(outside), mw, mh);
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + x] = ramp(depth[(y + m) * mw + x + m], gap - rim - soft, gap - rim + 1);
+  return Uint8ClampedArray.from(boxBlur(boxBlur(out, w, h, 2), w, h, 2), (v) => v * 255);
+}
+
+/** Averages each frame's outline with its neighbours', so that it doesn't flicker. */
+export function steadyOutlines(outlines: Uint8ClampedArray[], fps: number): Uint8ClampedArray[] {
+  const r = Math.max(1, Math.round(fps * 0.12));
+  return outlines.map((outline, i) => {
+    const near = outlines.slice(Math.max(0, i - r), i + r + 1);
+    return outline.map((_, k) => near.reduce((sum, o) => sum + o[k], 0) / near.length);
+  });
 }
 
 /** How far solid things reach from the middle of the frame, as a share of half its width and height. */
@@ -336,10 +390,9 @@ export type ConvertedGift = {
   file: File;
   seconds: number;
   covered: number;
-  /** Whether dark scenery was kept solid (true) or left see-through like glow (false). */
-  scenery: boolean;
-  /** Makes it again the other way, without looking at the video again. Not for ready-made gift files. */
-  remake?: (scenery: boolean, onProgress: (done: number) => void) => Promise<ConvertedGift>;
+  look: GiftLook;
+  /** Makes it again with another look, without looking at the video again. Not for ready-made gift files. */
+  remake?: (look: GiftLook, onProgress: (done: number) => void) => Promise<ConvertedGift>;
 };
 
 /**
@@ -355,7 +408,7 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
   const h = await track.getDisplayHeight();
   const start = await track.getFirstTimestamp();
   const seconds = (await track.computeDuration()) - start;
-  if (isGiftVideoSize({ width: w, height: h })) return { file, seconds, covered: 0, scenery: false };
+  if (isGiftVideoSize({ width: w, height: h })) return { file, seconds, covered: 0, look: "gift" };
   if (!(await track.canDecode()) || !(await mb.canEncodeVideo("avc", { width: GIFT_VIDEO.width, height: GIFT_VIDEO.height }))) {
     throw new GiftConvertError("This browser can't convert videos. Use Chrome on a computer.");
   }
@@ -395,7 +448,10 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
   const look = canvas2d(aw, ah);
   const solids: Uint8ClampedArray[] = [];
   const border: number[] = [];
-  const lost: number[] = [];
+  const outlines: Uint8ClampedArray[] = [];
+  const tiny = canvas2d(...(w < h ? [OUTLINE_WIDTH, Math.round((OUTLINE_WIDTH * h) / w)] : [Math.round((OUTLINE_WIDTH * w) / h), OUTLINE_WIDTH]) as [number, number]);
+  const { width: tw, height: th } = tiny.canvas;
+  tiny.ctx.imageSmoothingQuality = "high";
   for await (const { canvas } of new mb.CanvasSink(track, { width: aw, height: ah, fit: "fill", poolSize: 2 }).canvases()) {
     look.ctx.drawImage(canvas, 0, 0);
     const px = look.ctx.getImageData(0, 0, aw, ah).data;
@@ -406,38 +462,45 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
     const b = found[Math.min(found.length - 1, (i + 1) >> 1)];
     const solid = solidParts(px, aw, ah, a === b ? a : a.map((v, k) => (v + b[k]) / 2));
     solids.push(solid);
-    if (i % 6 === 0) lost.push(lostScenery(px, aw, ah, solid));
+    tiny.ctx.drawImage(look.canvas, 0, 0, tw, th);
+    outlines.push(outlineParts(tiny.ctx.getImageData(0, 0, tw, th).data, tw, th));
     onProgress(0.6 + Math.min(1, solids.length / total) * 0.15);
     if (solids.length % 4 === 0) await new Promise((r) => setTimeout(r)); // let the page draw
   }
   if (!solids.length) throw new GiftConvertError("That video has no pictures in it");
   const fps = solids.length / seconds;
   const scenes = sceneParts(border, fps);
-  solids.forEach((solid, i) => {
-    const floor = scenes[i] * 255;
-    if (floor) for (let k = 0; k < solid.length; k++) if (solid[k] < floor) solid[k] = floor;
-  });
-  const covered = scenes.filter((s) => s > 0.5).length / fps;
+  const steady = steadyOutlines(outlines, fps);
+  for (const parts of [solids, steady]) {
+    parts.forEach((solid, i) => {
+      const floor = scenes[i] * 255;
+      if (floor) for (let k = 0; k < solid.length; k++) if (solid[k] < floor) solid[k] = floor;
+    });
+  }
+  const covers = {
+    gift: steady.filter((o) => o.reduce((sum, v) => sum + v, 0) > o.length * 255 * 0.92).length / fps,
+    through: scenes.filter((s) => s > 0.5).length / fps,
+    video: seconds,
+  };
 
   // 2. Where the video goes on the tall screen.
   const wide = w / h > 0.7;
   const zooms = wide ? planZoom(solids.map((s) => reach(s, aw, ah)), w, h, fps) : solids.map(() => Math.max(WIDTH / w, HEIGHT / h));
 
-  // 3. Draw every frame, and encode it. `scenery` keeps everything that isn't
-  // close to black solid: right for a place with trees and water, but it puts
-  // dark smudges around the sparkles and glow of a lone object.
-  const make = async (scenery: boolean, onProgress: (done: number) => void): Promise<ConvertedGift> => {
+  // 3. Draw every frame, and encode it.
+  const make = async (kind: GiftLook, onProgress: (done: number) => void): Promise<ConvertedGift> => {
     const out = canvas2d(GIFT_VIDEO.width, GIFT_VIDEO.height);
     const draw = async (add: (at: number, duration: number) => Promise<void>) => {
       const alpha = canvas2d(WIDTH / 2, HEIGHT / 2);
       const light = canvas2d(WIDTH / 2, HEIGHT / 2);
-      const matte = canvas2d(aw, ah);
-      const matteData = matte.ctx.createImageData(aw, ah);
+      const matte = kind === "gift" ? canvas2d(tw, th) : canvas2d(aw, ah);
+      const matteData = matte.ctx.createImageData(matte.canvas.width, matte.canvas.height);
+      const parts = kind === "gift" ? steady : solids;
       let i = 0;
       for await (const { canvas, timestamp, duration } of new mb.CanvasSink(track, { poolSize: 2 }).canvases()) {
-        const solid = solids[Math.min(i, solids.length - 1)];
+        const solid = parts[Math.min(i, parts.length - 1)];
         for (let k = 0; k < solid.length; k++) {
-          matteData.data[k * 4] = matteData.data[k * 4 + 1] = matteData.data[k * 4 + 2] = solid[k];
+          matteData.data[k * 4] = matteData.data[k * 4 + 1] = matteData.data[k * 4 + 2] = kind === "video" ? 255 : solid[k];
           matteData.data[k * 4 + 3] = 255;
         }
         matte.ctx.putImageData(matteData, 0, 0);
@@ -468,10 +531,9 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
         // Transparency = how solid it is, or how much light it gives.
         const glow = light.ctx.getImageData(0, 0, WIDTH / 2, HEIGHT / 2);
         const a = alpha.ctx.getImageData(0, 0, WIDTH / 2, HEIGHT / 2);
-        const dark = scenery ? sceneryParts(glow.data, WIDTH / 2, HEIGHT / 2) : null;
         for (let k = 0; k < a.data.length; k += 4) {
           const max = Math.max(glow.data[k], glow.data[k + 1], glow.data[k + 2]);
-          a.data[k] = a.data[k + 1] = a.data[k + 2] = Math.max(a.data[k], ((max - 10) * 255) / 245, dark ? dark[k >> 2] * 255 : 0);
+          a.data[k] = a.data[k + 1] = a.data[k + 2] = Math.max(a.data[k], ((max - 10) * 255) / 245);
         }
         out.ctx.fillStyle = "#000";
         out.ctx.fillRect(WIDTH, 0, WIDTH / 2, HEIGHT);
@@ -513,8 +575,8 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
       return {
         file: new File([buffer], file.name.replace(/\.[^.]*$/, "") + "-gift.mp4", { type: "video/mp4" }),
         seconds,
-        covered,
-        scenery,
+        covered: covers[kind],
+        look: kind,
         remake: (other, report) => make(other, (done) => report(Math.max(0, (done - 0.75) * 4))),
       };
     };
@@ -592,7 +654,5 @@ export async function convertGiftVideo(file: File, onProgress: (done: number) =>
     }
     throw new GiftConvertError("The gift came out too big. Try a shorter video.");
   };
-  // Full-screen scenes are solid already, so they don't count.
-  const lostShare = lost.reduce((sum, v, i) => sum + (scenes[i * 6] > 0.5 ? 0 : v), 0) / lost.length;
-  return make(lostShare > 0.2, onProgress);
+  return make("gift", onProgress);
 }

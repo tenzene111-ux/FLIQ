@@ -7,7 +7,7 @@ import { ListRowSkeleton } from "@/components/ui/Skeleton";
 import { toast } from "@/store/toast";
 import { cn, formatCount } from "@/lib/utils";
 import { GIFT_TIERS } from "@/lib/gift-tiers";
-import type { ConvertedGift } from "@/lib/gift-convert";
+import type { ConvertedGift, GiftLook } from "@/lib/gift-convert";
 import { GIFT_PART_BYTES } from "@/lib/gift-video";
 import { useGiftFx } from "@/components/live/GiftFx";
 
@@ -28,6 +28,12 @@ interface AdminGift {
 type FileKind = "animation" | "sound" | "icon";
 const FIELD: Record<FileKind, "animationUrl" | "soundUrl" | "iconUrl"> = { animation: "animationUrl", sound: "soundUrl", icon: "iconUrl" };
 const ACCEPT: Record<FileKind, string> = { animation: ".json,.mp4,.mov,.webm,application/json,video/*", sound: ".m4a,.mp3,audio/mp4,audio/mpeg", icon: "image/png,image/webp,image/gif" };
+
+const LOOKS: { look: GiftLook; label: string }[] = [
+  { look: "gift", label: "Whole gift" },
+  { look: "video", label: "Whole video (hides the LIVE)" },
+  { look: "through", label: "See-through" },
+];
 
 type ReadyVideo = ConvertedGift & { id: string; url: string; sending: boolean };
 
@@ -131,12 +137,12 @@ export default function AdminGiftsPage() {
     await upload(g, kind, original);
   }
 
-  /** Makes the waiting video again with its dark scenery solid, or see-through. */
-  async function remakeReady(g: AdminGift, scenery: boolean) {
+  /** Makes the waiting video again with another look. */
+  async function remakeReady(g: AdminGift, look: GiftLook) {
     if (!ready?.remake || ready.sending || converting) return;
     setConverting({ id: g.id, done: 0 });
     try {
-      const made = await ready.remake(scenery, (done) => setConverting({ id: g.id, done }));
+      const made = await ready.remake(look, (done) => setConverting({ id: g.id, done }));
       URL.revokeObjectURL(ready.url);
       const url = URL.createObjectURL(made.file);
       setReady({ id: g.id, url, sending: false, ...made });
@@ -234,7 +240,7 @@ export default function AdminGiftsPage() {
             <div className="flex flex-col gap-3">
               {gifts.map((g) => (
                 <GiftRow key={g.id} gift={g} converting={converting?.id === g.id ? converting.done : null} onSave={(p) => save(g, p)} onUpload={(k, f) => choose(g, k, f)} onPreview={() => preview(g)}
-                  ready={ready?.id === g.id ? { ...ready, onPlay: () => preview(g, ready.url), onUse: () => acceptReady(g), onCancel: dropReady, onScenery: (scenery) => remakeReady(g, scenery) } : null} />
+                  ready={ready?.id === g.id ? { ...ready, onPlay: () => preview(g, ready.url), onUse: () => acceptReady(g), onCancel: dropReady, onLook: (look) => remakeReady(g, look) } : null} />
               ))}
             </div>
           )}
@@ -285,7 +291,7 @@ function GiftRow({
   gift: AdminGift;
   /** How far its video is with converting (0 to 1), or null. */
   converting: number | null;
-  ready: (ReadyVideo & { onPlay: () => void; onUse: () => void; onCancel: () => void; onScenery: (scenery: boolean) => void }) | null;
+  ready: (ReadyVideo & { onPlay: () => void; onUse: () => void; onCancel: () => void; onLook: (look: GiftLook) => void }) | null;
   onSave: (patch: Partial<AdminGift>) => void;
   onUpload: (kind: FileKind, file: File) => void;
   onPreview: () => void;
@@ -359,18 +365,18 @@ function GiftRow({
           {ready.covered >= 0.5 && (
             <p className="mt-1 text-muted">
               {ready.covered > ready.seconds - 1.5
-                ? `It fills the whole screen from start to end, so viewers can't see the LIVE for ${Math.round(ready.seconds)} seconds. To let the LIVE show, end the scene on a pure black background.`
+                ? `It fills the whole screen from start to end, so viewers can't see the LIVE for ${Math.round(ready.seconds)} seconds. ${ready.look === "video" ? "To let the LIVE show, pick another look." : "To let the LIVE show, end the scene on a pure black background."}`
                 : `It fills the whole screen for about ${Math.max(1, Math.round(ready.covered))} of its ${Math.round(ready.seconds)} seconds. The LIVE shows behind it for the rest.`}
             </p>
           )}
           {ready.remake && (
-            <div role="group" aria-label="Dark parts" className="mt-2 flex flex-wrap items-center gap-1 text-xs">
-              <span className="mr-1 text-muted">Dark parts:</span>
-              {[true, false].map((scenery) => (
-                <button key={String(scenery)} aria-pressed={ready.scenery === scenery} disabled={ready.sending || converting !== null}
-                  onClick={() => ready.scenery !== scenery && ready.onScenery(scenery)}
-                  className={cn("rounded-lg px-3 py-1.5 disabled:opacity-60", ready.scenery === scenery ? "bg-white/15 text-white" : "text-muted hover:text-white")}>
-                  {scenery ? "Solid (places, landscapes)" : "See-through (objects, sparkles)"}
+            <div role="group" aria-label="Look" className="mt-2 flex flex-wrap items-center gap-1 text-xs">
+              <span className="mr-1 text-muted">Look:</span>
+              {LOOKS.map(({ look, label }) => (
+                <button key={look} aria-pressed={ready.look === look} disabled={ready.sending || converting !== null}
+                  onClick={() => ready.look !== look && ready.onLook(look)}
+                  className={cn("rounded-lg px-3 py-1.5 disabled:opacity-60", ready.look === look ? "bg-white/15 text-white" : "text-muted hover:text-white")}>
+                  {label}
                 </button>
               ))}
             </div>
