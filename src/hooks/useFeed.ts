@@ -28,14 +28,18 @@ export function useFeed(tab: "foryou" | "following") {
       if (isInitial) setLoading(true);
       setError(false);
       try {
-        const res = await fetch(`/api/videos/feed?tab=${tab}&offset=${offsetRef.current}`, { cache: "no-store" });
+        // Tell the server what's already on screen so the next page never repeats it.
+        const exclude = tab === "foryou" ? [...seenIds.current].slice(-200).join(",") : "";
+        const qs = new URLSearchParams({ tab, offset: String(offsetRef.current) });
+        if (exclude) qs.set("exclude", exclude);
+        const res = await fetch(`/api/videos/feed?${qs}`, { cache: "no-store" });
         if (!res.ok) throw new Error("Failed to load feed");
         const data = await res.json();
         const fresh: VideoDTO[] = (data.videos || []).filter((v: VideoDTO) => !seenIds.current.has(v.id));
         fresh.forEach((v) => seenIds.current.add(v.id));
         setVideos((prev) => (isInitial ? fresh : [...prev, ...fresh]));
         setEmpty(!!data.empty && fresh.length === 0 && isInitial);
-        if (data.nextOffset === null || data.nextOffset === undefined) {
+        if (data.nextOffset === null || data.nextOffset === undefined || (!isInitial && fresh.length === 0)) {
           setHasMore(false);
         } else {
           offsetRef.current = data.nextOffset;

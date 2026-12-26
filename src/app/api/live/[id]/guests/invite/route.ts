@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { logLiveEvent } from "@/lib/live-events";
+import { pushLiveEvent } from "@/lib/live-chat";
 
 const schema = z.object({ username: z.string().min(1) });
 
@@ -31,6 +32,17 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   const existing = await prisma.liveParticipant.findUnique({ where: { liveStreamId_userId: { liveStreamId: stream.id, userId: target.id } } });
   if (existing && (existing.status === "invited" || existing.status === "accepted")) {
     return jsonError("This user already has a pending or active invite", 409);
+  }
+
+  // They asked to join: inviting them puts them straight on stage.
+  if (existing?.status === "requested") {
+    const participant = await prisma.liveParticipant.update({
+      where: { id: existing.id },
+      data: { status: "accepted", joinedAt: new Date(), leftAt: null, mutedByHost: false },
+    });
+    await pushLiveEvent(stream.id, { type: "join", userId: target.id, username: target.username, avatarUrl: target.avatarUrl, text: "joined the stage" });
+    await logLiveEvent(stream.id, "LIVE_GUEST_JOINED", target.id);
+    return jsonOk({ participant }, 201);
   }
 
   const participant = await prisma.liveParticipant.upsert({

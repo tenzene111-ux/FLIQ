@@ -1,6 +1,7 @@
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import { nanoid } from "nanoid";
+import { putToR2 } from "@/lib/r2";
 
 /**
  * Storage abstraction so the rest of the app never talks to a specific
@@ -12,6 +13,7 @@ import { nanoid } from "nanoid";
  * - "vercel-blob": set STORAGE_PROVIDER=vercel-blob and add the Vercel Blob
  *   storage integration to your project (Vercel dashboard → Storage → add
  *   Blob) — it injects BLOB_READ_WRITE_TOKEN automatically, no manual setup.
+ * - "r2": Cloudflare R2 (Phase 4). Needs the R2_* settings in src/lib/r2.ts.
  * - "s3": seam kept for a self-hosted S3-compatible bucket.
  */
 export interface StorageProvider {
@@ -38,6 +40,12 @@ class VercelBlobStorageProvider implements StorageProvider {
   }
 }
 
+class R2StorageProvider implements StorageProvider {
+  upload(buffer: Buffer, opts: { folder: string; ext: string; contentType: string }) {
+    return putToR2(buffer, opts);
+  }
+}
+
 class S3StorageProvider implements StorageProvider {
   async upload(): Promise<{ url: string; key: string }> {
     // Production integration point: install @aws-sdk/client-s3 and PUT the
@@ -53,6 +61,7 @@ class S3StorageProvider implements StorageProvider {
 export function getStorage(): StorageProvider {
   const provider = process.env.STORAGE_PROVIDER || "local";
   if (provider === "vercel-blob") return new VercelBlobStorageProvider();
+  if (provider === "r2") return new R2StorageProvider();
   if (provider === "s3") return new S3StorageProvider();
   return new LocalStorageProvider();
 }
@@ -61,3 +70,14 @@ export const MAX_VIDEO_BYTES = 200 * 1024 * 1024; // 200MB
 export const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15MB
 export const ALLOWED_VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm", "video/x-m4v"];
 export const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+export const MAX_AUDIO_BYTES = 20 * 1024 * 1024; // 20MB
+export const ALLOWED_AUDIO_TYPES = [
+  "audio/mp4",
+  "audio/x-m4a",
+  "audio/aac",
+  "audio/mpeg",
+  "audio/wav",
+  "audio/x-wav",
+  "audio/ogg",
+  "audio/webm",
+];

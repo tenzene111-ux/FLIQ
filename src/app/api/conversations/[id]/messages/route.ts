@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
+import { checkPost, autoReport, blockedMessage } from "@/lib/moderation";
 import { messageInclude, serializeMessage } from "@/lib/serialize";
+import { afterMessageSent, deliverDueScheduled, notExpired, sendRules, wipeExpiredMessages } from "@/lib/messaging";
 
 async function requireParticipant(conversationId: string, userId: string) {
   return prisma.conversationParticipant.findUnique({
@@ -9,18 +11,30 @@ async function requireParticipant(conversationId: string, userId: string) {
   });
 }
 
-export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
+export const GET = withAuth<{ id: string }>(async (req, { user, params }) => {
   const participant = await requireParticipant(params.id, user.id);
   if (!participant) return jsonError("Conversation not found", 404);
 
-  const messages = await prisma.message.findMany({
-    where: { conversationId: params.id },
+  // Catch up on this chat's timers: due scheduled messages go out and
+  // expired ones are wiped.
+  await deliverDueScheduled(params.id);
+  await wipeExpiredMessages(params.id);
+
+  // The newest 200 (oldest first); ?before=<time> loads the ones before that.
+  const before = new URL(req.url).searchParams.get("before");
+  const beforeDate = before ? new Date(before) : null;
+  const newest = await prisma.message.findMany({
+    where: {
+      conversationId: params.id,
+      ...notExpired(),
+      ...(beforeDate && !isNaN(beforeDate.getTime()) ? { createdAt: { lt: beforeDate } } : {}),
+    },
     include: messageInclude(),
-    orderBy: { createdAt: "asc" },
+    orderBy: { createdAt: "desc" },
     take: 200,
   });
 
-  return jsonOk({ messages: messages.map(serializeMessage) });
+  return jsonOk({ messages: newest.reverse().map(serializeMessage), hasMore: newest.length === 200 });
 });
 
 const schema = z.object({
@@ -38,6 +52,20 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   const parsed = schema.safeParse(body);
   if (!parsed.success) return jsonError("Invalid message", 422);
   if (!parsed.data.text?.trim() && !parsed.data.mediaUrl) return jsonError("Message can't be empty", 422);
+  const rules = await sendRules(params.id, participant.role);
+  if (rules.error) return jsonError(rules.error, 403);
+
+  const recentDms = parsed.data.text
+    ? await prisma.message.findMany({
+        where: { senderId: user.id, createdAt: { gte: new Date(Date.now() - 10 * 60_000) } },
+        select: { text: true },
+        take: 30,
+      })
+    : [];
+  const verdict = parsed.data.text
+    ? await checkPost(parsed.data.text, user, recentDms.map((m) => m.text ?? ""))
+    : { verdict: "allow" as const };
+  if (verdict.verdict === "block") return jsonError(blockedMessage(verdict), 422);
 
   // Sending a reply un-marks a pending request for the sender's side.
   if (participant.isRequest) {
@@ -51,15 +79,15 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
       text: parsed.data.text,
       mediaUrl: parsed.data.mediaUrl,
       replyToId: parsed.data.replyToId || null,
+      expiresAt: rules.expiresAt,
     },
     include: messageInclude(),
   });
 
-  await prisma.conversation.update({ where: { id: params.id }, data: { updatedAt: new Date() } });
-  await prisma.conversationParticipant.update({
-    where: { conversationId_userId: { conversationId: params.id, userId: user.id } },
-    data: { lastReadAt: new Date() },
-  });
+  if (verdict.verdict === "review") {
+    await autoReport({ targetType: "message", messageId: message.id, reportedUserId: user.id, verdict });
+  }
+  await afterMessageSent(params.id, user.id);
 
   return jsonOk({ message: serializeMessage(message) }, 201);
 });

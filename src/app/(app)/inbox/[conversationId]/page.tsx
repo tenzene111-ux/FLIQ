@@ -38,6 +38,8 @@ import { ErrorState } from "@/components/ui/ErrorState";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { toast } from "@/store/toast";
 import { useAuthStore } from "@/store/auth";
+import { isRealtimeLive } from "@/lib/realtime-client";
+import { useRealtime } from "@/hooks/useRealtime";
 import { cn, formatTimeAgo, formatCount } from "@/lib/utils";
 
 const REACTION_EMOJIS = ["❤️", "😂", "😮", "😢", "🔥", "👍"];
@@ -123,7 +125,12 @@ export default function ConversationPage({ params }: { params: Promise<{ convers
     loadConvo();
     loadMessages();
     fetch(`/api/conversations/${conversationId}/read`, { method: "POST" }).catch(() => {});
+    // Live updates (Phase 5) reload the moment a message arrives; the poll is
+    // the safety net, and slows right down while the live channel is connected.
+    let lastLoad = Date.now();
     const poll = setInterval(() => {
+      if (isRealtimeLive() && Date.now() - lastLoad < 30000) return;
+      lastLoad = Date.now();
       loadMessages(false);
       loadConvo();
     }, 3500);
@@ -139,6 +146,18 @@ export default function ConversationPage({ params }: { params: Promise<{ convers
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId]);
+
+  useRealtime((e) => {
+    if (e.event === "message" && e.payload.conversationId === conversationId) {
+      loadMessages(e.payload.senderId !== currentUser?.id);
+      if (e.payload.senderId !== currentUser?.id) {
+        setOtherTyping(false);
+        fetch(`/api/conversations/${conversationId}/read`, { method: "POST" }).catch(() => {});
+      }
+    } else if (e.event === "read" && e.payload.conversationId === conversationId) {
+      loadConvo();
+    }
+  });
 
   function pingTyping() {
     fetch(`/api/conversations/${conversationId}/typing`, { method: "POST" }).catch(() => {});

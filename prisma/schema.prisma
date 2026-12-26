@@ -7,8 +7,9 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 // ---------------------------------------------------------------------------
@@ -22,6 +23,7 @@ model User {
   passwordHash      String?
   googleId          String?   @unique
   appleId           String?   @unique
+  authUserId        String?   @unique @db.Uuid // matching Supabase Auth user (src/lib/supabase-auth.ts)
   displayName       String
   bio               String    @default("")
   avatarUrl         String?
@@ -83,6 +85,53 @@ model User {
   giftsSent          GiftTransaction[]         @relation("giftSender")
   giftsReceived      GiftTransaction[]         @relation("giftRecipient")
   coinPurchases      CoinPurchase[]
+  creatorAccount     CreatorAccount?
+  payouts            Payout[]
+  ledgerEntries      LedgerEntry[]
+  pushDevices        PushDevice[]
+  promotions         Promotion[]
+  pollVotes          PollVote[]
+  capsules           TimeCapsule[]             @relation("capsuleOwner")
+  capsuleMemberships CapsuleMember[]           @relation("capsuleMember")
+  capsuleItems       CapsuleItem[]             @relation("capsuleItems")
+  choicePicks        ChoicePick[]
+  choiceProgress     ChoiceProgress[]
+  soundSaves         SoundSave[]
+  remixRequests      RemixRequest[]            @relation("remixRequester")
+  contributions      VideoContributor[]        @relation("contributor")
+  coProjects         CoProject[]               @relation("coProjectOwner")
+  coMemberships      CoProjectMember[]         @relation("coMember")
+  credentials        Credential[]              @relation("credentialHolder")
+  vouchesGiven       CredentialVouch[]         @relation("voucher")
+  proofShares        ProofShare[]
+  memoryItems        MemoryItem[]
+  memorySettings     MemorySettings?
+  agent              Agent?
+  agentChats         AgentConversation[]       @relation("agentVisitor")
+  voiceSettings      VoiceSettings?
+  portals            Portal[]
+  journeys           Journey[]
+  hostedEvents       Event[]
+  eventRegistrations EventRegistration[]
+  opportunities      Opportunity[]
+  oppApplications    OpportunityApplication[]
+  marketProfile      MarketProfile?
+  dreams             Dream[]
+  dreamProgress      DreamProgress[]
+  spots              Spot[]
+  spotFinds          SpotFind[]
+  spotReports        SpotReport[]
+  spotSettings       SpotSettings?
+  mirror             Mirror?
+  realms             Realm[]
+  realmMembers       RealmMember[]
+  realmPlayers       RealmPlayer[]
+  realmScores        RealmScore[]
+  realmEvents        RealmEvent[]
+  realmReports       RealmReport[]
+  proofSettings      ProofSettings?
+  revenueShares      RevenueShare[]
+  copyrightClaims    CopyrightClaim[]          @relation("claimant")
 
   @@index([username])
 }
@@ -110,6 +159,7 @@ model UserSettings {
   reducedMotion      Boolean @default(false)
   theme              String  @default("dark")
   keywordFilters     String  @default("[]") // JSON array of blocked keywords/hashtags
+  commentFilters     String  @default("[]") // JSON array: comments on your videos with these words are hidden
 }
 
 // ---------------------------------------------------------------------------
@@ -169,6 +219,35 @@ model Collection {
   @@index([userId])
 }
 
+// A poll or question sticker on a video (TikTok-style). A poll has 2-4
+// options and keeps a running count per option; a question has none (answers
+// arrive as comments).
+model VideoPoll {
+  id        String   @id @default(cuid())
+  videoId   String   @unique
+  kind      String   @default("poll") // poll | question
+  question  String
+  options   String[]
+  counts    Int[]
+  createdAt DateTime @default(now())
+
+  video Video      @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  votes PollVote[]
+}
+
+model PollVote {
+  id        String   @id @default(cuid())
+  pollId    String
+  userId    String
+  option    Int
+  createdAt DateTime @default(now())
+
+  poll VideoPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  user User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([pollId, userId])
+}
+
 model CollectionItem {
   id           String   @id @default(cuid())
   collectionId String
@@ -199,40 +278,51 @@ model BlockedUser {
 // ---------------------------------------------------------------------------
 
 model Video {
-  id              String    @id @default(cuid())
-  userId          String
-  caption         String    @default("")
-  postType        String    @default("video") // video | photo
-  videoUrl        String?
-  thumbnailUrl    String
-  duration        Int       @default(15) // seconds
-  aspectRatio     String    @default("9:16")
-  privacy         String    @default("everyone") // everyone | followers | onlyMe
-  allowComments   Boolean   @default(true)
-  allowDuet       Boolean   @default(true)
-  allowStitch     Boolean   @default(true)
-  allowDownload   Boolean   @default(true)
-  allowSoundReuse Boolean   @default(true)
-  allowReuse      Boolean   @default(true)
-  captions        String? // JSON array of {start,end,text} segments from speech-to-text, null if not generated
-  location        String?
-  soundId         String?
-  status          String    @default("published") // published | processing | removed | draft
-  isRepostOfId    String?
-  duetOfId        String?
-  stitchOfId      String?
-  isPinned        Boolean   @default(false)
-  pinnedAt        DateTime?
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  id               String    @id @default(cuid())
+  userId           String
+  caption          String    @default("")
+  postType         String    @default("video") // video | photo
+  videoUrl         String?
+  thumbnailUrl     String
+  duration         Int       @default(15) // seconds
+  aspectRatio      String    @default("9:16")
+  privacy          String    @default("everyone") // everyone | followers | onlyMe
+  allowComments    Boolean   @default(true)
+  allowDuet        Boolean   @default(true)
+  allowStitch      Boolean   @default(true)
+  allowDownload    Boolean   @default(true)
+  allowSoundReuse  Boolean   @default(true)
+  allowReuse       Boolean   @default(true)
+  streamUid        String?   @unique // Cloudflare Stream video id, set once the upload is handed off for adaptive (HLS) encoding
+  hlsUrl           String? // adaptive stream playlist, set when Cloudflare Stream finishes encoding; players fall back to videoUrl until then
+  publishOnReady   String? // direct uploads: status to switch to once Cloudflare Stream has encoded the video (status is "processing" until then)
+  captions         String? // JSON array of {start,end,text} segments from speech-to-text, null if not generated
+  location         String?
+  soundId          String?
+  status           String    @default("published") // published | processing | removed | draft | branch (a CHOICE clip, only shown inside its story)
+  isRepostOfId     String?
+  duetOfId         String?
+  stitchOfId       String?
+  // DNA: a remix that reuses another video's footage, and the permission it used.
+  remixOfId        String?
+  remixRequestId   String?   @unique
+  replyToCommentId String? // a video made to answer a comment
+  isPinned         Boolean   @default(false)
+  pinnedAt         DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
-  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  sound            Sound?           @relation(fields: [soundId], references: [id])
-  duetOf           Video?           @relation("VideoDuets", fields: [duetOfId], references: [id], onDelete: SetNull)
-  duets            Video[]          @relation("VideoDuets")
-  stitchOf         Video?           @relation("VideoStitches", fields: [stitchOfId], references: [id], onDelete: SetNull)
-  stitches         Video[]          @relation("VideoStitches")
+  user             User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sound            Sound?             @relation(fields: [soundId], references: [id])
+  duetOf           Video?             @relation("VideoDuets", fields: [duetOfId], references: [id], onDelete: SetNull)
+  duets            Video[]            @relation("VideoDuets")
+  stitchOf         Video?             @relation("VideoStitches", fields: [stitchOfId], references: [id], onDelete: SetNull)
+  stitches         Video[]            @relation("VideoStitches")
+  remixOf          Video?             @relation("VideoRemixes", fields: [remixOfId], references: [id], onDelete: SetNull)
+  remixes          Video[]            @relation("VideoRemixes")
+  replyToComment   Comment?           @relation("CommentVideoReplies", fields: [replyToCommentId], references: [id], onDelete: SetNull)
   photos           PostPhoto[]
+  poll             VideoPoll?
   hashtags         VideoHashtag[]
   views            VideoView[]
   likes            Like[]
@@ -244,12 +334,30 @@ model Video {
   analytics        VideoAnalytics?
   reports          Report[]
   notInterested    NotInterested[]
-  sharedInMessages Message[]        @relation("sharedVideoMessages")
+  sharedInMessages Message[]          @relation("sharedVideoMessages")
   collectionItems  CollectionItem[]
+  promotions       Promotion[]
+  // CHOICE: this video as the start of a branching story, and as a step in one.
+  choiceStory      ChoiceEdge[]       @relation("choiceRoot")
+  choicesOut       ChoiceEdge[]       @relation("choicesOut")
+  choicesIn        ChoiceEdge[]       @relation("choicesIn")
+  choiceScenes     ChoiceScene[]      @relation("choiceSceneStory")
+  choiceSceneOf    ChoiceScene[]      @relation("choiceSceneClip")
+  choiceProgress   ChoiceProgress[]
+  // DNA: rights, credits, remix permissions, claims and earnings.
+  rights           VideoRights?
+  remixRequests    RemixRequest[]     @relation("remixSource")
+  contributors     VideoContributor[]
+  attributions     VideoAttribution[]
+  revenueShares    RevenueShare[]
+  copyrightClaims  CopyrightClaim[]
+  giftTransactions GiftTransaction[]
+  spots            Spot[]
 
   @@index([userId])
   @@index([createdAt])
   @@index([status, createdAt])
+  @@index([replyToCommentId])
 }
 
 model NotInterested {
@@ -312,14 +420,16 @@ model Comment {
   text      String
   isPinned  Boolean  @default(false)
   isDeleted Boolean  @default(false)
+  isHidden  Boolean  @default(false) // hidden by safety checks or repeated reports, pending review
   createdAt DateTime @default(now())
 
-  video   Video         @relation(fields: [videoId], references: [id], onDelete: Cascade)
-  user    User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  parent  Comment?      @relation("replies", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  replies Comment[]     @relation("replies")
-  likes   CommentLike[]
-  reports Report[]
+  video        Video         @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent       Comment?      @relation("replies", fields: [parentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  replies      Comment[]     @relation("replies")
+  videoReplies Video[]       @relation("CommentVideoReplies")
+  likes        CommentLike[]
+  reports      Report[]
 
   @@index([videoId])
   @@index([parentId])
@@ -412,11 +522,25 @@ model Sound {
   ownerId    String?
   createdAt  DateTime @default(now())
 
-  owner            User?     @relation(fields: [ownerId], references: [id])
+  owner            User?       @relation(fields: [ownerId], references: [id])
   videos           Video[]
   sharedInMessages Message[]
+  saves            SoundSave[]
 
   @@index([title])
+}
+
+/// A sound someone added to their Favorites in the sound picker.
+model SoundSave {
+  userId    String
+  soundId   String
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sound Sound @relation(fields: [soundId], references: [id], onDelete: Cascade)
+
+  @@id([userId, soundId])
+  @@index([userId, createdAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -424,25 +548,72 @@ model Sound {
 // ---------------------------------------------------------------------------
 
 model Conversation {
-  id        String   @id @default(cuid())
-  isGroup   Boolean  @default(false)
-  name      String?
-  avatarUrl String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                String   @id @default(cuid())
+  isGroup           Boolean  @default(false)
+  /// A private "Saved Messages" chat with only its owner in it.
+  isSaved           Boolean  @default(false)
+  name              String?
+  avatarUrl         String?
+  /// The message pinned at the top of the chat.
+  pinnedMessageId   String?
+  /// A channel: a group where only the owner and admins post.
+  isChannel         Boolean  @default(false)
+  description       String?
+  /// Messages sent from now on disappear after this many seconds (null = off).
+  autoDeleteSeconds Int?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   participants ConversationParticipant[]
   messages     Message[]
+  calls        Call[]
+  scheduled    ScheduledMessage[]
+}
+
+/// A voice or video call in a one-to-one chat (carried by Agora).
+model Call {
+  id             String    @id @default(cuid())
+  conversationId String
+  callerId       String
+  type           String // voice | video
+  status         String    @default("ringing") // ringing | active | ended | missed | declined
+  createdAt      DateTime  @default(now())
+  answeredAt     DateTime?
+  endedAt        DateTime?
+
+  conversation Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  translations CallTranslation[]
+  captions     CallCaption[]
+
+  @@index([conversationId])
+}
+
+/// A message waiting to be sent at a chosen time.
+model ScheduledMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  text           String
+  sendAt         DateTime
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([sendAt])
+  @@index([conversationId, senderId])
 }
 
 model ConversationParticipant {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   conversationId String
   userId         String
-  role           String   @default("member") // owner | admin | member — group conversations only
-  muted          Boolean  @default(false)
-  lastReadAt     DateTime @default(now())
-  isRequest      Boolean  @default(false)
+  role           String    @default("member") // owner | admin | member — group conversations only
+  muted          Boolean   @default(false)
+  lastReadAt     DateTime  @default(now())
+  isRequest      Boolean   @default(false)
+  /// Set when this person pinned the chat to the top of their inbox.
+  pinnedAt       DateTime?
+  archived       Boolean   @default(false)
 
   conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -452,10 +623,10 @@ model ConversationParticipant {
 }
 
 model Message {
-  id              String   @id @default(cuid())
+  id              String    @id @default(cuid())
   conversationId  String
   senderId        String
-  type            String   @default("text") // text | image | video | audio | gif | post | profile | hashtag | sound | live
+  type            String    @default("text") // text | image | video | audio | gif | post | profile | hashtag | sound | live
   text            String?
   mediaUrl        String?
   replyToId       String?
@@ -464,20 +635,31 @@ model Message {
   sharedHashtagId String?
   sharedSoundId   String?
   sharedLiveId    String?
-  isDeleted       Boolean  @default(false)
-  createdAt       DateTime @default(now())
+  isDeleted       Boolean   @default(false)
+  editedAt        DateTime?
+  /// Who first wrote a forwarded message (their name at forwarding time).
+  forwardedFrom   String?
+  /// The call a "call" message is about.
+  callId          String?
+  /// The chat's auto-delete timer was on: the message disappears at this time.
+  expiresAt       DateTime?
+  /// A "capsule" message: the time capsule that just opened for this chat.
+  capsuleId       String?
+  createdAt       DateTime  @default(now())
 
-  conversation  Conversation      @relation(fields: [conversationId], references: [id], onDelete: Cascade)
-  sender        User              @relation("sender", fields: [senderId], references: [id], onDelete: Cascade)
-  replyTo       Message?          @relation("replies", fields: [replyToId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  replies       Message[]         @relation("replies")
+  conversation  Conversation         @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender        User                 @relation("sender", fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo       Message?             @relation("replies", fields: [replyToId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  replies       Message[]            @relation("replies")
   reactions     MessageReaction[]
+  translations  MessageTranslation[]
   reports       Report[]
-  sharedVideo   Video?            @relation("sharedVideoMessages", fields: [sharedVideoId], references: [id], onDelete: SetNull)
-  sharedUser    User?             @relation("sharedProfileMessages", fields: [sharedUserId], references: [id], onDelete: SetNull)
-  sharedHashtag Hashtag?          @relation(fields: [sharedHashtagId], references: [id], onDelete: SetNull)
-  sharedSound   Sound?            @relation(fields: [sharedSoundId], references: [id], onDelete: SetNull)
-  sharedLive    LiveStream?       @relation(fields: [sharedLiveId], references: [id], onDelete: SetNull)
+  sharedVideo   Video?               @relation("sharedVideoMessages", fields: [sharedVideoId], references: [id], onDelete: SetNull)
+  capsule       TimeCapsule?         @relation(fields: [capsuleId], references: [id], onDelete: SetNull)
+  sharedUser    User?                @relation("sharedProfileMessages", fields: [sharedUserId], references: [id], onDelete: SetNull)
+  sharedHashtag Hashtag?             @relation(fields: [sharedHashtagId], references: [id], onDelete: SetNull)
+  sharedSound   Sound?               @relation(fields: [sharedSoundId], references: [id], onDelete: SetNull)
+  sharedLive    LiveStream?          @relation(fields: [sharedLiveId], references: [id], onDelete: SetNull)
 
   @@index([conversationId])
 }
@@ -503,19 +685,45 @@ model Notification {
   id           String   @id @default(cuid())
   recipientId  String
   actorId      String?
-  type         String // like | comment | follow | follow_request | mention | share | system | live | live_guest_invite
+  type         String // like | comment | follow | follow_request | mention | share | system | live | live_guest_invite | video_reply | capsule | capsule_invite | capsule_collab | capsule_cancelled | capsule_failed
   videoId      String?
   liveStreamId String?
+  capsuleId    String?
+  coProjectId  String? // FLIQ CO-CREATE project (no link, so a deleted project leaves old notes alone)
   commentText  String?
   isRead       Boolean  @default(false)
   createdAt    DateTime @default(now())
 
-  recipient  User        @relation("recipient", fields: [recipientId], references: [id], onDelete: Cascade)
-  actor      User?       @relation("actor", fields: [actorId], references: [id], onDelete: Cascade)
-  video      Video?      @relation(fields: [videoId], references: [id], onDelete: Cascade)
-  liveStream LiveStream? @relation(fields: [liveStreamId], references: [id], onDelete: Cascade)
+  capsule    TimeCapsule? @relation(fields: [capsuleId], references: [id], onDelete: Cascade)
+  recipient  User         @relation("recipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor      User?        @relation("actor", fields: [actorId], references: [id], onDelete: Cascade)
+  video      Video?       @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  liveStream LiveStream?  @relation(fields: [liveStreamId], references: [id], onDelete: Cascade)
 
   @@index([recipientId])
+}
+
+// Phones that get push notifications (Phase 5, Firebase Cloud Messaging).
+model PushDevice {
+  id         String   @id @default(cuid())
+  userId     String
+  token      String   @unique
+  platform   String // android | ios
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// Where the database sends "push this" calls (one row, id "default"). Written
+// by Admin → Services → Push notifications → "Check it works".
+model PushHook {
+  id        String   @id
+  url       String
+  secret    String
+  updatedAt DateTime @updatedAt
 }
 
 // ---------------------------------------------------------------------------
@@ -573,6 +781,10 @@ model LiveStream {
   slowModeSeconds Int       @default(0) // 0 = off; minimum seconds between a viewer's chat messages
   pinnedMessageId String? // ephemeral live-chat event id (chat isn't persisted)
   coinsEarned     Int       @default(0) // aggregate gift earnings during this stream
+  roomType        String    @default("video") // video | audio (voice-only room with seats)
+  videoProvider   String    @default("cloudflare") // cloudflare (browser WHIP/WHEP) | agora (phone app live rooms; channel name = this id)
+  liveInputUid    String? // Cloudflare Stream live input carrying the host's camera (WebRTC); its publish URL is a secret and is never stored
+  whepUrl         String? // public WebRTC playback URL viewers watch
   scheduledFor    DateTime?
   reminderCount   Int       @default(0)
   startedAt       DateTime  @default(now())
@@ -587,6 +799,9 @@ model LiveStream {
   reports          Report[]
   notifications    Notification[]
   reminders        LiveReminder[]
+  pkAsRoomA        PkBattle[]        @relation("pkRoomA")
+  pkAsRoomB        PkBattle[]        @relation("pkRoomB")
+  eventRoom        EventRoom?
 
   @@index([status])
   @@index([scheduledFor])
@@ -597,7 +812,7 @@ model LiveParticipant {
   liveStreamId String
   userId       String
   role         String    @default("co-host") // co-host
-  status       String    @default("invited") // invited | accepted | declined | removed | left
+  status       String    @default("invited") // invited (host asked) | requested (viewer asked) | accepted | declined | left
   mutedByHost  Boolean   @default(false)
   invitedAt    DateTime  @default(now())
   joinedAt     DateTime?
@@ -653,11 +868,18 @@ model LiveReminder {
 // ---------------------------------------------------------------------------
 
 model Gift {
-  id        String   @id @default(cuid())
-  name      String
-  emoji     String
-  coinCost  Int
-  createdAt DateTime @default(now())
+  id           String   @id @default(cuid())
+  name         String
+  emoji        String
+  coinCost     Int
+  // Animation shown when the gift is sent (see src/lib/gift-tiers.ts). All
+  // optional: without files the apps play a built-in effect for the tier.
+  tier         Int? // 1 small .. 4 legendary; null = picked from coinCost
+  animationUrl String? // Lottie .json, or a transparent gift .mp4 (src/lib/gift-video.ts)
+  soundUrl     String? // .m4a/.mp3 played with large and legendary gifts
+  iconUrl      String? // picture in the gift menu; emoji is the fallback
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
 
   transactions GiftTransaction[]
 }
@@ -665,7 +887,8 @@ model Gift {
 model UserWallet {
   id        String   @id @default(cuid())
   userId    String   @unique
-  balance   Int      @default(500) // starter grant on first creation; increases via real Stripe purchases or received gifts
+  balance   Int      @default(0) // coins (new wallets get a starter grant through the ledger): bought, spent on gifts, never cashed out. Every change is mirrored in LedgerEntry
+  diamonds  Int      @default(0) // host earnings from gifts received; cashed out through payouts (see creator-money.ts)
   updatedAt DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -705,22 +928,27 @@ model CoinPurchase {
 }
 
 model GiftTransaction {
-  id           String   @id @default(cuid())
-  senderId     String
-  recipientId  String
-  liveStreamId String?
-  giftId       String
-  quantity     Int      @default(1)
-  coinAmount   Int
-  createdAt    DateTime @default(now())
+  id            String   @id @default(cuid())
+  senderId      String
+  recipientId   String
+  liveStreamId  String?
+  videoId       String? // DNA: a gift sent to a video; its diamonds are split by the video's agreed shares
+  giftId        String
+  quantity      Int      @default(1)
+  coinAmount    Int
+  diamondAmount Int      @default(0) // what the recipient earned from this gift
+  requestId     String?  @unique // sent by the app so a retried or double-tapped gift is only charged once
+  createdAt     DateTime @default(now())
 
   sender     User        @relation("giftSender", fields: [senderId], references: [id], onDelete: Cascade)
   recipient  User        @relation("giftRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
   liveStream LiveStream? @relation(fields: [liveStreamId], references: [id], onDelete: SetNull)
+  video      Video?      @relation(fields: [videoId], references: [id], onDelete: SetNull)
   gift       Gift        @relation(fields: [giftId], references: [id], onDelete: Restrict)
 
   @@index([recipientId])
   @@index([liveStreamId])
+  @@index([videoId])
 }
 
 model CreateEvent {
@@ -742,7 +970,7 @@ model CreateEvent {
 
 model Report {
   id             String    @id @default(cuid())
-  reporterId     String
+  reporterId     String? // null when raised automatically by the safety checks
   reportedUserId String?
   videoId        String?
   commentId      String?
@@ -753,10 +981,13 @@ model Report {
   reason         String // spam | harassment | violence | hate | sexual | dangerous | copyright | scam | other
   details        String?
   status         String    @default("pending") // pending | reviewing | resolved
+  source         String    @default("user") // user | auto
+  severity       Int       @default(1) // 0 low … 3 severe; queue is sorted by this
+  autoAction     String? // what the system already did, e.g. "hidden"
   createdAt      DateTime  @default(now())
   resolvedAt     DateTime?
 
-  reporter     User        @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reporter     User?       @relation("reporter", fields: [reporterId], references: [id], onDelete: Cascade)
   reportedUser User?       @relation("reportedUser", fields: [reportedUserId], references: [id], onDelete: Cascade)
   video        Video?      @relation(fields: [videoId], references: [id], onDelete: Cascade)
   comment      Comment?    @relation(fields: [commentId], references: [id], onDelete: Cascade)
@@ -764,6 +995,8 @@ model Report {
   liveStream   LiveStream? @relation(fields: [liveStreamId], references: [id], onDelete: Cascade)
 
   @@index([status])
+  @@index([videoId])
+  @@index([commentId])
 }
 
 // ---------------------------------------------------------------------------
@@ -799,4 +1032,1590 @@ model VideoAnalytics {
   saves           Int    @default(0)
 
   video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+}
+
+// Creator monetization: joining the program, cashing out gift earnings via
+// Stripe Connect, and paid video promotion.
+model CreatorAccount {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  status          String   @default("active") // active | suspended
+  ageConfirmedAt  DateTime
+  stripeAccountId String?  @unique // Stripe Connect Express account for payouts
+  payoutsEnabled  Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Payout {
+  id               String   @id @default(cuid())
+  userId           String
+  coins            Int      @default(0) // legacy: payouts before diamonds existed
+  diamonds         Int      @default(0)
+  amountCents      Int
+  currency         String   @default("usd")
+  status           String   @default("pending") // pending | paid | failed
+  stripeTransferId String?
+  failureReason    String?
+  createdAt        DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Promotion {
+  id                      String    @id @default(cuid())
+  userId                  String
+  videoId                 String
+  budgetCents             Int
+  currency                String    @default("usd")
+  targetViews             Int
+  deliveredViews          Int       @default(0)
+  status                  String    @default("pending") // pending | active | completed | failed
+  stripeCheckoutSessionId String    @unique
+  createdAt               DateTime  @default(now())
+  activatedAt             DateTime?
+  completedAt             DateTime?
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([videoId])
+}
+
+// ---------------------------------------------------------------------------
+// Money ledger: one row per change to a wallet's coins or diamonds. Rows are
+// only ever added, never edited, so balances can always be explained and
+// audited. See src/lib/ledger.ts.
+// ---------------------------------------------------------------------------
+
+model LedgerEntry {
+  id           String   @id @default(cuid())
+  userId       String
+  currency     String // coins | diamonds
+  amount       Int // positive = credit, negative = debit
+  balanceAfter Int
+  kind         String // opening | starter | purchase | gift_sent | gift_received | payout | payout_reversal | adjustment | ai_question | ai_translation
+  refId        String? // the GiftTransaction, CoinPurchase or Payout this belongs to
+  createdAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([kind, refId, userId, currency])
+  @@index([userId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// PK battles: two live rooms face off for a few minutes. Each host's video
+// is relayed into the other room, and gifts sent in a room during the
+// battle count toward its host's score. See src/lib/pk.ts.
+// ---------------------------------------------------------------------------
+
+model PkBattle {
+  id          String    @id @default(cuid())
+  roomAId     String // the inviting host's LIVE
+  roomBId     String // the invited host's LIVE
+  hostAId     String
+  hostBId     String
+  status      String    @default("invited") // invited | active | ended | declined | cancelled
+  durationSec Int       @default(300)
+  scoreA      Int       @default(0) // coins gifted in room A during the battle
+  scoreB      Int       @default(0)
+  winnerId    String? // null = draw (or not finished)
+  createdAt   DateTime  @default(now())
+  startedAt   DateTime?
+  endsAt      DateTime?
+  endedAt     DateTime?
+
+  roomA LiveStream @relation("pkRoomA", fields: [roomAId], references: [id], onDelete: Cascade)
+  roomB LiveStream @relation("pkRoomB", fields: [roomBId], references: [id], onDelete: Cascade)
+
+  @@index([roomAId, status])
+  @@index([roomBId, status])
+}
+
+// ---------------------------------------------------------------------------
+// FLIQ FUTURE: time capsules that stay locked until a chosen date.
+// Notes and file links are stored encrypted (AES-256-GCM, src/lib/capsules.ts).
+model TimeCapsule {
+  id             String    @id @default(cuid())
+  ownerId        String
+  title          String
+  /// birthday | anniversary | new_year | graduation | wedding | other
+  occasion       String?
+  audience       String    @default("self") // self | people | followers | public
+  unlockAt       DateTime
+  unlockedAt     DateTime?
+  /// Every invited person has been told (or given up on after 5 tries).
+  deliveryDoneAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  owner         User            @relation("capsuleOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members       CapsuleMember[]
+  items         CapsuleItem[]
+  notifications Notification[]
+  messages      Message[]
+
+  @@index([ownerId])
+  @@index([unlockAt, unlockedAt])
+  @@index([unlockedAt, deliveryDoneAt])
+  @@index([audience, unlockAt])
+}
+
+/// Someone invited to a capsule: a recipient sees it when it opens, a
+/// contributor can also add to it until then.
+model CapsuleMember {
+  capsuleId        String
+  userId           String
+  role             String    @default("recipient") // recipient | contributor
+  invitedAt        DateTime  @default(now())
+  openedAt         DateTime?
+  deliveredAt      DateTime?
+  deliveryAttempts Int       @default(0)
+  deliveryError    String?
+
+  capsule TimeCapsule @relation(fields: [capsuleId], references: [id], onDelete: Cascade)
+  user    User        @relation("capsuleMember", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([capsuleId, userId])
+  @@index([userId])
+}
+
+/// One note, photo, video or voice/audio clip sealed in a capsule.
+model CapsuleItem {
+  id        String   @id @default(cuid())
+  capsuleId String
+  addedById String
+  kind      String // text | image | video | audio
+  /// The note text or the file's address, encrypted.
+  bodyEnc   String
+  createdAt DateTime @default(now())
+
+  capsule TimeCapsule @relation(fields: [capsuleId], references: [id], onDelete: Cascade)
+  addedBy User        @relation("capsuleItems", fields: [addedById], references: [id], onDelete: Cascade)
+
+  @@index([capsuleId])
+  @@index([addedById])
+}
+
+/// CHOICE: a choice button at the end of one clip of a branching story that
+/// plays another clip. The story starts at a published video (the root); the
+/// clips after it are the creator's own videos, usually with status "branch".
+model ChoiceEdge {
+  id          String   @id @default(cuid())
+  rootVideoId String
+  fromVideoId String
+  toVideoId   String
+  label       String
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  root  Video        @relation("choiceRoot", fields: [rootVideoId], references: [id], onDelete: Cascade)
+  from  Video        @relation("choicesOut", fields: [fromVideoId], references: [id], onDelete: Cascade)
+  to    Video        @relation("choicesIn", fields: [toVideoId], references: [id], onDelete: Cascade)
+  picks ChoicePick[]
+
+  @@unique([rootVideoId, toVideoId])
+  @@index([fromVideoId])
+  @@index([toVideoId])
+}
+
+/// One viewer's tap on a choice (counted once per viewer).
+model ChoicePick {
+  edgeId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  edge ChoiceEdge @relation(fields: [edgeId], references: [id], onDelete: Cascade)
+  user User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([edgeId, userId])
+  @@index([userId])
+}
+
+/// CHOICE: how one clip of a story behaves. Choices show at [showAt] seconds
+/// (null: when the clip ends). With a [countdown], the viewer has that many
+/// seconds to pick before [defaultToVideoId] (or the first choice) plays. A
+/// clip with no choices is an ending, optionally named by [endingTitle].
+model ChoiceScene {
+  id               String  @id @default(cuid())
+  rootVideoId      String
+  videoId          String
+  showAt           Int?
+  countdown        Int?
+  defaultToVideoId String?
+  endingTitle      String?
+
+  root  Video @relation("choiceSceneStory", fields: [rootVideoId], references: [id], onDelete: Cascade)
+  video Video @relation("choiceSceneClip", fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([rootVideoId, videoId])
+}
+
+/// CHOICE: where a viewer is in a story, so they can carry on later, and
+/// whether (and at which ending) they finished it.
+model ChoiceProgress {
+  rootVideoId    String
+  userId         String
+  currentVideoId String
+  path           String[]  @default([]) // choice ids picked, in order
+  restarts       Int       @default(0)
+  startedAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  completedAt    DateTime?
+  endingVideoId  String?
+
+  root Video @relation(fields: [rootVideoId], references: [id], onDelete: Cascade)
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([rootVideoId, userId])
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// FLIQ DNA: where a video comes from, who made it, what others may do with
+// it, and who earns from it. See src/lib/dna.ts and docs/fliq-dna.md.
+// ---------------------------------------------------------------------------
+
+// What the owner lets others do with a video, beyond the allowDuet /
+// allowStitch / allowSoundReuse / allowDownload switches on Video itself.
+model VideoRights {
+  videoId       String   @id
+  remixPolicy   String   @default("open") // open | approval | off: duets, stitches and remixes
+  requireCredit Boolean  @default(true) // remixes must show "Original by"
+  remixSharePct Int      @default(0) // share of a remix's video gifts the owner asks for when approving
+  updatedAt     DateTime @updatedAt
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+}
+
+// Asking to duet, stitch or remix a video whose owner approves each one.
+model RemixRequest {
+  id            String    @id @default(cuid())
+  sourceVideoId String
+  requesterId   String
+  kind          String // duet | stitch | remix
+  note          String?
+  sharePct      Int       @default(0) // agreed share of the remix's video gifts for the original's owner
+  status        String    @default("pending") // pending | approved | declined | cancelled | used
+  usedVideoId   String?
+  decidedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  source    Video @relation("remixSource", fields: [sourceVideoId], references: [id], onDelete: Cascade)
+  requester User  @relation("remixRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+
+  @@index([sourceVideoId, status])
+  @@index([requesterId])
+}
+
+// People credited on a video. A share only counts once they accept it.
+model VideoContributor {
+  id          String    @id @default(cuid())
+  videoId     String
+  userId      String
+  role        String // co_creator | editor | camera | music | writer | featured | other
+  sharePct    Int       @default(0)
+  status      String    @default("invited") // invited | accepted | declined
+  invitedById String
+  respondedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  user  User  @relation("contributor", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([videoId, userId])
+  @@index([userId])
+}
+
+// Links to where something in the video came from (outside FLIQ too).
+model VideoAttribution {
+  id        String   @id @default(cuid())
+  videoId   String
+  label     String
+  url       String
+  addedById String
+  createdAt DateTime @default(now())
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([videoId])
+}
+
+// One person's part of a video gift, paid by its agreed shares.
+model RevenueShare {
+  id                String   @id @default(cuid())
+  giftTransactionId String
+  videoId           String
+  userId            String
+  reason            String // owner | contributor | original
+  sharePct          Int
+  diamonds          Int
+  createdAt         DateTime @default(now())
+
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([giftTransactionId, userId])
+  @@index([userId, createdAt])
+  @@index([videoId])
+}
+
+// "This video uses my work": the owner can answer, FLIQ's team decides.
+model CopyrightClaim {
+  id              String    @id @default(cuid())
+  videoId         String
+  claimantId      String
+  originalVideoId String?
+  originalUrl     String?
+  description     String
+  status          String    @default("open") // open | countered | upheld | rejected | withdrawn
+  counterText     String?
+  counteredAt     DateTime?
+  resolution      String?
+  resolvedById    String?
+  resolvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  video    Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  claimant User  @relation("claimant", fields: [claimantId], references: [id], onDelete: Cascade)
+
+  @@index([videoId])
+  @@index([claimantId])
+  @@index([status, createdAt])
+}
+
+// The creation history of a video. Rows can only be added, never changed or
+// removed (the database refuses), and each row's hash covers the one before
+// it, so any change made outside the app shows up when the chain is checked.
+// No foreign keys: the history stays when the video or an account goes.
+model LineageEvent {
+  id        String   @id @default(cuid())
+  videoId   String
+  seq       Int      @default(0) // set by the database
+  type      String // created | permissions | credit_invited | credit_answered | credit_changed | credit_left | remix_requested | remix_decided | remixed | attribution_added | attribution_removed | claim_opened | claim_countered | claim_withdrawn | claim_resolved
+  actorId   String?
+  data      Json
+  prevHash  String   @default("") // set by the database
+  hash      String   @default("") // set by the database
+  createdAt DateTime @default(now())
+
+  @@unique([videoId, seq])
+}
+
+// ---- FLIQ CO-CREATE: several creators making one video together ----
+// The project's edit is one JSON document (the phone editor's draft, with
+// files as uploaded links). Every saved change bumps `version` and keeps a
+// copy in CoProjectVersion, so the server can merge changes made at the same
+// time and anyone can look back or restore an older version.
+
+model CoProject {
+  id        String   @id @default(cuid())
+  ownerId   String
+  title     String
+  status    String   @default("active") // active | published | archived
+  doc       Json     @default("{}")
+  version   Int      @default(0)
+  videoId   String?  @unique // the posted video, once published
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner       User                  @relation("coProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members     CoProjectMember[]
+  versions    CoProjectVersion[]
+  comments    CoProjectComment[]
+  suggestions CoProjectSuggestion[]
+
+  @@index([ownerId])
+}
+
+model CoProjectMember {
+  id          String    @id @default(cuid())
+  projectId   String
+  userId      String
+  permission  String // owner | editor | commenter | viewer
+  creditRole  String    @default("co_creator") // as in FLIQ DNA credits
+  status      String    @default("invited") // invited | active | declined | left
+  sharePct    Int       @default(0) // agreed share of the video's gifts
+  shareStatus String    @default("none") // none | proposed | accepted | declined
+  invitedById String?
+  lastSeenAt  DateTime?
+  joinedAt    DateTime?
+  createdAt   DateTime  @default(now())
+
+  project CoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User      @relation("coMember", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+  @@index([userId])
+}
+
+model CoProjectVersion {
+  id        String   @id @default(cuid())
+  projectId String
+  version   Int
+  doc       Json
+  authorId  String?
+  summary   String
+  createdAt DateTime @default(now())
+
+  project CoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, version])
+}
+
+model CoProjectComment {
+  id        String   @id @default(cuid())
+  projectId String
+  authorId  String
+  text      String
+  atSecond  Float? // where in the video it's about
+  version   Int // the version it was written on
+  resolved  Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  project CoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
+
+model CoProjectSuggestion {
+  id          String    @id @default(cuid())
+  projectId   String
+  authorId    String
+  note        String
+  baseVersion Int
+  doc         Json
+  summary     String
+  status      String    @default("pending") // pending | accepted | declined | withdrawn
+  decidedById String?
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  project CoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, status])
+}
+
+// ---------------------------------------------------------------------------
+// FLIQ PROOF: credentials the holder controls. No score: each credential is
+// a fact (a skill people you worked with vouched for, a project you finished,
+// an achievement FLIQ or the team gave), signed so anyone can check it.
+
+model Credential {
+  id            String    @id @default(cuid())
+  holderId      String
+  /// skill | project | achievement
+  kind          String
+  title         String
+  detail        String?
+  /// Facts behind it (video id, role, rule name...). Part of the signature.
+  claims        Json      @default("{}")
+  /// peer (vouched skill) | system (from FLIQ activity) | team (an admin)
+  issuer        String
+  issuedById    String?
+  /// pending | active | flagged | revoked
+  status        String    @default("pending")
+  /// private | followers | public
+  visibility    String    @default("private")
+  /// Public check code: /proof/v/<code>.
+  code          String    @unique
+  signature     String?
+  /// One credential per fact, e.g. "cocreate:<projectId>" or "achievement:first_video".
+  sourceKey     String?
+  issuedAt      DateTime?
+  expiresAt     DateTime?
+  revokedAt     DateTime?
+  revokedReason String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  holder  User              @relation("credentialHolder", fields: [holderId], references: [id], onDelete: Cascade)
+  vouches CredentialVouch[]
+  asks    CredentialAsk[]
+  flags   ProofFlag[]
+
+  @@unique([holderId, sourceKey])
+  @@index([holderId, status])
+}
+
+/// Someone the holder worked with, asked to vouch for a skill.
+model CredentialAsk {
+  id           String   @id @default(cuid())
+  credentialId String
+  userId       String
+  /// waiting | vouched | declined
+  status       String   @default("waiting")
+  createdAt    DateTime @default(now())
+
+  credential Credential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+
+  @@unique([credentialId, userId])
+  @@index([userId, status])
+}
+
+model CredentialVouch {
+  id           String   @id @default(cuid())
+  credentialId String
+  voucherId    String
+  /// How they worked together: cocreate | credit
+  relation     String
+  note         String?
+  createdAt    DateTime @default(now())
+
+  credential Credential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  voucher    User       @relation("voucher", fields: [voucherId], references: [id], onDelete: Cascade)
+
+  @@unique([credentialId, voucherId])
+  @@index([voucherId, createdAt])
+}
+
+/// A link that shows only the credentials the holder picked.
+model ProofShare {
+  id             String    @id @default(cuid())
+  ownerId        String
+  token          String    @unique
+  label          String?
+  credentialIds  String[]
+  includeCollabs Boolean   @default(false)
+  expiresAt      DateTime?
+  revokedAt      DateTime?
+  views          Int       @default(0)
+  createdAt      DateTime  @default(now())
+
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId])
+}
+
+/// A fraud rule tripped, or someone reported a credential. The team decides.
+model ProofFlag {
+  id           String    @id @default(cuid())
+  credentialId String
+  /// reciprocal | burst | report
+  reason       String
+  detail       String?
+  reporterId   String?
+  /// open | cleared | upheld
+  status       String    @default("open")
+  decidedById  String?
+  decidedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  credential Credential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+}
+
+model ProofSettings {
+  userId           String  @id
+  /// Show public credentials on the profile.
+  showOnProfile    Boolean @default(true)
+  /// Who sees who you've worked with: private | followers | public
+  collabVisibility String  @default("private")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// FLIQ MEMORY: one thing from a person's own FLIQ history (a video they liked,
+/// saved, watched or posted, a comment they wrote, a chat message) written as
+/// searchable text. Only its owner can search it. `embedding` is the OpenAI
+/// embedding (float32 little-endian) when AI search is on.
+model MemoryItem {
+  id             String   @id @default(cuid())
+  userId         String
+  /// liked | saved | watched | posted | comment | collection | message
+  source         String
+  /// The video, comment or message this is about.
+  refId          String
+  videoId        String?
+  conversationId String?
+  /// The other person (creator of the video, sender of the message).
+  personId       String?
+  text           String
+  happenedAt     DateTime
+  embedding      Bytes?
+  /// The person chose to forget it: kept only so it isn't added again.
+  forgotten      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, source, refId])
+  @@index([userId, happenedAt])
+}
+
+/// FLIQ MEMORY settings: off until the person turns it on.
+model MemorySettings {
+  userId        String    @id
+  enabled       Boolean   @default(false)
+  /// Sources the person allows: liked, saved, watched, posted, comment, message.
+  sources       String[]  @default(["liked", "saved", "watched", "posted", "comment", "collection"])
+  /// Chats the person explicitly allowed into their memory. Messages from any
+  /// other chat are never read.
+  chatIds       String[]  @default([])
+  paused        Boolean   @default(false)
+  lastIndexedAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// FLIQ AGENT: a creator's AI representative. Off until they turn it on. It
+/// only knows what the creator picked (public profile, chosen public videos,
+/// their own notes and approved answers) and every reply is labelled AI.
+model Agent {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  enabled     Boolean  @default(false)
+  /// Always ends in "AI" so it can't pass as the person.
+  name        String
+  greeting    String   @default("")
+  /// How it should sound, in the creator's words.
+  personality String   @default("")
+  /// friendly | professional | playful | short
+  style       String   @default("friendly")
+  /// Who may ask: mutuals | followers | everyone (signed-in people only).
+  audience    String   @default("mutuals")
+  /// always | offline (only while the creator isn't on FLIQ).
+  answerWhen  String   @default("always")
+  knowProfile Boolean  @default(true)
+  knowVideos  Boolean  @default(true)
+  /// Public videos it may use. Empty = all the creator's public videos.
+  videoIds    String[] @default([])
+  /// Public facts the creator wrote for it (schedule, collabs, gear...).
+  notes       String   @default("")
+  /// Recommend videos in replies.
+  recommend   Boolean  @default(true)
+  /// Visitors blocked from this AI only.
+  blockedIds  String[] @default([])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user          User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers       AgentAnswer[]
+  conversations AgentConversation[]
+}
+
+/// A routine question the creator answered themselves. Sent word for word
+/// when a visitor asks something close to it, without calling the AI.
+model AgentAnswer {
+  id        String   @id @default(cuid())
+  agentId   String
+  question  String
+  answer    String
+  enabled   Boolean  @default(true)
+  uses      Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+
+  @@index([agentId])
+}
+
+/// One visitor's chat with one creator's AI.
+model AgentConversation {
+  id        String   @id @default(cuid())
+  agentId   String
+  visitorId String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  agent    Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  visitor  User           @relation("agentVisitor", fields: [visitorId], references: [id], onDelete: Cascade)
+  messages AgentMessage[]
+
+  @@unique([agentId, visitorId])
+  @@index([agentId, updatedAt])
+}
+
+model AgentMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  /// visitor | agent
+  role           String
+  text           String
+  /// For agent replies: ai | approved | notice
+  kind           String   @default("ai")
+  videoIds       String[] @default([])
+  /// The approved answer used, if any.
+  answerId       String?
+  /// Paid with a coin (after the free questions for the day).
+  paid           Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  conversation AgentConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+/// Spending on OpenAI per month, so FLIQ stops calling it at the cap.
+model AiUsage {
+  month      String   @id // 2026-12
+  costMicros Int      @default(0) // millionths of a US dollar
+  calls      Int      @default(0)
+  updatedAt  DateTime @updatedAt
+}
+
+// ---------- FLIQ VOICE BRIDGE: translated calls and messages ----------
+
+/// A person's languages for VOICE BRIDGE.
+model VoiceSettings {
+  userId    String   @id
+  speak     String   @default("en") // the language I speak
+  hear      String   @default("en") // the language I want subtitles in
+  audio     Boolean  @default(false) // also play a translated AI voice
+  voice     String   @default("nova")
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// One person's translation choices for one call. Nothing is translated
+/// unless the speaker shares their voice AND the listener wants subtitles.
+model CallTranslation {
+  id          String   @id @default(cuid())
+  callId      String
+  userId      String
+  shareVoice  Boolean  @default(false) // my speech may be sent to FLIQ's AI to translate
+  subtitles   Boolean  @default(false) // I want the other person's speech translated
+  audio       Boolean  @default(false) // play the translation as an AI voice
+  speak       String   @default("en")
+  hear        String   @default("en")
+  paid        Boolean  @default(false) // turned on with a coin (after the free calls)
+  counted     Boolean  @default(false) // subtitles were turned on: this call used a free call or a coin
+  secondsUsed Float    @default(0) // translated speech I received in this call
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  call Call @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@unique([callId, userId])
+  @@index([userId, createdAt])
+}
+
+/// One translated line said in a call. Deleted when the call ends.
+model CallCaption {
+  id         String   @id @default(cuid())
+  callId     String
+  speakerId  String
+  listenerId String
+  fromLang   String
+  toLang     String
+  text       String
+  translated String
+  seconds    Float
+  createdAt  DateTime @default(now())
+
+  call Call @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@index([callId, createdAt])
+}
+
+/// A chat message translated (and, for voice messages, written out) once.
+model MessageTranslation {
+  id         String   @id @default(cuid())
+  messageId  String
+  lang       String
+  transcript String?
+  text       String
+  fromLang   String?
+  createdAt  DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, lang])
+}
+
+/// Each time someone translates a chat message (for the free-a-day count).
+model MessageTranslationUse {
+  id        String   @id @default(cuid())
+  userId    String
+  messageId String
+  paid      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+// ---------- FLIQ PORTALS ----------
+
+/// A shareable doorway to one FLIQ experience (a video, profile, group chat,
+/// community, LIVE, event, interactive story or time capsule). Opened through
+/// fliqapp.app/p/<code>. Who may open it is checked on every open, both for
+/// the portal itself and for what it leads to.
+model Portal {
+  id         String   @id @default(cuid())
+  code       String   @unique
+  ownerId    String
+  kind       String // video | profile | chat | community | live | event | interactive | capsule
+  targetId   String
+  title      String
+  note       String?
+  access     String   @default("everyone") // everyone | followers | mutuals | invited | link
+  invitedIds String[] @default([])
+  /// Secret part of the link for access "link" (fliqapp.app/p/<code>?k=<linkKey>).
+  linkKey    String?
+  enabled    Boolean  @default(true)
+  /// Shown as a card on this video of the owner's.
+  onVideoId  String?
+  /// Shown on the owner's profile.
+  onProfile  Boolean  @default(false)
+  opens      Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  owner User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  steps JourneyStep[]
+
+  @@index([ownerId])
+  @@index([onVideoId])
+  @@index([kind, targetId])
+}
+
+/// A creator's connected path through several portals, in order.
+model Journey {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  ownerId     String
+  title       String
+  description String?
+  access      String   @default("everyone") // everyone | followers | mutuals | invited | link
+  invitedIds  String[] @default([])
+  linkKey     String?
+  enabled     Boolean  @default(true)
+  onProfile   Boolean  @default(false)
+  starts      Int      @default(0)
+  finishes    Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner    User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  steps    JourneyStep[]
+  progress JourneyProgress[]
+
+  @@index([ownerId])
+}
+
+model JourneyStep {
+  id        String  @id @default(cuid())
+  journeyId String
+  position  Int
+  portalId  String
+  label     String?
+
+  journey Journey @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  portal  Portal  @relation(fields: [portalId], references: [id], onDelete: Cascade)
+
+  @@unique([journeyId, position])
+  @@index([portalId])
+}
+
+/// How far someone got through a journey (to carry on later).
+model JourneyProgress {
+  userId    String
+  journeyId String
+  step      Int      @default(0)
+  done      Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+
+  journey Journey @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+
+  @@id([userId, journeyId])
+}
+
+/// One portal someone went through: their own history (kept 90 days,
+/// visible only to them, clearable).
+model PortalVisit {
+  id        String   @id @default(cuid())
+  userId    String
+  portalId  String
+  journeyId String?
+  step      Int?
+  fromKind  String?
+  fromId    String?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// FLIQ EVENTVERSE: events with several rooms, built on LIVE rooms
+// ---------------------------------------------------------------------------
+
+model Event {
+  id              String    @id @default(cuid())
+  code            String    @unique
+  ownerId         String
+  title           String
+  description     String?
+  category        String    @default("Other")
+  startsAt        DateTime
+  endsAt          DateTime?
+  /// public | followers | invite | link
+  visibility      String    @default("public")
+  invitedIds      String[]  @default([])
+  linkKey         String?
+  /// none (anyone may watch) | open (register first) | approval (host approves)
+  registration    String    @default("open")
+  capacity        Int?
+  /// 0 = free. Paid in FLIQ coins; the host is paid when the event ends.
+  ticketCoins     Int       @default(0)
+  audienceSpeak   Boolean   @default(true)
+  questionsReview Boolean   @default(false)
+  /// attendees | everyone | off
+  replayAccess    String    @default("attendees")
+  conversationId  String?
+  cancelledAt     DateTime?
+  endedAt         DateTime?
+  remindedAt      DateTime?
+  paidOutAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  owner         User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  rooms         EventRoom[]
+  crew          EventCrew[]
+  registrations EventRegistration[]
+  polls         EventPoll[]
+  questions     EventQuestion[]
+  attendance    EventAttendance[]
+
+  @@index([ownerId])
+  @@index([startsAt])
+}
+
+model EventRoom {
+  id            String   @id @default(cuid())
+  eventId       String
+  position      Int
+  name          String
+  /// video | audio
+  kind          String   @default("video")
+  hostId        String
+  liveStreamId  String?  @unique
+  replayVideoId String?
+  replayViews   Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  event      Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  liveStream LiveStream? @relation(fields: [liveStreamId], references: [id], onDelete: SetNull)
+
+  @@unique([eventId, position])
+}
+
+model EventCrew {
+  id        String   @id @default(cuid())
+  eventId   String
+  userId    String
+  /// moderator | speaker | camera
+  role      String
+  roomId    String?
+  /// camera angle name, like "Wide" or "Stage left"
+  label     String?
+  /// invited | accepted | declined
+  status    String   @default("invited")
+  createdAt DateTime @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+}
+
+model EventRegistration {
+  id        String   @id @default(cuid())
+  eventId   String
+  userId    String
+  /// registered | pending | declined | cancelled | removed
+  status    String   @default("registered")
+  paidCoins Int      @default(0)
+  refunded  Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([userId])
+}
+
+model EventPoll {
+  id          String    @id @default(cuid())
+  eventId     String
+  roomId      String?
+  question    String
+  options     String[]
+  /// draft | open | closed
+  status      String    @default("open")
+  createdById String
+  createdAt   DateTime  @default(now())
+  closedAt    DateTime?
+
+  event Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  votes EventPollVote[]
+
+  @@index([eventId])
+}
+
+model EventPollVote {
+  pollId    String
+  userId    String
+  option    Int
+  createdAt DateTime @default(now())
+
+  poll EventPoll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+
+  @@id([pollId, userId])
+}
+
+model EventQuestion {
+  id        String   @id @default(cuid())
+  eventId   String
+  roomId    String?
+  userId    String
+  text      String
+  anonymous Boolean  @default(false)
+  /// pending | visible | answered | hidden
+  status    String   @default("visible")
+  upvotes   Int      @default(0)
+  createdAt DateTime @default(now())
+
+  event Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  votes EventQuestionVote[]
+
+  @@index([eventId])
+}
+
+model EventQuestionVote {
+  questionId String
+  userId     String
+
+  question EventQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@id([questionId, userId])
+}
+
+/// Who watched which room, and for how long (the app checks in every 30 s).
+model EventAttendance {
+  eventId String
+  roomId  String
+  userId  String
+  firstAt DateTime @default(now())
+  lastAt  DateTime @default(now())
+  seconds Int      @default(0)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, userId])
+  @@index([eventId])
+}
+
+// ---------------------------------------------------------------------------
+// FLIQ OPPORTUNITY: a marketplace for brand deals, creative projects and
+// skill-based services. Deals are paid in FLIQ coins held in escrow per
+// milestone; the creator is paid diamonds minus FLIQ's commission.
+
+model Opportunity {
+  id            String    @id @default(cuid())
+  code          String    @unique
+  ownerId       String
+  /// brand (a brand looking for creators) | project (a creative project
+  /// looking for help) | service (a creator offering a skill)
+  kind          String
+  title         String
+  description   String
+  category      String
+  skills        String[]  @default([])
+  /// Coins offered (brand/project) or asked (service). 0 = to agree.
+  budgetCoins   Int       @default(0)
+  deadline      DateTime?
+  remote        Boolean   @default(true)
+  location      String?
+  maxApplicants Int?
+  /// open | paused | closed | held (waiting for the FLIQ team) | removed
+  status        String    @default("open")
+  holdReason    String?
+  embedding     Bytes?
+  views         Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  owner        User                     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  applications OpportunityApplication[]
+  contracts    Contract[]
+
+  @@index([status, createdAt])
+  @@index([ownerId])
+}
+
+model OpportunityApplication {
+  id            String   @id @default(cuid())
+  opportunityId String
+  applicantId   String
+  message       String
+  proposedCoins Int      @default(0)
+  /// [{title, coins, days}] the applicant's suggested milestones
+  plan          Json     @default("[]")
+  /// pending | shortlisted | declined | withdrawn | hired
+  status        String   @default("pending")
+  /// Shown to the other side when the text looks like a scam pattern.
+  warning       String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  opportunity Opportunity @relation(fields: [opportunityId], references: [id], onDelete: Cascade)
+  applicant   User        @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+
+  @@unique([opportunityId, applicantId])
+  @@index([applicantId])
+}
+
+/// A creator's marketplace profile, only used when they opt in.
+model MarketProfile {
+  userId     String    @id
+  openToWork Boolean   @default(false)
+  headline   String?
+  skills     String[]  @default([])
+  rateNote   String?
+  embedding  Bytes?
+  embeddedAt DateTime?
+  updatedAt  DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Contract {
+  id             String    @id @default(cuid())
+  code           String    @unique
+  opportunityId  String?
+  applicationId  String?   @unique
+  /// Pays (the business, or whoever booked a service)
+  clientId       String
+  /// Does the work and is paid
+  creatorId      String
+  proposedById   String
+  title          String
+  terms          String
+  commissionPct  Int
+  /// offered | active | completed | cancelled | declined | disputed
+  status         String    @default("offered")
+  conversationId String?
+  acceptedAt     DateTime?
+  completedAt    DateTime?
+  cancelledAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  opportunity Opportunity?        @relation(fields: [opportunityId], references: [id], onDelete: SetNull)
+  milestones  ContractMilestone[]
+  disputes    ContractDispute[]
+  history     ContractEvent[]
+
+  @@index([clientId])
+  @@index([creatorId])
+}
+
+model ContractMilestone {
+  id              String    @id @default(cuid())
+  contractId      String
+  position        Int
+  title           String
+  description     String?
+  coins           Int
+  dueAt           DateTime?
+  /// pending | funded | submitted | disputed | released | refunded | split
+  status          String    @default("pending")
+  fundedAt        DateTime?
+  submittedAt     DateTime?
+  submissionNote  String?
+  submissionLink  String?
+  changesNote     String?
+  autoReleaseAt   DateTime?
+  releasedAt      DateTime?
+  paidDiamonds    Int       @default(0)
+  commissionCoins Int       @default(0)
+  refundedCoins   Int       @default(0)
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([contractId])
+  @@index([status, autoReleaseAt])
+}
+
+model ContractDispute {
+  id           String    @id @default(cuid())
+  contractId   String
+  milestoneId  String?
+  openedById   String
+  reason       String
+  details      String
+  /// open | resolved
+  status       String    @default("open")
+  /// release | refund | split
+  resolution   String?
+  creatorPct   Int?
+  note         String?
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([contractId])
+}
+
+/// Everything that happened on a contract, in order (never edited).
+model ContractEvent {
+  id         String   @id @default(cuid())
+  contractId String
+  actorId    String?
+  kind       String
+  detail     Json     @default("{}")
+  createdAt  DateTime @default(now())
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@index([contractId, createdAt])
+}
+
+/// Reports and automatic fraud signals for the FLIQ team.
+model MarketFlag {
+  id         String   @id @default(cuid())
+  /// opportunity | user | application | contract
+  targetType String
+  targetId   String
+  reason     String
+  detail     String?
+  /// user | auto
+  source     String   @default("user")
+  reporterId String?
+  /// open | cleared | actioned
+  status     String   @default("open")
+  createdAt  DateTime @default(now())
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
+}
+
+// ---------- FLIQ DREAM: AI stories from a prompt ----------
+
+/// One AI-made story: a branching storyboard of scenes, with optional AI
+/// pictures and videos made by background jobs.
+model Dream {
+  id            String          @id @default(cuid())
+  code          String          @unique
+  userId        String
+  user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  prompt        String
+  style         String          @default("cinematic")
+  media         String          @default("images") // text | images
+  title         String?
+  logline       String?
+  status        String          @default("queued") // queued | writing | drawing | ready | failed | blocked | cancelled
+  error         String?
+  visibility    String          @default("private") // private | link | public
+  shareKey      String
+  coinsCharged  Int             @default(0)
+  coinsRefunded Int             @default(0)
+  costMicros    Int             @default(0)
+  reports       Int             @default(0)
+  hidden        Boolean         @default(false)
+  plays         Int             @default(0)
+  startScene    String?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  scenes        DreamScene[]
+  jobs          DreamJob[]
+  progress      DreamProgress[]
+
+  @@index([userId, createdAt])
+  @@index([visibility, hidden, createdAt])
+}
+
+/// A scene in a dream. Choices point at other scenes by key; a scene with no
+/// choices is an ending.
+model DreamScene {
+  id          String  @id @default(cuid())
+  dreamId     String
+  dream       Dream   @relation(fields: [dreamId], references: [id], onDelete: Cascade)
+  key         String
+  position    Int
+  title       String
+  narration   String
+  imagePrompt String
+  choices     Json    @default("[]") // [{ label, to }]
+  ending      String?
+  imageStatus String  @default("none") // none | queued | running | done | failed | blocked
+  imageUrl    String?
+  videoStatus String  @default("none")
+  videoUrl    String?
+  videoCoins  Int     @default(0)
+
+  @@unique([dreamId, key])
+}
+
+/// A background generation job (storyboard, image or video).
+model DreamJob {
+  id         String    @id @default(cuid())
+  dreamId    String
+  dream      Dream     @relation(fields: [dreamId], references: [id], onDelete: Cascade)
+  sceneKey   String?
+  kind       String // storyboard | image | video
+  status     String    @default("queued") // queued | running | done | failed | cancelled
+  attempts   Int       @default(0)
+  error      String?
+  costMicros Int       @default(0)
+  runAfter   DateTime  @default(now())
+  startedAt  DateTime?
+  finishedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([status, runAfter])
+  @@index([dreamId])
+}
+
+/// Where someone is in a dream's story, and the path they took.
+model DreamProgress {
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dreamId   String
+  dream     Dream    @relation(fields: [dreamId], references: [id], onDelete: Cascade)
+  path      String[]
+  finished  Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+
+  @@id([userId, dreamId])
+}
+
+// ---------- FLIQ SPOT: videos and messages left at real places ----------
+
+/// A message or video left where its maker was standing. Exact position is
+/// never sent to other people: they get a blurred one, and the content only
+/// opens when they are really there.
+model Spot {
+  id          String    @id @default(cuid())
+  code        String    @unique
+  userId      String
+  kind        String // message | video
+  text        String?
+  videoId     String?
+  lat         Float
+  lng         Float
+  radiusM     Int       @default(50) // how close you must be to open it
+  visibility  String    @default("public") // public | followers | mutuals | people | private
+  peopleIds   String[]  @default([])
+  expiresAt   DateTime?
+  visibleFrom DateTime  @default(now()) // a short delay, so a spot never shows where its maker is right now
+  finds       Int       @default(0)
+  reports     Int       @default(0)
+  hidden      Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video       Video?       @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  findsList   SpotFind[]
+  reportsList SpotReport[]
+
+  @@index([lat, lng])
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+}
+
+/// Who opened a spot. Makers only ever see the count, never who or when.
+model SpotFind {
+  spotId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  spot Spot @relation(fields: [spotId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([spotId, userId])
+}
+
+model SpotReport {
+  spotId    String
+  userId    String
+  reason    String
+  createdAt DateTime @default(now())
+
+  spot Spot @relation(fields: [spotId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([spotId, userId])
+}
+
+model SpotSettings {
+  userId      String    @id
+  approximate Boolean   @default(true) // only a rough position (about 1 km) leaves the phone
+  peopleSpots String    @default("mutuals") // who may leave a spot just for me: mutuals | nobody
+  // Last rough place this person searched from, to stop "teleporting" scans.
+  lastLat     Float?
+  lastLng     Float?
+  lastAt      DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Places the team keeps spot-free (schools, hospitals, places of worship...).
+model SpotZone {
+  id        String   @id @default(cuid())
+  name      String
+  lat       Float
+  lng       Float
+  radiusM   Int
+  createdAt DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------------
+// FLIQ MIRROR: a creator's explorable 3D space built from their public
+// content (videos, collections, Create together projects, communities).
+
+model Mirror {
+  userId    String   @id
+  enabled   Boolean  @default(true)
+  template  String   @default("gallery") // gallery | studio | garden | orbit
+  theme     String   @default("violet") // violet | ocean | sunset | forest | gold | mono
+  title     String?
+  welcome   String?
+  /// What goes in the space, in order (the first is the centrepiece):
+  /// [{ kind: video | collection | project | community, id }].
+  items     Json     @default("[]")
+  visits    Int      @default(0)
+  taps      Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// One visitor's visit on one day, so visits are counted once a day.
+model MirrorVisit {
+  ownerId  String
+  viewerId String
+  day      String // YYYY-MM-DD (UTC)
+
+  @@id([ownerId, viewerId, day])
+}
+
+// ---------- FLIQ REALM ----------
+// Small interactive worlds made from a sentence: a safe template, a theme and
+// objects from a fixed catalogue (decor, collectibles, quiz boards,
+// checkpoints, signs). Several people can be in one at once.
+
+model Realm {
+  id          String    @id @default(cuid())
+  code        String    @unique
+  ownerId     String
+  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title       String
+  description String    @default("")
+  prompt      String    @default("")
+  aiMade      Boolean   @default(false)
+  template    String    @default("meadow")
+  theme       String    @default("forest")
+  objects     Json      @default("[]")
+  status      String    @default("draft") // draft | published | hidden
+  visibility  String    @default("public") // public | followers | link | private
+  maxPlayers  Int       @default(12)
+  plays       Int       @default(0)
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  publishedAt DateTime?
+
+  members RealmMember[]
+  players RealmPlayer[]
+  scores  RealmScore[]
+  events  RealmEvent[]
+  reports RealmReport[]
+
+  @@index([status, visibility, publishedAt])
+  @@index([ownerId])
+}
+
+model RealmMember {
+  realmId   String
+  userId    String
+  role      String   @default("editor") // editor | banned
+  createdAt DateTime @default(now())
+  realm     Realm    @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([realmId, userId])
+  @@index([userId])
+}
+
+model RealmPlayer {
+  realmId  String
+  userId   String
+  x        Float     @default(0)
+  z        Float     @default(0)
+  yaw      Float     @default(0)
+  joinedAt DateTime  @default(now())
+  lastSeen DateTime  @default(now())
+  finishMs Int?
+  raceAt   DateTime?
+  raceNext Int       @default(1)
+  realm    Realm     @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([realmId, userId])
+  @@index([realmId, lastSeen])
+}
+
+model RealmScore {
+  realmId   String
+  userId    String
+  objectId  String
+  points    Int
+  createdAt DateTime @default(now())
+  realm     Realm    @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([realmId, userId, objectId])
+  @@index([realmId])
+}
+
+model RealmEvent {
+  id        String   @id @default(cuid())
+  realmId   String
+  userId    String
+  kind      String // chat | collect | quiz | finish | join
+  text      String   @default("")
+  createdAt DateTime @default(now())
+  realm     Realm    @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([realmId, createdAt])
+}
+
+model RealmReport {
+  realmId    String
+  reporterId String
+  reason     String
+  createdAt  DateTime @default(now())
+  realm      Realm    @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  reporter   User     @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@id([realmId, reporterId])
+}
+
+// How many AI world setups someone used on a day (3 free, then 1 coin each).
+model RealmGen {
+  userId String
+  day    String
+  count  Int    @default(0)
+
+  @@id([userId, day])
 }

@@ -1,25 +1,34 @@
-import { NextRequest } from "next/server";
+import { NextRequest, after } from "next/server";
+import { eventRoomBlock } from "@/lib/eventverse";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
-import { getLiveEventsSince, pushLiveEvent, canPostMessage, bumpPendingReactionCount, ensureReactionFlushTimer } from "@/lib/live-chat";
+import { getLiveEventsSince, pushLiveEvent, canPostMessage, bumpPendingReactionCount, flushReactionCount } from "@/lib/live-chat";
 import { logLiveEvent } from "@/lib/live-events";
 import { matchesKeywordFilter } from "@/lib/ranking";
+import { checkPost, blockedMessage } from "@/lib/moderation";
 
-ensureReactionFlushTimer((counts) => {
-  for (const [streamId, count] of counts) {
-    prisma.liveStream.update({ where: { id: streamId }, data: { reactionCount: { increment: count } } }).catch(() => {});
-  }
-});
+function addReactions(streamId: string) {
+  return (count: number) => prisma.liveStream.update({ where: { id: streamId }, data: { reactionCount: { increment: count } } }).catch(() => {});
+}
 
-export const GET = withAuth<{ id: string }>(async (req: NextRequest, { params }) => {
+export const GET = withAuth<{ id: string }>(async (req: NextRequest, { user, params }) => {
+  const eventBlock = await eventRoomBlock(params.id, user.id);
+  if (eventBlock) return jsonError(eventBlock, 403);
+
   const since = req.nextUrl.searchParams.get("since");
-  return jsonOk({ events: getLiveEventsSince(params.id, since) });
+  // Viewers poll this every couple of seconds, so it's also where batched
+  // reaction counts get saved (at most every 3s, across all instances).
+  after(() => flushReactionCount(params.id, addReactions(params.id)));
+  return jsonOk({ events: await getLiveEventsSince(params.id, since) });
 });
 
 const schema = z.object({ type: z.enum(["chat", "reaction"]), text: z.string().max(300).optional(), emoji: z.string().max(8).optional() });
 
 export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
+  const eventBlock = await eventRoomBlock(params.id, user.id);
+  if (eventBlock) return jsonError(eventBlock, 403);
+
   const stream = await prisma.liveStream.findUnique({ where: { id: params.id } });
   if (!stream) return jsonError("Live stream not found", 404);
   if (stream.status !== "live") return jsonError("This live has ended", 400);
@@ -29,8 +38,8 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   if (!parsed.success) return jsonError("Invalid message", 422);
 
   if (parsed.data.type === "reaction") {
-    bumpPendingReactionCount(params.id);
-    const event = pushLiveEvent(params.id, {
+    await bumpPendingReactionCount(params.id);
+    const event = await pushLiveEvent(params.id, {
       type: "reaction",
       userId: user.id,
       username: user.username,
@@ -47,7 +56,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   });
   if (blocked && stream.userId !== user.id) return jsonError("You can't comment on this live", 403);
 
-  if (stream.userId !== user.id && !canPostMessage(params.id, user.id, stream.slowModeSeconds)) {
+  if (stream.userId !== user.id && !(await canPostMessage(params.id, user.id, stream.slowModeSeconds))) {
     return jsonError(`Slow mode is on — wait a few seconds between messages`, 429);
   }
 
@@ -56,7 +65,10 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
     return jsonError("Your message contains a blocked word for this live", 422);
   }
 
-  const event = pushLiveEvent(params.id, {
+  const verdict = await checkPost(parsed.data.text ?? "", user);
+  if (verdict.verdict === "block") return jsonError(blockedMessage(verdict), 422);
+
+  const event = await pushLiveEvent(params.id, {
     type: "chat",
     userId: user.id,
     username: user.username,

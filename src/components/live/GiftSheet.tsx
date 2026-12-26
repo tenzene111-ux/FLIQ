@@ -10,6 +10,8 @@ interface GiftItem {
   id: string;
   name: string;
   emoji: string;
+  iconUrl?: string | null;
+  tier?: number;
   coinCost: number;
 }
 
@@ -69,7 +71,12 @@ export function GiftSheet({ open, onClose, liveId, onSent }: { open: boolean; on
                   affordable ? "hover:bg-white/5" : "opacity-40"
                 )}
               >
-                <span className="text-3xl">{g.emoji}</span>
+                {g.iconUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={g.iconUrl} alt="" className="w-9 h-9 object-contain" />
+                ) : (
+                  <span className="text-3xl">{g.emoji}</span>
+                )}
                 <span className="text-white text-xs font-medium">{g.name}</span>
                 <span className="text-warning text-[11px] flex items-center gap-0.5">
                   <Coins size={10} /> {g.coinCost}

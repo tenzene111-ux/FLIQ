@@ -47,3 +47,26 @@ export async function generateCaptions(buffer: Buffer, filename: string, content
     return null;
   }
 }
+
+/** Turns captions the app sends (JSON) into safe, sorted segments, or null. */
+export function cleanCaptions(raw: unknown): CaptionSegment[] | null {
+  let list: unknown = raw;
+  if (typeof raw === "string") {
+    try {
+      list = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(list)) return null;
+  const segments = list
+    .slice(0, 600)
+    .map((s) => ({
+      start: Number((s as CaptionSegment)?.start),
+      end: Number((s as CaptionSegment)?.end),
+      text: String((s as CaptionSegment)?.text ?? "").trim().slice(0, 200),
+    }))
+    .filter((s) => Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start && s.start >= 0 && s.text)
+    .sort((a, b) => a.start - b.start);
+  return segments.length ? segments : null;
+}

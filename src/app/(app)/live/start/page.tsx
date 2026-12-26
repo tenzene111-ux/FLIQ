@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Users, RefreshCw, Zap, ZapOff, Mic, Gift, CalendarClock, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, Users, RefreshCw, Zap, ZapOff, Mic, MicOff, Gift, CalendarClock, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { Input, Textarea, Label } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 export default function StartLivePage() {
   const router = useRouter();
   const cam = useCameraRecorder();
-  const { videoRef, error: camError, facing, flip, torchSupported, torchOn, toggleTorch } = cam;
+  const { videoRef, error: camError, facing, flip, torchSupported, torchOn, toggleTorch, micOn, toggleMic } = cam;
   const quality = useConnectionQuality();
 
   const [mode, setMode] = useState<"now" | "schedule">("now");
@@ -139,7 +139,7 @@ export default function StartLivePage() {
             <div className="absolute top-2.5 right-2.5 flex flex-col gap-2">
               <RoundButton icon={RefreshCw} onClick={flip} label="Switch camera" />
               {torchSupported && <RoundButton icon={torchOn ? ZapOff : Zap} onClick={toggleTorch} label="Toggle flash" />}
-              <RoundButton icon={Mic} onClick={() => {}} label="Microphone on" active />
+              <RoundButton icon={micOn ? Mic : MicOff} onClick={toggleMic} label={micOn ? "Mute microphone" : "Unmute microphone"} active={micOn} />
             </div>
 
             {quality === "weak" && (
@@ -169,7 +169,7 @@ export default function StartLivePage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label htmlFor="date">Date</Label>
-              <Input id="date" type="date" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} min={new Date().toISOString().slice(0, 10)} />
+              <Input id="date" type="date" value={scheduleDate} onChange={(e) => setScheduleDate(e.target.value)} min={todayLocal()} />
             </div>
             <div>
               <Label htmlFor="time">Time</Label>
@@ -269,4 +269,11 @@ function RoundButton({ icon: Icon, onClick, label, active }: { icon: typeof Zap;
       <Icon size={16} />
     </button>
   );
+}
+
+/** Today's date as YYYY-MM-DD in the viewer's own time zone (not UTC). */
+function todayLocal() {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

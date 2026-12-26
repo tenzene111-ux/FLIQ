@@ -43,8 +43,13 @@ export function videoInclude(viewerId?: string | null) {
     analytics: true,
     duetOf: { select: { id: true, user: { select: publicUserSelect } } },
     stitchOf: { select: { id: true, user: { select: publicUserSelect } } },
+    remixOf: { select: { id: true, user: { select: publicUserSelect } } },
+    replyToComment: { select: { id: true, text: true, isDeleted: true, user: { select: publicUserSelect } } },
+    poll: {
+      include: { votes: viewerId ? { where: { userId: viewerId }, select: { option: true } } : false },
+    },
     photos: { orderBy: { order: "asc" } },
-    _count: { select: { likes: true, comments: true, shares: true, saves: true, reposts: true } },
+    _count: { select: { likes: true, comments: true, shares: true, saves: true, reposts: true, choicesOut: true } },
     likes: viewerId ? { where: { userId: viewerId }, select: { id: true } } : false,
     saves: viewerId ? { where: { userId: viewerId }, select: { id: true } } : false,
     reposts: viewerId ? { where: { userId: viewerId }, select: { id: true } } : false,
@@ -66,6 +71,7 @@ export function serializeVideo(v: VideoWithRelations, followingIds?: Set<string>
     caption: v.caption,
     postType: v.postType,
     videoUrl: v.videoUrl,
+    hlsUrl: v.hlsUrl,
     photos: v.photos.map((p) => p.url),
     thumbnailUrl: v.thumbnailUrl,
     duration: v.duration,
@@ -85,7 +91,25 @@ export function serializeVideo(v: VideoWithRelations, followingIds?: Set<string>
     user: serializeUserBrief(v.user),
     duetOf: v.duetOf ? { id: v.duetOf.id, user: serializeUserBrief(v.duetOf.user) } : null,
     stitchOf: v.stitchOf ? { id: v.stitchOf.id, user: serializeUserBrief(v.stitchOf.user) } : null,
+    // DNA: a remix of another video's footage (made with its owner's permission or open policy).
+    remixOf: v.remixOf ? { id: v.remixOf.id, user: serializeUserBrief(v.remixOf.user) } : null,
+    replyTo:
+      v.replyToComment && !v.replyToComment.isDeleted
+        ? { commentId: v.replyToComment.id, text: v.replyToComment.text, user: serializeUserBrief(v.replyToComment.user) }
+        : null,
+    poll: v.poll
+      ? {
+          id: v.poll.id,
+          kind: v.poll.kind,
+          question: v.poll.question,
+          options: v.poll.options,
+          counts: v.poll.options.map((_, i) => v.poll!.counts[i] ?? 0),
+          myVote: v.poll.votes && v.poll.votes.length ? v.poll.votes[0].option : null,
+        }
+      : null,
     sound: v.sound ? serializeSound(v.sound) : null,
+    // CHOICE: how many choice buttons show when this clip ends.
+    choiceCount: v._count.choicesOut,
     hashtags: v.hashtags.map((h) => h.hashtag.tag),
     counts: {
       views: base.views,
@@ -173,6 +197,10 @@ export function serializeMessage(m: MessageWithRelations) {
     text: m.isDeleted ? null : m.text,
     mediaUrl: m.isDeleted ? null : m.mediaUrl,
     isDeleted: m.isDeleted,
+    editedAt: m.editedAt && !m.isDeleted ? m.editedAt.toISOString() : null,
+    forwardedFrom: m.forwardedFrom ?? null,
+    callId: m.callId ?? null,
+    capsuleId: m.capsuleId ?? null,
     createdAt: m.createdAt.toISOString(),
     sender: serializeUserBrief(m.sender),
     reactions: m.reactions.map((r) => ({ emoji: r.emoji, user: serializeUserBrief(r.user) })),

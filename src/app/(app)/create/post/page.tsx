@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { uploadPhotosDirect, uploadVideoDirect, waitForVideo } from "@/lib/direct-upload";
 import { ArrowLeft, MapPin, AtSign, Hash, RefreshCcw, Trash2, Repeat, Scissors } from "lucide-react";
 import { useCreateDraftStore } from "@/store/create-draft";
 import { useAuthStore } from "@/store/auth";
@@ -112,18 +113,28 @@ function PostPageInner() {
       }
 
       const form = new FormData();
+      // Phase 4: send the files straight to Cloudflare when the server has it
+      // set up (no size limit from the website); otherwise upload as before.
+      let streamUid: string | null = null;
       if (draft.photoFiles.length > 0) {
-        for (const f of draft.photoFiles) form.append("photos", f);
+        const urls = await uploadPhotosDirect(draft.photoFiles, (f) => setProgress(Math.round(f * 95)));
+        if (urls) for (const u of urls) form.append("photoUrls", u);
+        else for (const f of draft.photoFiles) form.append("photos", f);
         form.append("postType", "photo");
       } else {
         if (!draft.finalBlobUrl) return;
         const videoBlob = await fetch(draft.finalBlobUrl).then((r) => r.blob());
-        form.append("video", videoBlob, "video.webm");
+        // Captions are made from the file on the server, so small videos that
+        // want captions still take the old path.
+        const tryDirect = !draft.captionsRequested || videoBlob.size > 4 * 1024 * 1024;
+        streamUid = tryDirect ? await uploadVideoDirect(videoBlob, (f) => setProgress(Math.round(f * 95))) : null;
+        if (streamUid) form.append("streamUid", streamUid);
+        else form.append("video", videoBlob, "video.webm");
         form.append("duration", String(Math.round(draft.finalDuration || 15)));
         if (draft.coverDataUrl) form.append("cover", draft.coverDataUrl);
         if (draft.duetOfId) form.append("duetOfId", draft.duetOfId);
         if (draft.stitchOfId) form.append("stitchOfId", draft.stitchOfId);
-        if (draft.captionsRequested) form.append("generateCaptions", "true");
+        if (draft.captionsRequested && !streamUid) form.append("generateCaptions", "true");
       }
       form.append("caption", caption);
       form.append("location", location);
@@ -141,7 +152,8 @@ function PostPageInner() {
         const xhr = new XMLHttpRequest();
         xhr.open("POST", "/api/videos");
         xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable) setProgress(Math.round((e.loaded / e.total) * 100));
+          // Only the old path sends the files here; direct uploads already showed progress.
+          if (e.lengthComputable && (form.has("video") || form.has("photos"))) setProgress(Math.round((e.loaded / e.total) * 100));
         };
         xhr.onload = () => {
           if (xhr.status >= 200 && xhr.status < 300) {
@@ -157,6 +169,19 @@ function PostPageInner() {
         xhr.onerror = () => reject(new Error("Check your connection and try again."));
         xhr.send(form);
       });
+
+      if (streamUid) {
+        toast("success", "Uploaded! Finishing your video…");
+        const finalStatus = await waitForVideo(streamUid);
+        if (finalStatus === "failed") throw new Error("Cloudflare couldn't process this video. Try another file.");
+        if (finalStatus === "processing") {
+          toast("success", "Still processing. Your post will appear on your profile in a few minutes.");
+          draft.reset();
+          router.push(`/profile/${user?.username}`);
+          return;
+        }
+      }
+      setProgress(100);
 
       if (!saveAsDraft) trackCreateEvent("POST_PUBLISHED");
       toast("success", saveAsDraft ? "Saved to your drafts" : "Posted to Fliq!");

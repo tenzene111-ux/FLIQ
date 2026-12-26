@@ -57,8 +57,8 @@ export function withAdmin<P = Record<string, string>>(handler: AuthHandler<P>) {
   });
 }
 
-export function checkRateLimit(req: NextRequest, bucket: string, limit: number, windowMs: number) {
+export async function checkRateLimit(req: NextRequest, bucket: string, limit: number, windowMs: number) {
   const ip = req.headers.get("x-forwarded-for") || "local";
-  const { ok } = rateLimit(`${bucket}:${ip}`, limit, windowMs);
+  const { ok } = await rateLimit(`${bucket}:${ip}`, limit, windowMs);
   return ok;
 }

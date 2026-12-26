@@ -2,12 +2,22 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSCameraUsageDescription</key>
+	<string>FLIQ uses your camera to record videos and when you go LIVE.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>FLIQ uses your location while SPOT is open, to show and open messages and videos people left nearby. Others never see where you are.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>FLIQ uses your microphone to record videos and when you go LIVE.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>FLIQ saves videos you download to your photo library.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>FLIQ opens your photo library so you can pick videos and photos to post.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Fliq Mobile</string>
+	<string>FLIQ</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -65,6 +75,11 @@
 		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>whatsapp</string>
+		<string>fb-messenger</string>
 	</array>
 </dict>
 </plist>

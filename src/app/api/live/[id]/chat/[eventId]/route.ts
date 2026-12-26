@@ -10,7 +10,7 @@ export const DELETE = withAuth<{ id: string; eventId: string }>(async (_req, { u
   const allowed = await hasLivePermission(stream.id, user.id, stream.userId, "delete");
   if (!allowed) return jsonError("You don't have permission to delete this message", 403);
 
-  const ok = deleteLiveEvent(stream.id, params.eventId);
+  const ok = await deleteLiveEvent(stream.id, params.eventId);
   if (!ok) return jsonError("Message not found", 404);
   return jsonOk({ ok: true });
 });

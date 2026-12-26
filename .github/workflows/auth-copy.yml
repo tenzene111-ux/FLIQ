@@ -1,0 +1,51 @@
+# Phase 3: gives every FLIQ account a matching Supabase Auth user with the same
+# password (no resets needed). Safe to run again; linked accounts are skipped.
+# Started by hand: GitHub → Actions → "Copy accounts to Supabase sign-in".
+# Needs (Settings → Secrets and variables → Actions):
+#   variable SUPABASE_URL              https://<project>.supabase.co
+#   secret   SUPABASE_PUBLISHABLE_KEY  Supabase → Project Settings → API Keys (sb_publishable_…)
+#   secret   SUPABASE_SECRET_KEY       same page (sb_secret_…)
+#   secret   SUPABASE_DIRECT_URL       already added in Phase 1
+# Full steps: docs/move-sign-in-to-supabase.md
+name: Copy accounts to Supabase sign-in
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only count the accounts, change nothing"
+        type: boolean
+        default: true
+
+concurrency:
+  group: auth-copy
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+      SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DIRECT_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the settings are in GitHub
+        run: |
+          missing=""
+          [ -n "$SUPABASE_URL" ] || missing="$missing variable:SUPABASE_URL"
+          [ -n "$SUPABASE_PUBLISHABLE_KEY" ] || missing="$missing secret:SUPABASE_PUBLISHABLE_KEY"
+          [ -n "$SUPABASE_SECRET_KEY" ] || missing="$missing secret:SUPABASE_SECRET_KEY"
+          [ -n "$SUPABASE_DB_URL" ] || missing="$missing secret:SUPABASE_DIRECT_URL"
+          [ -z "$missing" ] || { echo "Add these first:$missing"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx prisma generate
+      - name: Copy accounts
+        run: |
+          npx tsx scripts/supabase-auth-import.ts ${{ inputs.dry_run && '--dry-run' || '' }} | tee out.txt
+          { echo '### Supabase sign-in'; echo; sed 's/^/    /' out.txt; } >> "$GITHUB_STEP_SUMMARY"

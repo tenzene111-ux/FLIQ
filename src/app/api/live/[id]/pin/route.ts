@@ -17,7 +17,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   const parsed = schema.safeParse(body);
   if (!parsed.success) return jsonError("Missing message", 422);
 
-  const pinned = setPinnedMessage(stream.id, parsed.data.eventId);
+  const pinned = await setPinnedMessage(stream.id, parsed.data.eventId);
   if (!pinned) return jsonError("Message not found", 404);
 
   await prisma.liveStream.update({ where: { id: stream.id }, data: { pinnedMessageId: pinned.id } }).catch(() => {});
@@ -31,7 +31,7 @@ export const DELETE = withAuth<{ id: string }>(async (_req, { user, params }) =>
   const allowed = await hasLivePermission(stream.id, user.id, stream.userId, "pin");
   if (!allowed) return jsonError("You don't have permission to unpin messages", 403);
 
-  clearPinnedMessage(stream.id);
+  await clearPinnedMessage(stream.id);
   await prisma.liveStream.update({ where: { id: stream.id }, data: { pinnedMessageId: null } }).catch(() => {});
   return jsonOk({ ok: true });
 });
