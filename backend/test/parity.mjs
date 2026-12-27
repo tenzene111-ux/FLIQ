@@ -245,7 +245,7 @@ async function liveChecks(host, viewer) {
 
     // Gifts: the ledger refuses without coins, then a credited gift goes through once.
     const gifts = (await call(API, null, "/api/gifts")).data?.gifts ?? [];
-    const cheapest = [...gifts].sort((a, b) => a.coinCost - b.coinCost)[0];
+    const cheapest = gifts.filter((g) => g.id !== "heart-me").sort((a, b) => a.coinCost - b.coinCost)[0];
     check("there is a gift to send", Boolean(cheapest));
     if (cheapest) {
       const db = new PrismaClient();
@@ -281,6 +281,8 @@ async function liveChecks(host, viewer) {
     await same("wallet history, page 2", viewer, "/api/wallet/transactions?offset=30");
 
     await roomToolChecks(host, viewer, liveId, text);
+    // Each server keeps a room's top gifters for up to 1.5 s (live-goals.ts).
+    await new Promise((r) => setTimeout(r, 1700));
     await guestChecks(host, viewer, liveId);
     await pkChecks(host, liveId);
 

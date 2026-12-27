@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../prisma/client.js";
 import { serializeGift } from "./gift-tiers.js";
+import { HEART_ME } from "./fan-club.js";
 import { move } from "./ledger.js";
 
 // Coins come from the one-time starter grant or a real purchase (Stripe on
@@ -44,6 +45,11 @@ export async function getGiftCatalog() {
   if (gifts.length === 0 && (await prisma.gift.count()) === 0) {
     await prisma.gift.createMany({ data: DEFAULT_GIFTS, skipDuplicates: true });
     gifts = await prisma.gift.findMany({ where: { active: true }, orderBy: { coinCost: "asc" } });
+  }
+  if (!gifts.some((g) => g.id === HEART_ME.id)) {
+    // The gift that joins a Fan Club. Switched off in Admin, it stays off.
+    const { count } = await prisma.gift.createMany({ data: [HEART_ME], skipDuplicates: true });
+    if (count) gifts = await prisma.gift.findMany({ where: { active: true }, orderBy: { coinCost: "asc" } });
   }
   return gifts.map(serializeGift);
 }

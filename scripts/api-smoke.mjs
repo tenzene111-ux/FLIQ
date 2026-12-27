@@ -111,7 +111,7 @@ async function main() {
 
     const before = { viewer: (await call(viewer, "/api/wallet")).data, host: (await call(demo, "/api/wallet")).data };
     const gifts = (await call(viewer, "/api/gifts")).data?.gifts ?? [];
-    const rose = gifts.find((g) => g.coinCost <= (before.viewer?.balance ?? 0));
+    const rose = gifts.find((g) => g.id !== "heart-me" && g.coinCost <= (before.viewer?.balance ?? 0));
     if (rose) {
       const requestId = `ci-${Date.now()}`;
       const first = await call(viewer, `/api/live/${roomId}/gifts`, { body: { giftId: rose.id, requestId } });

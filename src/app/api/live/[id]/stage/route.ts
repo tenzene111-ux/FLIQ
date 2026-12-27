@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { eventRoomBlock } from "@/lib/eventverse";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { agoraUid } from "@/lib/agora";
+import { roomExtras } from "@/lib/live-goals";
 import { battleView, currentBattle } from "@/lib/pk";
 
 const BRIEF_USER = { id: true, username: true, displayName: true, avatarUrl: true, isVerified: true } as const;
@@ -26,7 +27,7 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
     orderBy: [{ joinedAt: "asc" }, { invitedAt: "asc" }],
   });
   const mine = participants.find((p) => p.userId === user.id);
-  const battle = await currentBattle(stream.id);
+  const [battle, extras] = await Promise.all([currentBattle(stream.id), roomExtras(stream, user)]);
 
   return jsonOk({
     status: stream.status,
@@ -42,5 +43,6 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
     myStatus: isHost ? "host" : (mine?.status ?? "none"),
     myMutedByHost: mine?.status === "accepted" ? mine.mutedByHost : false,
     pk: battle ? await battleView(battle, stream.id, user.id) : null,
+    ...extras,
   });
 });

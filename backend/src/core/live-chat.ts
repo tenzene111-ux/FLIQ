@@ -7,7 +7,7 @@ import { kv } from "./kv.js";
 
 export interface LiveEvent {
   id: string;
-  type: "chat" | "reaction" | "join" | "gift";
+  type: "chat" | "reaction" | "join" | "gift" | "fan" | "goal"; // fan: joined or levelled up; goal: the LIVE goal was reached
   userId: string;
   username: string;
   avatarUrl: string | null;
@@ -22,6 +22,8 @@ export interface LiveEvent {
   giftIconUrl?: string;
   quantity?: number;
   giftCoins?: number; // what the sender paid for the whole gift
+  fanLevel?: number; // the sender's level in the host's Fan Club
+  fanClub?: string; // that club's name, shown on the badge
   deleted?: boolean;
   createdAt: number;
 }

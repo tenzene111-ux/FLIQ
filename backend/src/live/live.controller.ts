@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -16,7 +16,7 @@ import {
   getPinnedMessage,
   pushLiveEvent,
 } from '../core/live-chat.js';
-import { liveGiftSummary } from '../core/live-gifts.js';
+import { giftRanking, liveGiftSummary } from '../core/live-gifts.js';
 import { logLiveEvent } from '../core/live-events.js';
 import { matchesKeywordFilter } from '../core/ranking.js';
 import { checkPost, blockedMessage } from '../core/moderation.js';
@@ -26,6 +26,9 @@ import { getOrCreateWallet } from '../core/wallet.js';
 import { moveAll, InsufficientFundsError } from '../core/ledger.js';
 import { coinsToDiamonds } from '../core/money-rules.js';
 import { giftEventFields } from '../core/gift-tiers.js';
+import { announceFan, commentToFanClub, fanBadge, giftToFanClub } from '../core/fan-club.js';
+import { checkGoal, forgetRoom, liveGoal, roomExtras } from '../core/live-goals.js';
+import { send } from '../future/reply.js';
 
 // Phase 6: ports of the website's LIVE routes that apps call most often (the
 // room list, joining, chat and stage polling, room passes, gifts), with the
@@ -161,13 +164,17 @@ export class LiveController {
     const verdict = await checkPost(parsed.data.text ?? '', user);
     if (verdict.verdict === 'block') apiError(blockedMessage(verdict), 422);
 
+    const fan = await commentToFanClub(stream.userId, user.id).catch(() => null);
     const event = await pushLiveEvent(id, {
       type: 'chat',
       userId: user.id,
       username: user.username,
       avatarUrl: user.avatarUrl,
       text: parsed.data.text,
+      fanLevel: fan?.level,
+      fanClub: fan?.club,
     });
+    await announceFan(id, user, fan).catch(() => {});
     await prisma.liveStream.update({ where: { id }, data: { chatCount: { increment: 1 } } }).catch(() => {});
     logLiveEvent(id, 'LIVE_COMMENT', user.id);
     return { event };
@@ -188,7 +195,7 @@ export class LiveController {
       await prisma.liveStream.update({ where: { id: stream.id }, data: { peakViewerCount: stream.viewerCount } }).catch(() => {});
     }
     if (stream.userId !== user.id) {
-      await pushLiveEvent(stream.id, { type: 'join', userId: user.id, username: user.username, avatarUrl: user.avatarUrl });
+      await pushLiveEvent(stream.id, { type: 'join', userId: user.id, username: user.username, avatarUrl: user.avatarUrl, ...(await fanBadge(stream.userId, user.id)) });
       logLiveEvent(stream.id, 'LIVE_VIEWER_JOINED', user.id);
     }
     return { viewerCount: stream.viewerCount };
@@ -263,7 +270,7 @@ export class LiveController {
       orderBy: [{ joinedAt: 'asc' }, { invitedAt: 'asc' }],
     });
     const mine = participants.find((p) => p.userId === user.id);
-    const battle = await currentBattle(stream.id);
+    const [battle, extras] = await Promise.all([currentBattle(stream.id), roomExtras(stream, user)]);
 
     return {
       status: stream.status,
@@ -279,7 +286,32 @@ export class LiveController {
       myStatus: isHost ? 'host' : (mine?.status ?? 'none'),
       myMutedByHost: mine?.status === 'accepted' ? mine.mutedByHost : false,
       pk: battle ? await battleView(battle, stream.id, user.id) : null,
+      ...extras,
     };
+  }
+
+  // The gift ranking everyone in the room can open: ?period=live (default) or week.
+  @Get(':id/ranking')
+  async ranking(@Req() req: Request, @Param('id') id: string) {
+    const user = await requireUser(req);
+    const block = await eventRoomBlock(id, user.id);
+    if (block) apiError(block, 403);
+    const stream = await prisma.liveStream.findUnique({ where: { id }, select: { id: true, userId: true } });
+    if (!stream) apiError('Live stream not found', 404);
+    return giftRanking(stream, user.id, queryParam(req, 'period') === 'week' ? 'week' : 'live');
+  }
+
+  // The host's gift goal.
+  @Put(':id/goal')
+  async setGoal(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Param('id') id: string, @Body() body: unknown) {
+    const user = await requireUser(req);
+    return send(res, await liveGoal('PUT', id, user.id, body));
+  }
+
+  @Delete(':id/goal')
+  async clearGoal(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Param('id') id: string) {
+    const user = await requireUser(req);
+    return send(res, await liveGoal('DELETE', id, user.id, null));
   }
 
   // The host's own view of what this LIVE has earned: totals, top gifters and
@@ -299,7 +331,10 @@ export class LiveController {
     const user = await requireUser(req);
     if (!(await checkRateLimit(req, 'live-gift', 30, 60_000))) apiError('Too many gifts sent — slow down a moment', 429);
 
-    const stream = await prisma.liveStream.findUnique({ where: { id } });
+    const stream = await prisma.liveStream.findUnique({
+      where: { id },
+      include: { user: { select: { id: true, username: true, avatarUrl: true } } },
+    });
     if (!stream) apiError('Live stream not found', 404);
     if (stream.status !== 'live') apiError('This live has ended', 400);
     if (!stream.giftsEnabled) apiError('Gifts are turned off for this live', 403);
@@ -326,7 +361,7 @@ export class LiveController {
     await getOrCreateWallet(stream.userId);
 
     try {
-      const transaction = await prisma.$transaction(async (tx) => {
+      const { transaction, fan } = await prisma.$transaction(async (tx) => {
         const created = await tx.giftTransaction.create({
           data: {
             senderId: user.id,
@@ -348,7 +383,8 @@ export class LiveController {
         ]);
         await tx.liveStream.update({ where: { id: stream.id }, data: { coinsEarned: { increment: totalCost } } });
         await addGiftToBattle(tx, stream.id, totalCost);
-        return created;
+        const fan = await giftToFanClub(tx, stream.userId, user.id, gift.id, totalCost);
+        return { transaction: created, fan };
       });
 
       await pushLiveEvent(stream.id, {
@@ -359,10 +395,16 @@ export class LiveController {
         ...giftEventFields(gift),
         quantity: parsed.data.quantity,
         giftCoins: totalCost,
+        fanLevel: fan?.level,
+        fanClub: fan?.club,
       });
+      forgetRoom(stream.id);
+      // The gift is paid and shown; these only tell the room more about it.
+      await announceFan(stream.id, user, fan).catch(() => {});
+      await checkGoal(stream.id, stream.user).catch(() => {});
       logLiveEvent(stream.id, 'LIVE_GIFT', user.id, { giftId: gift.id, quantity: parsed.data.quantity, coinAmount: totalCost });
       res.status(201);
-      return { transaction };
+      return { transaction, fanClub: fan };
     } catch (err) {
       if (err instanceof InsufficientFundsError) apiError('Not enough coins for this gift', 402);
       // The same requestId raced in twice; return the one that won.

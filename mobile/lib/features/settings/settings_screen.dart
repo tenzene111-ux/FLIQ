@@ -1,3 +1,4 @@
+import '../live/fan_club.dart';
 import '../realm/realm_list_screen.dart';
 import '../agent/agent_setup_screen.dart';
 import '../proof/proof_screen.dart';
@@ -177,6 +178,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
             label: 'My worlds (Realm)',
             onTap: () => _push(const RealmListScreen(startOnMine: true)),
           ),
+          if (username != null)
+            _Row(
+              key: const Key('settings_fan_clubs'),
+              icon: Icons.favorite_outline,
+              label: 'LIVE Fan Clubs',
+              onTap: () => _push(MyFanClubsScreen(username: username)),
+            ),
           _Row(
             key: const Key('settings_opportunity'),
             icon: Icons.handshake_outlined,

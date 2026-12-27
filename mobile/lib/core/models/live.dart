@@ -1,4 +1,5 @@
 import '../auth/fliq_user.dart';
+import 'live_fans.dart';
 
 /// A LIVE room as the server describes it.
 class LiveRoom {
@@ -76,6 +77,9 @@ class StageState {
     required this.myStatus,
     required this.myMutedByHost,
     this.pk,
+    this.goal,
+    this.topGifters = const [],
+    this.fanClub,
   });
 
   factory StageState.fromJson(Map<String, dynamic> j) => StageState(
@@ -98,6 +102,9 @@ class StageState {
     pk: j['pk'] is Map
         ? PkBattle.fromJson((j['pk'] as Map).cast<String, dynamic>())
         : null,
+    goal: LiveGoal.fromJson(j['goal']),
+    topGifters: giversFromJson(j['topGifters']),
+    fanClub: RoomFanClub.fromJson(j['fanClub']),
   );
 
   final String status; // live | ended
@@ -113,6 +120,12 @@ class StageState {
 
   /// The PK battle this room is in (or just finished), if any.
   final PkBattle? pk;
+
+  /// The host's gift goal, the 3 people who gave the most, and the host's Fan
+  /// Club (null when it's switched off).
+  final LiveGoal? goal;
+  final List<GiverRow> topGifters;
+  final RoomFanClub? fanClub;
 }
 
 /// One side of a PK battle.
@@ -248,7 +261,8 @@ class RoomPass {
   final int hostUid;
 }
 
-/// One line in a room's chat: a message, a reaction, a join or a gift.
+/// One line in a room's chat: a message, a reaction, a join, a gift, Fan Club
+/// news or the goal being reached.
 class LiveChatEvent {
   LiveChatEvent({
     required this.id,
@@ -267,6 +281,8 @@ class LiveChatEvent {
     this.giftIconUrl,
     this.quantity = 1,
     this.giftCoins,
+    this.fanLevel,
+    this.fanClub,
     this.createdAt,
   });
 
@@ -287,13 +303,15 @@ class LiveChatEvent {
     giftIconUrl: j['giftIconUrl'] as String?,
     quantity: (j['quantity'] as num?)?.toInt() ?? 1,
     giftCoins: (j['giftCoins'] as num?)?.toInt(),
+    fanLevel: (j['fanLevel'] as num?)?.toInt(),
+    fanClub: j['fanClub'] as String?,
     createdAt: j['createdAt'] is num
         ? DateTime.fromMillisecondsSinceEpoch((j['createdAt'] as num).toInt())
         : null,
   );
 
   final String id;
-  final String type; // chat | reaction | join | gift
+  final String type; // chat | reaction | join | gift | fan | goal
   final String username;
   final String userId;
   final String? avatarUrl;
@@ -312,6 +330,10 @@ class LiveChatEvent {
 
   /// Coins the sender paid for the whole gift.
   final int? giftCoins;
+
+  /// Their level in the host's Fan Club, and its name, for the badge.
+  final int? fanLevel;
+  final String? fanClub;
   final DateTime? createdAt;
 }
 
