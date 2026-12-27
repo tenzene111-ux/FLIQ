@@ -16,6 +16,7 @@ import '../../core/networking/api_client.dart';
 import '../../core/push/push_messaging.dart';
 import '../../core/realtime/live_updates.dart';
 import '../calls/call_screen.dart';
+import '../create/scheduled_posts_screen.dart';
 import '../create/create_screen.dart';
 import '../create/post_progress_chip.dart';
 import '../create/post_queue.dart';
@@ -252,7 +253,16 @@ class _HomeShellState extends State<_HomeShell> {
                 : SnackBarAction(
                     label: 'View',
                     onPressed: () {
-                      if (mounted) setState(() => _tab = 3);
+                      if (!mounted) return;
+                      if (job.status == 'scheduled') {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const ScheduledPostsScreen(),
+                          ),
+                        );
+                      } else {
+                        setState(() => _tab = 3);
+                      }
                     },
                   ),
           ),
@@ -263,6 +273,7 @@ class _HomeShellState extends State<_HomeShell> {
 
   static String _postedMessage(String status) => switch (status) {
     'published' => 'Posted to FLIQ!',
+    'scheduled' => 'Scheduled. It goes out by itself at the time you picked.',
     'processing' => 'Still processing. Your post will appear on your profile in a few minutes.',
     'draft' => 'Saved to your drafts.',
     _ => 'Saved.',

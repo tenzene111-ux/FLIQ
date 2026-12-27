@@ -184,7 +184,7 @@ export async function finishDirectUpload(videoId: string, known?: StreamVideo) {
   if (!stream.readyToStream || !stream.playback?.hls) return "processing";
 
   const mp4 = video.videoUrl ?? (await requestMp4(video.streamUid));
-  const target = video.publishOnReady === "draft" || video.publishOnReady === "branch" ? video.publishOnReady : "published";
+  const target = video.publishOnReady && ["draft", "branch", "scheduled"].includes(video.publishOnReady) ? video.publishOnReady : "published";
   // Only one caller gets to publish (the webhook and a status check can race).
   const { count } = await prisma.video.updateMany({
     where: { id: video.id, status: "processing" },

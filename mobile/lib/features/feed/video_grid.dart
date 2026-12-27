@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../core/models/video.dart';
+import '../../core/ui/fliq_theme.dart';
 import 'format.dart';
 
-/// One post in a grid: its cover, or a colour card with the caption when
-/// there's no cover yet, and the view count in the corner.
-class VideoThumb extends StatelessWidget {
-  const VideoThumb({super.key, required this.video, required this.onTap});
+/// A post's cover, or a colour card with its caption when there's no cover.
+class VideoCover extends StatelessWidget {
+  const VideoCover({super.key, required this.video});
 
   final FliqVideo video;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -37,20 +36,42 @@ class VideoThumb extends StatelessWidget {
         ),
       ),
     );
+    // Data-URL covers (SVG placeholders on the website) can't be drawn here,
+    // so those fall back to the colour card too.
+    return thumb == null || thumb.startsWith('data:')
+        ? placeholder
+        : Image.network(
+            thumb,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => placeholder,
+          );
+  }
+}
+
+/// One post in a grid: its cover, and the view count in the corner.
+class VideoThumb extends StatelessWidget {
+  const VideoThumb({
+    super.key,
+    required this.video,
+    required this.onTap,
+    this.showPinned = false,
+  });
+
+  final FliqVideo video;
+  final VoidCallback onTap;
+
+  /// Marks pinned posts (on profiles).
+  final bool showPinned;
+
+  @override
+  Widget build(BuildContext context) {
+    final v = video;
     return GestureDetector(
       onTap: onTap,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // Data-URL covers (SVG placeholders on the website) can't be
-          // drawn here, so those fall back to the colour card too.
-          thumb == null || thumb.startsWith('data:')
-              ? placeholder
-              : Image.network(
-                  thumb,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => placeholder,
-                ),
+          VideoCover(video: v),
           const DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -60,6 +81,23 @@ class VideoThumb extends StatelessWidget {
               ),
             ),
           ),
+          if (showPinned && v.isPinned)
+            Positioned(
+              left: 6,
+              top: 6,
+              child: Container(
+                key: Key('pinned_${v.id}'),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: FliqColors.pink,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: const Text(
+                  'Pinned',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
           Positioned(
             left: 6,
             bottom: 4,
@@ -96,10 +134,12 @@ class SliverVideoGrid extends StatelessWidget {
     super.key,
     required this.videos,
     required this.onOpen,
+    this.showPinned = false,
   });
 
   final List<FliqVideo> videos;
   final void Function(int index) onOpen;
+  final bool showPinned;
 
   @override
   Widget build(BuildContext context) => SliverGrid.builder(
@@ -110,6 +150,10 @@ class SliverVideoGrid extends StatelessWidget {
       mainAxisSpacing: 2,
     ),
     itemCount: videos.length,
-    itemBuilder: (_, i) => VideoThumb(video: videos[i], onTap: () => onOpen(i)),
+    itemBuilder: (_, i) => VideoThumb(
+      video: videos[i],
+      showPinned: showPinned,
+      onTap: () => onOpen(i),
+    ),
   );
 }

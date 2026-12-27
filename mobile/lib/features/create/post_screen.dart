@@ -11,6 +11,7 @@ import '../../core/ui/fliq_widgets.dart';
 import 'edit_draft.dart';
 import 'editor_screen.dart' show dataUrlOf;
 import 'post_queue.dart';
+import 'schedule.dart';
 
 /// The last step, like the website's post page: caption, cover, who can
 /// watch, comments / duet / stitch / downloads, then Post or save to Drafts.
@@ -64,6 +65,9 @@ class _PostScreenState extends State<PostScreen> {
   bool _stitch = true;
   bool _download = true;
   bool _submitted = false;
+
+  /// When the post goes out (null: right away).
+  DateTime? _scheduledFor;
   late final List<XFile> _photos = List.of(widget.photos);
 
   @override
@@ -93,6 +97,15 @@ class _PostScreenState extends State<PostScreen> {
   /// back to the app, and a chip on the home screen shows how it's going.
   void _submit({required bool draft}) {
     if (_submitted) return;
+    final at = draft ? null : _scheduledFor;
+    if (at != null && at.isBefore(DateTime.now())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('That time has passed. Pick another one.'),
+        ),
+      );
+      return;
+    }
     _submitted = true;
     final uploads = context.read<UploadsApi>();
     final queue = context.read<PostQueue>();
@@ -107,6 +120,7 @@ class _PostScreenState extends State<PostScreen> {
       allowStitch: _stitch,
       allowDownload: _download,
       draft: draft,
+      scheduledFor: at,
       soundId: d?.sound?.id,
       duetOfId: d?.duetOf?.videoId,
       stitchOfId: d?.stitchOf?.videoId,
@@ -174,6 +188,11 @@ class _PostScreenState extends State<PostScreen> {
       ),
     );
     Navigator.of(context).pop(kPostQueued);
+  }
+
+  Future<void> _schedule() async {
+    final at = await pickScheduleTime(context, initial: _scheduledFor);
+    if (at != null && mounted) setState(() => _scheduledFor = at);
   }
 
   @override
@@ -299,6 +318,27 @@ class _PostScreenState extends State<PostScreen> {
                 _download,
                 (v) => setState(() => _download = v),
               ),
+              SwitchListTile(
+                key: const Key('schedule_switch'),
+                contentPadding: EdgeInsets.zero,
+                secondary: const Icon(Icons.schedule_rounded),
+                title: const Text('Schedule post'),
+                subtitle: _scheduledFor == null
+                    ? null
+                    : GestureDetector(
+                        key: const Key('schedule_time'),
+                        onTap: _schedule,
+                        child: Text(
+                          scheduleLabel(context, _scheduledFor!),
+                          style: const TextStyle(color: FliqColors.cyan),
+                        ),
+                      ),
+                value: _scheduledFor != null,
+                activeThumbColor: Colors.white,
+                activeTrackColor: FliqColors.magenta,
+                onChanged: (on) =>
+                    on ? _schedule() : setState(() => _scheduledFor = null),
+              ),
             ],
           ),
         ),
@@ -322,8 +362,10 @@ class _PostScreenState extends State<PostScreen> {
               Expanded(
                 child: GradientButton(
                   key: const Key('post_button'),
-                  label: 'Post',
-                  icon: Icons.arrow_upward,
+                  label: _scheduledFor == null ? 'Post' : 'Schedule',
+                  icon: _scheduledFor == null
+                      ? Icons.arrow_upward
+                      : Icons.schedule_rounded,
                   height: 50,
                   onPressed: () => _submit(draft: false),
                 ),

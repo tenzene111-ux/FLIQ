@@ -92,6 +92,10 @@ void main() {
   });
 
   testWidgets('your profile has Saved and other tabs', (tester) async {
+    // Tall enough for the profile's rows above its videos.
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final server = FakeFliqServer();
     await tester.pumpWidget(_app(server, InMemoryTokenStorage('tok-1')));
     await _settle(tester);

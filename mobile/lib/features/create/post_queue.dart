@@ -13,7 +13,7 @@ const kPostQueued = 'queued';
 enum PostPhase { uploading, processing, done, failed }
 
 /// Runs one post: reports upload progress (0..1), says when it's waiting for
-/// Cloudflare, and returns the post's status ("published", "draft" or
+/// Cloudflare, and returns the post's status ("published", "scheduled", "draft" or
 /// "processing").
 typedef PostRunner = Future<String> Function(
   void Function(double fraction) onProgress,

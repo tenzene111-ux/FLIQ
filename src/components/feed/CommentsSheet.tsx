@@ -307,6 +307,16 @@ function CommentRow({
         <p className="text-sm text-white/90 mt-0.5 break-words">
           <CaptionText text={comment.text} />
         </p>
+        {comment.photoUrl && (
+          <a href={comment.photoUrl} target="_blank" rel="noreferrer" className="inline-block mt-1.5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={comment.photoUrl} alt="Photo comment" loading="lazy" className="w-32 h-44 object-cover rounded-xl bg-surface-2" />
+          </a>
+        )}
+        {comment.sticker && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={`/stickers/${encodeURIComponent(comment.sticker)}.svg`} alt={`${comment.sticker} sticker`} loading="lazy" className="w-20 h-20 mt-1.5" />
+        )}
         <div className="flex items-center gap-4 mt-1.5">
           <button onClick={onReply} className="text-muted-2 hover:text-white text-xs flex items-center gap-1">
             <CornerDownRight size={12} /> Reply

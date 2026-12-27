@@ -90,6 +90,12 @@ class FakeFliqServer {
   /// A poll added to every feed video (null = none).
   Map<String, dynamic>? poll;
 
+  /// Playlists on alice's profile: id -> {name, videos in order}.
+  final playlists = <String, ({String name, List<String> videos})>{};
+
+  /// Ids of alice's posts waiting to go out -> their time.
+  final scheduledPosts = <String, String>{};
+
   /// Favorite folders: id -> {name, videos}.
   final folders = <String, ({String name, Set<String> videos})>{};
 
@@ -287,6 +293,93 @@ class FakeFliqServer {
     }
     if (RegExp(r'^/videos/\w+/(like|view|share)$').hasMatch(path))
       return json({'ok': true});
+    Map<String, dynamic> playlistJson(String id) => {
+      'id': id,
+      'name': playlists[id]!.name,
+      'videoCount': playlists[id]!.videos.length,
+      'coverUrl': null,
+    };
+    if (path.startsWith('/playlists')) {
+      final body = r.body.isEmpty ? const {} : jsonDecode(r.body) as Map;
+      final videos = (body['videoIds'] as List?)?.cast<String>();
+      if (path.startsWith('/playlists/u/')) {
+        return json({
+          'playlists': [for (final id in playlists.keys) playlistJson(id)],
+        });
+      }
+      if (path.startsWith('/playlists/video/')) {
+        final video = path.split('/').last;
+        for (final p in playlists.values) {
+          p.videos.remove(video);
+        }
+        playlists[body['playlistId']]?.videos.add(video);
+        return json({'ok': true});
+      }
+      if (path == '/playlists') {
+        final id = 'pl${playlists.length + 1}';
+        playlists[id] = (name: body['name'] as String, videos: [...?videos]);
+        return json({'playlist': playlistJson(id)}, 201);
+      }
+      final id = path.split('/').last;
+      final p = playlists[id];
+      if (p == null) return json({'error': 'Not found'}, 404);
+      if (r.method == 'DELETE') {
+        playlists.remove(id);
+        return json({'ok': true});
+      }
+      if (r.method == 'PATCH') {
+        playlists[id] = (
+          name: (body['name'] as String?) ?? p.name,
+          videos: videos ?? p.videos,
+        );
+      }
+      return json({
+        'playlist': {
+          ...playlistJson(id),
+          'user': userJson(),
+          'isOwn': feedAuthor == 'alice',
+        },
+        'videos': [
+          for (final v in playlists[id]!.videos) videoJson(v, author: 'alice'),
+        ],
+      });
+    }
+    if (path == '/scheduled-posts') {
+      return json({
+        'videos': [
+          for (final e in scheduledPosts.entries)
+            {
+              ...videoJson(e.key, author: 'alice'),
+              'status': 'scheduled',
+              'scheduledFor': e.value,
+            },
+        ],
+      });
+    }
+    if (path.startsWith('/scheduled-posts/')) {
+      final id = path.split('/')[2];
+      if (r.method == 'POST') {
+        scheduledPosts.remove(id);
+      } else {
+        scheduledPosts[id] =
+            (jsonDecode(r.body) as Map)['scheduledFor'] as String;
+      }
+      return json({'ok': true});
+    }
+    if (RegExp(r'^/videos/\w+$').hasMatch(path) && r.method == 'DELETE') {
+      scheduledPosts.remove(path.split('/').last);
+      return json({'ok': true});
+    }
+    if (RegExp(r'^/videos/\w+/pin$').hasMatch(path)) {
+      return json({'isPinned': true});
+    }
+    if (path == '/uploads/direct' &&
+        (jsonDecode(r.body) as Map)['kind'] == 'comment') {
+      return json({
+        'uploadUrl': 'https://r2.test/put/comment',
+        'publicUrl': 'https://media.test/comments/u1/1.jpg',
+      });
+    }
     if (RegExp(r'^/videos/\w+/comments$').hasMatch(path)) {
       if (r.method == 'POST') {
         final body = jsonDecode(r.body) as Map;
@@ -295,6 +388,8 @@ class FakeFliqServer {
             'id': body['parentId'] == null ? 'c9' : 'r9',
             'text': body['text'],
             'parentId': body['parentId'],
+            'photoUrl': body['photoUrl'],
+            'sticker': body['sticker'],
             'user': userJson(),
             'createdAt': DateTime.now().toIso8601String(),
             'likeCount': 0,

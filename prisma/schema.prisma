@@ -78,6 +78,7 @@ model User {
   restricting        RestrictedUser[]          @relation("restricter")
   restrictedBy       RestrictedUser[]          @relation("restrictedBy")
   collections        Collection[]
+  playlists          Playlist[]
   liveParticipations LiveParticipant[]         @relation("liveParticipant")
   liveModeratorRoles LiveModerator[]           @relation("liveModerator")
   liveEvents         LiveEvent[]
@@ -261,6 +262,33 @@ model CollectionItem {
   @@index([videoId])
 }
 
+// A creator's own videos grouped in order on their profile (TikTok-style
+// playlists). A video is in at most one playlist.
+model Playlist {
+  id        String   @id @default(cuid())
+  userId    String
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items PlaylistItem[]
+
+  @@index([userId])
+}
+
+model PlaylistItem {
+  id         String @id @default(cuid())
+  playlistId String
+  videoId    String @unique
+  position   Int
+
+  playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  video    Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([playlistId, position])
+}
+
 model BlockedUser {
   id        String   @id @default(cuid())
   blockerId String
@@ -299,7 +327,8 @@ model Video {
   captions         String? // JSON array of {start,end,text} segments from speech-to-text, null if not generated
   location         String?
   soundId          String?
-  status           String    @default("published") // published | processing | removed | draft | branch (a CHOICE clip, only shown inside its story)
+  scheduledFor     DateTime? // when a "scheduled" post goes out by itself (src/lib/scheduled-posts.ts)
+  status           String    @default("published") // published | processing | removed | draft | scheduled | branch (a CHOICE clip, only shown inside its story)
   isRepostOfId     String?
   duetOfId         String?
   stitchOfId       String?
@@ -336,6 +365,7 @@ model Video {
   notInterested    NotInterested[]
   sharedInMessages Message[]          @relation("sharedVideoMessages")
   collectionItems  CollectionItem[]
+  playlistItem     PlaylistItem?
   promotions       Promotion[]
   // CHOICE: this video as the start of a branching story, and as a step in one.
   choiceStory      ChoiceEdge[]       @relation("choiceRoot")
@@ -357,6 +387,7 @@ model Video {
   @@index([userId])
   @@index([createdAt])
   @@index([status, createdAt])
+  @@index([status, scheduledFor])
   @@index([replyToCommentId])
 }
 
@@ -417,7 +448,9 @@ model Comment {
   videoId   String
   userId    String
   parentId  String?
-  text      String
+  text      String // may be empty when there is a photo or sticker
+  photoUrl  String?
+  sticker   String? // a sticker id from src/lib/comment-media.ts
   isPinned  Boolean  @default(false)
   isDeleted Boolean  @default(false)
   isHidden  Boolean  @default(false) // hidden by safety checks or repeated reports, pending review

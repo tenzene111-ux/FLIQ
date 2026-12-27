@@ -96,6 +96,10 @@ flutter:
   shaders:
     - shaders/gift_alpha.frag
 
+  # Comment stickers (the same pictures as the website's public/stickers).
+  assets:
+    - assets/stickers/
+
   # FLIQ's brand font (same as the website), SIL Open Font License (assets/fonts/OFL.txt).
   fonts:
     - family: Outfit

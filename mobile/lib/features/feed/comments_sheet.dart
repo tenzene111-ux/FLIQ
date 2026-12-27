@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/data/fliq_api.dart';
+import '../../core/data/posts_api.dart';
 import '../../core/models/comment.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
+import 'comment_media.dart';
 import 'format.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/safety.dart';
@@ -41,6 +44,11 @@ class _CommentsSheetState extends State<CommentsSheet> {
 
   /// The comment being answered (the input says "Reply to @name").
   FliqComment? _replyTo;
+
+  /// A photo or a sticker waiting to be sent (never both).
+  XFile? _photo;
+  String? _sticker;
+  bool _stickersOpen = false;
 
   @override
   void initState() {
@@ -277,24 +285,37 @@ class _CommentsSheetState extends State<CommentsSheet> {
 
   Future<void> _send() async {
     final text = _input.text.trim();
-    if (text.isEmpty || _sending) return;
+    final photo = _photo;
+    if ((text.isEmpty && photo == null && _sticker == null) || _sending) {
+      return;
+    }
     setState(() => _sending = true);
     try {
       final to = _replyTo;
       // Replies stay one level deep: answering a reply goes under its parent.
       final top = to == null ? null : (_parentOf(to) ?? to);
       final body = to != null && to.id != top?.id && !text.startsWith('@')
-          ? '@${to.user.username} $text'
+          ? '@${to.user.username} $text'.trim()
           : text;
-      final c = await context.read<FliqApi>().addComment(
+      final api = context.read<FliqApi>();
+      final photoUrl = photo == null
+          ? null
+          : await api.uploadCommentPhoto(await commentPhotoFile(photo));
+      final c = await api.addComment(
         widget.video.id,
         body,
         parentId: top?.id,
+        photoUrl: photoUrl,
+        sticker: _sticker,
       );
+      if (!mounted) return;
       _input.clear();
       widget.onAdded();
       setState(() {
         _replyTo = null;
+        _photo = null;
+        _sticker = null;
+        _stickersOpen = false;
         if (top == null) {
           _comments = [c, ...?_comments];
         } else {
@@ -311,6 +332,21 @@ class _CommentsSheetState extends State<CommentsSheet> {
     }
   }
 
+  Future<void> _pickPhoto() async {
+    final photo = await commentPhotoPickerOf(context)();
+    if (photo == null || !mounted) return;
+    setState(() {
+      _photo = photo;
+      _sticker = null;
+      _stickersOpen = false;
+    });
+  }
+
+  void _toggleStickers() {
+    setState(() => _stickersOpen = !_stickersOpen);
+    if (_stickersOpen) _focus.unfocus();
+  }
+
   /// One comment row; replies are indented. Tap Reply to answer,
   /// long-press for pin / delete / report.
   Widget _tile(FliqComment c, {bool reply = false}) {
@@ -318,6 +354,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
       padding: EdgeInsets.only(left: reply ? 56 : 0),
       child: ListTile(
         key: Key('comment_${c.id}'),
+        titleAlignment: ListTileTitleAlignment.top,
         onLongPress: () => _commentMenu(c),
         leading: Avatar(
           url: c.user.avatarUrl,
@@ -350,10 +387,12 @@ class _CommentsSheetState extends State<CommentsSheet> {
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              c.text,
-              style: const TextStyle(color: Colors.white, fontSize: 14),
-            ),
+            if (c.text.isNotEmpty)
+              Text(
+                c.text,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+              ),
+            CommentMedia(comment: c),
             GestureDetector(
               key: Key('comment_reply_${c.id}'),
               behavior: HitTestBehavior.opaque,
@@ -500,8 +539,18 @@ class _CommentsSheetState extends State<CommentsSheet> {
                   ],
                 ),
               ),
+            if (_photo != null || _sticker != null)
+              CommentAttachment(
+                photo: _photo,
+                sticker: _sticker,
+                onRemove: () => setState(() {
+                  _photo = null;
+                  _sticker = null;
+                }),
+              ),
             SafeArea(
               top: false,
+              bottom: !_stickersOpen,
               child: Row(
                 children: [
                   Expanded(
@@ -525,13 +574,48 @@ class _CommentsSheetState extends State<CommentsSheet> {
                     ),
                   ),
                   IconButton(
-                    key: const Key('comment_send'),
-                    onPressed: _sending ? null : _send,
-                    icon: const Icon(Icons.send, color: FliqColors.magenta),
+                    key: const Key('comment_photo'),
+                    tooltip: 'Add a photo',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _sending ? null : _pickPhoto,
+                    icon: const Icon(Icons.image_outlined),
                   ),
+                  IconButton(
+                    key: const Key('comment_stickers'),
+                    tooltip: 'Stickers',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _sending ? null : _toggleStickers,
+                    icon: Icon(
+                      _stickersOpen
+                          ? Icons.keyboard_alt_outlined
+                          : Icons.emoji_emotions_outlined,
+                    ),
+                  ),
+                  if (_sending)
+                    const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  else
+                    IconButton(
+                      key: const Key('comment_send'),
+                      onPressed: _send,
+                      icon: const Icon(Icons.send, color: FliqColors.magenta),
+                    ),
                 ],
               ),
             ),
+            if (_stickersOpen)
+              StickerPanel(
+                onPick: (id) => setState(() {
+                  _sticker = id;
+                  _photo = null;
+                  _stickersOpen = false;
+                }),
+              ),
           ],
         ),
       ),

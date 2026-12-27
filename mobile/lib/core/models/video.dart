@@ -37,6 +37,9 @@ class FliqVideo {
     this.poll,
     this.choiceCount = 0,
     this.status = 'published',
+    this.scheduledFor,
+    this.playlist,
+    this.isPinned = false,
   });
 
   factory FliqVideo.fromJson(Map<String, dynamic> j) {
@@ -80,6 +83,15 @@ class FliqVideo {
       poll: VideoPoll.fromJson(j['poll']),
       choiceCount: (j['choiceCount'] as num?)?.toInt() ?? 0,
       status: (j['status'] as String?) ?? 'published',
+      scheduledFor: DateTime.tryParse((j['scheduledFor'] as String?) ?? ''),
+      playlist: switch (j['playlist']) {
+        {'id': final String id, 'name': final String name} => (
+          id: id,
+          name: name,
+        ),
+        _ => null,
+      },
+      isPinned: (j['isPinned'] as bool?) ?? false,
     );
   }
 
@@ -128,8 +140,17 @@ class FliqVideo {
   /// ordinary video).
   final int choiceCount;
 
-  /// published | processing | branch (a CHOICE clip) | draft ...
+  /// published | processing | scheduled | branch (a CHOICE clip) | draft ...
   final String status;
+
+  /// When a scheduled post goes out by itself.
+  final DateTime? scheduledFor;
+
+  /// The creator's playlist this video is in, if any.
+  ({String id, String name})? playlist;
+
+  /// Kept at the top of the creator's profile.
+  bool isPinned;
 
   bool get isPhoto => postType == 'photo';
 

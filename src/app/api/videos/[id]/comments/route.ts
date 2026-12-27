@@ -1,8 +1,8 @@
-import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonOk, withErrorHandling, withAuth, checkRateLimit } from "@/lib/api";
 import { checkPost, autoReport, blockedMessage } from "@/lib/moderation";
+import { checkCommentMedia, commentSchema, commentSummary } from "@/lib/comment-media";
 import { commentInclude, serializeComment } from "@/lib/serialize";
 import { extractMentions } from "@/lib/utils";
 import { commentMatchesFilter, parseKeywordList } from "@/lib/ranking";
@@ -42,15 +42,13 @@ export const GET = withErrorHandling<{ id: string }>(async (req, { params }) => 
   return jsonOk({ comments: visible.map(serializeComment) });
 });
 
-const schema = z.object({ text: z.string().min(1).max(500), parentId: z.string().optional().nullable() });
-
 export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   const video = await prisma.video.findUnique({ where: { id: params.id } });
   if (!video) return jsonError("Video not found", 404);
   if (!video.allowComments) return jsonError("Comments are turned off for this video", 403);
 
   const body = await req.json().catch(() => null);
-  const parsed = schema.safeParse(body);
+  const parsed = commentSchema.safeParse(body);
   if (!parsed.success) return jsonError("Write something first", 422);
 
   if (!(await checkRateLimit(req, `comment:${user.id}`, 15, 60_000))) return jsonError("You're commenting too fast. Take a short break.", 429);
@@ -62,17 +60,22 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   const verdict = await checkPost(parsed.data.text, user, recent.map((c) => c.text));
   if (verdict.verdict === "block") return jsonError(blockedMessage(verdict), 422);
 
+  const media = await checkCommentMedia(user.id, parsed.data);
+  if ("error" in media) return jsonError(media.error, 422);
+
   const comment = await prisma.comment.create({
-    data: { videoId: video.id, userId: user.id, text: parsed.data.text, parentId: parsed.data.parentId || null },
+    data: { videoId: video.id, userId: user.id, text: parsed.data.text, photoUrl: media.photoUrl, sticker: media.sticker, parentId: parsed.data.parentId || null },
     include: commentInclude(user.id),
   });
-  if (verdict.verdict === "review") {
-    await autoReport({ targetType: "comment", commentId: comment.id, videoId: video.id, reportedUserId: user.id, verdict });
+  for (const v of [verdict, media.verdict]) {
+    if (v.verdict === "review") {
+      await autoReport({ targetType: "comment", commentId: comment.id, videoId: video.id, reportedUserId: user.id, verdict: v });
+    }
   }
 
   if (video.userId !== user.id) {
     await prisma.notification.create({
-      data: { recipientId: video.userId, actorId: user.id, type: "comment", videoId: video.id, commentText: parsed.data.text },
+      data: { recipientId: video.userId, actorId: user.id, type: "comment", videoId: video.id, commentText: commentSummary(parsed.data) },
     });
   }
 

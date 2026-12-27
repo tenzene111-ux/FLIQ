@@ -6,6 +6,7 @@ import { apiError, currentUser, requireUser } from '../auth/session.js';
 import { checkRateLimit, extractMentions, queryParam } from '../common/http.js';
 import { checkPost, autoReport, blockedMessage } from '../core/moderation.js';
 import { commentMatchesFilter, parseKeywordList } from '../core/ranking.js';
+import { checkCommentMedia, commentSchema, commentSummary } from '../core/comment-media.js';
 import { commentInclude, serializeComment } from '../core/serialize.js';
 
 // Ports of the website's /api/videos/[id]/{like,view,share,comments} routes,
@@ -13,7 +14,6 @@ import { commentInclude, serializeComment } from '../core/serialize.js';
 
 const viewSchema = z.object({ watchSeconds: z.number().min(0).max(3600).default(0), completed: z.boolean().default(false) });
 const shareSchema = z.object({ target: z.enum(['link', 'external']).default('link') });
-const commentSchema = z.object({ text: z.string().min(1).max(500), parentId: z.string().optional().nullable() });
 
 @Controller('videos/:id')
 export class VideosController {
@@ -149,16 +149,21 @@ export class VideosController {
     const verdict = await checkPost(parsed.data.text, user, recent.map((c) => c.text));
     if (verdict.verdict === 'block') apiError(blockedMessage(verdict), 422);
 
+    const media = await checkCommentMedia(user.id, parsed.data);
+    if ('error' in media) apiError(media.error, 422);
+
     const comment = await prisma.comment.create({
-      data: { videoId: video.id, userId: user.id, text: parsed.data.text, parentId: parsed.data.parentId || null },
+      data: { videoId: video.id, userId: user.id, text: parsed.data.text, photoUrl: media.photoUrl, sticker: media.sticker, parentId: parsed.data.parentId || null },
       include: commentInclude(user.id),
     });
-    if (verdict.verdict === 'review') {
-      await autoReport({ targetType: 'comment', commentId: comment.id, videoId: video.id, reportedUserId: user.id, verdict });
+    for (const v of [verdict, media.verdict]) {
+      if (v.verdict === 'review') {
+        await autoReport({ targetType: 'comment', commentId: comment.id, videoId: video.id, reportedUserId: user.id, verdict: v });
+      }
     }
     if (video.userId !== user.id) {
       await prisma.notification.create({
-        data: { recipientId: video.userId, actorId: user.id, type: 'comment', videoId: video.id, commentText: parsed.data.text },
+        data: { recipientId: video.userId, actorId: user.id, type: 'comment', videoId: video.id, commentText: commentSummary(parsed.data) },
       });
     }
     const mentions = extractMentions(parsed.data.text);
