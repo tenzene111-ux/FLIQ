@@ -36,7 +36,7 @@ class GiftFxController extends ChangeNotifier {
   };
 
   /// The longest a gift video may hold the screen, loading included.
-  static const videoLimit = Duration(seconds: 20);
+  static const videoLimit = Duration(seconds: 30);
 
   final List<GiftLane> lanes = [];
   final List<LiveChatEvent> _queue = [];
@@ -235,7 +235,7 @@ class GiftFxLayer extends StatelessWidget {
 }
 
 class _GiftIcon extends StatelessWidget {
-  const _GiftIcon({required this.event, required this.size});
+  const _GiftIcon({super.key, required this.event, required this.size});
 
   final LiveChatEvent event;
   final double size;
@@ -502,11 +502,20 @@ class _FullScreenEffectState extends State<_FullScreenEffect>
             onDone: () => widget.controller.endFullScreen(e),
             onFail: _videoFailed,
           ),
-          if (_videoStarted)
-            Align(
-              alignment: const Alignment(0, -0.6),
-              child: _SenderCard(event: e, duration: duration),
+          // While the video loads, the gift itself waits under the card, so
+          // something shows right away on a slow connection.
+          if (!_videoStarted)
+            Center(
+              child: _GiftIcon(
+                key: const Key('gift_loading'),
+                event: e,
+                size: 120,
+              ),
             ),
+          Align(
+            alignment: const Alignment(0, -0.6),
+            child: _SenderCard(event: e, duration: duration),
+          ),
         ],
       );
     }

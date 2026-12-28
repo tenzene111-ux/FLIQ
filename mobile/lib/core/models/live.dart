@@ -429,6 +429,9 @@ class GiftItem {
   final int coinCost;
   final int tier;
   final String? iconUrl;
+
+  /// Large and legendary gifts play over the whole LIVE.
+  bool get fillsScreen => tier >= 3;
 }
 
 class WalletBalance {

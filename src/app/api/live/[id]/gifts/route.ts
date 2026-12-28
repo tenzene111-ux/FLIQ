@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk, checkRateLimit } from "@/lib/api";
 import { getOrCreateWallet } from "@/lib/wallet";
 import { pushLiveEvent } from "@/lib/live-chat";
-import { liveGiftSummary } from "@/lib/live-gifts";
+import { giftEventId, liveGiftSummary } from "@/lib/live-gifts";
 import { logLiveEvent } from "@/lib/live-events";
 import { moveAll, InsufficientFundsError } from "@/lib/ledger";
 import { coinsToDiamonds } from "@/lib/money-rules";
@@ -87,7 +87,10 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
       return { transaction: created, fan };
     });
 
+    // Paid from here on. If the shared store is down, the room still gets the
+    // gift from the database (latestGiftEvents).
     await pushLiveEvent(stream.id, {
+      id: giftEventId(transaction.id),
       type: "gift",
       userId: user.id,
       username: user.username,
@@ -97,7 +100,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
       giftCoins: totalCost,
       fanLevel: fan?.level,
       fanClub: fan?.club,
-    });
+    }).catch((err) => console.error("LIVE gift not announced", err));
     forgetRoom(stream.id);
     // The gift is paid and shown; these only tell the room more about it.
     await announceFan(stream.id, user, fan).catch(() => {});

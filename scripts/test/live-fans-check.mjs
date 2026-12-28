@@ -100,6 +100,19 @@ await fresh();
 check((await stage(fan)).goal?.reached === true, "the goal shows as reached");
 check((await call(host, "DELETE", goalPath)).status === 200 && (await stage(host)).goal === null, "the host takes the goal down");
 
+// ---- A gift always reaches the room ----
+// Paid, but its message to the room was lost (the shared store was down).
+const lost = await db.giftTransaction.create({
+  data: { senderId: fan2.user.id, recipientId: host.user.id, liveStreamId: live, giftId: heart.id, quantity: 1, coinAmount: 0 },
+});
+await sleep(1200);
+const all = await events();
+const shown = all.filter((e) => e.id === `gift-${lost.id}`);
+check(shown.length === 1 && shown[0].giftName === "Heart Me" && shown[0].username === fan2.user.username, "a paid gift whose message was lost still shows");
+check(new Set(all.map((e) => e.id)).size === all.length && all.filter((e) => e.type === "gift").length === 6, "every gift is in the room once");
+await db.giftTransaction.delete({ where: { id: lost.id } });
+await sleep(1200);
+
 // ---- Ranking ----
 const rank = async (who, q = "") => (await call(who, "GET", `/live/${live}/ranking${q}`)).data;
 const coins = { fan: rose.coinCost * 7, fan2: rose.coinCost * 2 + crown.coinCost * 2 };

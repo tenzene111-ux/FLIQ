@@ -118,6 +118,25 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  testWidgets('the host total grows even if the gift message never arrives', (
+    tester,
+  ) async {
+    final server = FakeFliqServer();
+    await _openRoom(tester, server, isHost: true);
+    _mayaSendsRose(server);
+    server.liveEvents.clear();
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('host_gifts_pill')),
+        matching: find.text('1,500'),
+      ),
+      findsOne,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('viewers see the gift but not the host total', (tester) async {
     final server = FakeFliqServer();
     await _openRoom(tester, server, isHost: false);

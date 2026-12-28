@@ -92,6 +92,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   final GiftFxController _gifts = GiftFxController();
   String? _lastEventId;
   bool _chatLoaded = false;
+  Timer? _receivedPoll;
   LiveGiftSummary? _received; // host: gifts so far in this LIVE
   Timer? _chatPoll;
   Timer? _stagePoll;
@@ -119,7 +120,15 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       onResume: () => _engine?.muteAllRemoteAudioStreams(false),
     );
     if (!widget.isHost) _api.joinLive(widget.room.id).ignore();
-    if (widget.isHost) _fetchReceived();
+    if (widget.isHost) {
+      _fetchReceived();
+      // Also on its own, so the total is right even if a gift's own message
+      // never reached this phone.
+      _receivedPoll = Timer.periodic(
+        const Duration(seconds: 6),
+        (_) => _fetchReceived(),
+      );
+    }
     _fetchChat();
     _chatPoll = Timer.periodic(const Duration(seconds: 2), (_) => _fetchChat());
     _fetchStage();
@@ -171,6 +180,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     _presence?.cancel();
     _message.dispose();
     _chatScroll.dispose();
+    _receivedPoll?.cancel();
     _gifts.dispose();
     if (_sharing) ScreenShare.stopMicService();
     if (widget.isHost && !_ended && _family?.lock != null) {
@@ -1934,7 +1944,13 @@ class _GiftSheetState extends State<_GiftSheet> {
     try {
       await widget.api.sendGiftOnce(widget.liveId, gift.id);
       widget.onSent();
-      if (mounted) setState(() => _coins = (_coins ?? 0) - gift.coinCost);
+      if (!mounted) return;
+      if (gift.fillsScreen) {
+        // Out of the way, so the sender sees their own gift play.
+        Navigator.of(context).pop();
+        return;
+      }
+      setState(() => _coins = (_coins ?? 0) - gift.coinCost);
     } on ApiException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)

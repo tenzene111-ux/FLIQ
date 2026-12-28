@@ -39,9 +39,9 @@ const k = {
   flushLock: (s: string) => `live:${s}:reactions:lock`,
 };
 
-export async function pushLiveEvent(streamId: string, event: Omit<LiveEvent, "id" | "createdAt">) {
+export async function pushLiveEvent(streamId: string, event: Omit<LiveEvent, "id" | "createdAt"> & { id?: string }) {
   const now = Date.now();
-  const full: LiveEvent = { ...event, id: `${now}-${Math.random().toString(36).slice(2, 8)}`, createdAt: now };
+  const full: LiveEvent = { ...event, id: event.id ?? `${now}-${Math.random().toString(36).slice(2, 8)}`, createdAt: now };
   await kv().pushCapped(k.events(streamId), JSON.stringify(full), MAX_EVENTS, DAY);
   return full;
 }
@@ -55,11 +55,21 @@ async function readEvents(streamId: string): Promise<LiveEvent[]> {
   });
 }
 
-export async function getLiveEventsSince(streamId: string, sinceId?: string | null): Promise<LiveEvent[]> {
-  const list = await readEvents(streamId);
-  if (!sinceId) return list.slice(-50);
-  const idx = list.findIndex((e) => e.id === sinceId);
-  return idx === -1 ? list.slice(-50) : list.slice(idx + 1);
+/**
+ * What happened in the room after `sinceId`. `paidGifts` are the latest gifts
+ * from the database: any that the shared store doesn't have (it was down when
+ * the gift was paid, or is down now) are added, so a gift always shows. The
+ * app and the website skip events they already have, by id.
+ */
+export async function getLiveEventsSince(streamId: string, sinceId?: string | null, paidGifts: LiveEvent[] = []): Promise<LiveEvent[]> {
+  const list = await readEvents(streamId).catch((err) => {
+    console.error("LIVE chat store is unreachable", err);
+    return [] as LiveEvent[];
+  });
+  const known = new Set(list.map((e) => e.id));
+  const missing = paidGifts.filter((g) => !known.has(g.id) && g.id !== sinceId);
+  const idx = sinceId ? list.findIndex((e) => e.id === sinceId) : -1;
+  return [...(idx === -1 ? list.slice(-50) : list.slice(idx + 1)), ...missing];
 }
 
 export async function deleteLiveEvent(streamId: string, eventId: string): Promise<boolean> {

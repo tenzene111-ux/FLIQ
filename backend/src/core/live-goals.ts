@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "../prisma/client.js";
 import { fanClubInRoom, DEFAULT_CLUB_NAME } from "./fan-club.js";
+import { serializeGift } from "./gift-tiers.js";
 import { pushLiveEvent } from "./live-chat.js";
 import { topGivers } from "./live-gifts.js";
 import { blockedMessage, moderateText } from "./moderation.js";
@@ -28,7 +29,7 @@ export async function goalView(liveStreamId: string) {
   const items = JSON.parse(goal.items) as Item[];
   const ids = items.map((i) => i.giftId);
   const [gifts, sent] = await Promise.all([
-    prisma.gift.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, emoji: true, iconUrl: true, coinCost: true } }),
+    prisma.gift.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, emoji: true, iconUrl: true, coinCost: true, tier: true, animationUrl: true } }),
     prisma.giftTransaction.groupBy({
       by: ["giftId"],
       where: { liveStreamId, giftId: { in: ids }, createdAt: { gte: goal.startedAt } },
@@ -37,7 +38,7 @@ export async function goalView(liveStreamId: string) {
   ]);
   const list = items.flatMap((i) => {
     const gift = gifts.find((g) => g.id === i.giftId);
-    return gift ? [{ gift, target: i.target, count: sent.find((s) => s.giftId === i.giftId)?._sum.quantity ?? 0 }] : [];
+    return gift ? [{ gift: serializeGift(gift), target: i.target, count: sent.find((s) => s.giftId === i.giftId)?._sum.quantity ?? 0 }] : [];
   });
   return { description: goal.description, items: list, reached: list.length > 0 && list.every((i) => i.count >= i.target) };
 }
