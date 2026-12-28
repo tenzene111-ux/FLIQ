@@ -41,4 +41,12 @@ export async function sendEmail(opts: { to: string; subject: string; html: strin
   throw new Error(`Email provider "${provider}" is not configured.`);
 }
 
-export const isDevMailer = () => !process.env.EMAIL_PROVIDER || process.env.EMAIL_PROVIDER === "console";
+/** A real mail service is set up. */
+export const hasMailer = () => Boolean(process.env.EMAIL_PROVIDER) && process.env.EMAIL_PROVIDER !== "console";
+
+/**
+ * Codes and links may be handed back in the answer instead of emailed. Never
+ * on the live site (Vercel), even with no mail service set up: anyone could
+ * then ask for a stranger's password reset link and be given it.
+ */
+export const isDevMailer = () => !hasMailer() && !process.env.VERCEL;

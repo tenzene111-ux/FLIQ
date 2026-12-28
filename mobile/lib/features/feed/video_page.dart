@@ -16,6 +16,7 @@ import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_icons.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/pip.dart';
 import '../../core/ui/safety.dart';
 import '../create/create_screen.dart' show startRemix;
 import '../create/camera_screen.dart';
@@ -28,6 +29,7 @@ import '../create/edit_draft.dart' show CommentReply, RemixKind;
 import '../profile/profile_screen.dart';
 import '../sounds/sound_screen.dart';
 import 'comments_sheet.dart';
+import 'edit_post_screen.dart';
 import 'caption_text.dart';
 import '../discover/video_list_screen.dart';
 import '../collections/favorite_folders.dart';
@@ -90,6 +92,7 @@ class _VideoPageState extends State<VideoPage> {
   final List<_Heart> _hearts = [];
   Offset? _lastDoubleTap;
   bool _wasPlaying = false;
+  bool _covered = false;
   // FLIQ CHOICE: the story this clip starts, fetched when its choices show.
   ChoiceStory? _story;
   bool _storyLoading = false;
@@ -122,6 +125,40 @@ class _VideoPageState extends State<VideoPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Also runs when something opens or closes on top of this screen.
+    _covered = !(ModalRoute.isCurrentOf(context) ?? true);
+    _syncPip();
+  }
+
+  /// Leaving the app keeps a playing video on screen in a small window.
+  /// Interactive stories need their buttons, so they don't.
+  void _syncPip() {
+    final p = _player;
+    if (p == null ||
+        !p.value.isInitialized ||
+        !p.value.isPlaying ||
+        !widget.isActive ||
+        _covered ||
+        v.choiceCount > 0) {
+      // Kept while the small window is open, so pausing there doesn't blank it.
+      if (!Pip.instance.active.value) Pip.instance.withdraw(this);
+      return;
+    }
+    Pip.instance.offer(
+      this,
+      aspect: p.value.aspectRatio,
+      content: (_) => Center(
+        child: AspectRatio(
+          aspectRatio: p.value.aspectRatio,
+          child: VideoPlayer(p),
+        ),
+      ),
+    );
+  }
+
+  @override
   void didUpdateWidget(VideoPage old) {
     super.didUpdateWidget(old);
     if (old.isActive != widget.isActive || old.preload != widget.preload)
@@ -134,6 +171,7 @@ class _VideoPageState extends State<VideoPage> {
     feedSpeed.removeListener(_onSoundChanged);
     feedClean.removeListener(_onCleanChanged);
     feedAutoScroll.removeListener(_onAutoScrollChanged);
+    Pip.instance.withdraw(this);
     _slideshow?.cancel();
     _photoPages.dispose();
     _reportView();
@@ -161,6 +199,7 @@ class _VideoPageState extends State<VideoPage> {
       if (!_userPaused) p.play();
     } else {
       p.pause();
+      Pip.instance.withdraw(this);
       _reportView();
     }
   }
@@ -247,6 +286,7 @@ class _VideoPageState extends State<VideoPage> {
     final playing = _player?.value.isPlaying ?? false;
     if (playing != _wasPlaying && mounted) {
       setState(() => _wasPlaying = playing); // starts/stops the sound disc
+      _syncPip();
     }
     final pos = _player?.value.position ?? Duration.zero;
     final delta = (pos - _lastPosition).inMilliseconds / 1000;
@@ -492,6 +532,17 @@ class _VideoPageState extends State<VideoPage> {
     }
   }
 
+  Future<void> _editPost() async {
+    await _player?.pause();
+    if (!mounted) return;
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(builder: (_) => EditPostScreen(video: v)),
+    );
+    if (!mounted) return;
+    if (saved == true) setState(() {});
+    if (widget.isActive && !_userPaused) _player?.play();
+  }
+
   Future<void> _publishDraft() async {
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -652,6 +703,18 @@ class _VideoPageState extends State<VideoPage> {
                   },
                 ),
               ],
+              if (_isOwn &&
+                  (v.status == 'published' || v.status == 'scheduled'))
+                ListTile(
+                  key: const Key('more_edit_post'),
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('Edit post'),
+                  subtitle: const Text('Caption, who can watch, comments'),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    _editPost();
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.share_outlined),
                 title: const Text('Share'),

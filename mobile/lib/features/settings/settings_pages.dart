@@ -13,6 +13,7 @@ import '../../core/ui/fliq_widgets.dart';
 import '../feed/format.dart';
 import '../feed/video_grid.dart';
 import '../feed/video_pager_screen.dart';
+import 'two_step_screen.dart';
 
 void _snack(BuildContext context, String text) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
@@ -448,6 +449,18 @@ class _SecurityState extends State<SecurityScreen> {
             label: 'Update password',
             loading: _busy,
             onPressed: _submit,
+          ),
+          const SizedBox(height: 28),
+          ListTile(
+            key: const Key('two_step_row'),
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.verified_user_outlined),
+            title: const Text('2-step verification'),
+            subtitle: const Text('Ask for a code after your password'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const TwoStepScreen()),
+            ),
           ),
         ],
       ),

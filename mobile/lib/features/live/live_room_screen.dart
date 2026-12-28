@@ -20,6 +20,7 @@ import 'gift_fx.dart';
 import 'gift_ranking.dart';
 import 'host_gifts.dart';
 import 'live_goal.dart';
+import '../../core/ui/pip.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/safety.dart';
 
@@ -48,6 +49,7 @@ const _brandGradient = LinearGradient(
 
 class _LiveRoomScreenState extends State<LiveRoomScreen> {
   late final FliqApi _api = context.read<FliqApi>();
+  late final AppLifecycleListener _lifecycle;
   late final String? _myUsername = context.read<AuthState>().user?.username;
   RtcEngine? _engine;
   RoomPass? _pass;
@@ -98,6 +100,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   void initState() {
     super.initState();
     _myUsername; // read now; dispose can't look it up
+    Pip.instance.active.addListener(_onPip);
+    Pip.instance.closed.addListener(_onPipClosed);
+    _lifecycle = AppLifecycleListener(
+      onResume: () => _engine?.muteAllRemoteAudioStreams(false),
+    );
     if (!widget.isHost) _api.joinLive(widget.room.id).ignore();
     if (widget.isHost) _fetchReceived();
     _fetchChat();
@@ -116,8 +123,35 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     }
   }
 
+  void _onPip() {
+    if (mounted) setState(() {});
+  }
+
+  /// The small window was closed: the LIVE goes quiet until the app is back.
+  void _onPipClosed() => _engine?.muteAllRemoteAudioStreams(true);
+
+  /// Viewers keep watching in a small window when they leave the app. Not
+  /// while on camera, and not for voice rooms (nothing to watch).
+  void _syncPip() {
+    if (Pip.instance.active.value) return;
+    if (_video == _VideoState.playing &&
+        !_ended &&
+        !_isAudio &&
+        !_publishing &&
+        !widget.isHost &&
+        (ModalRoute.isCurrentOf(context) ?? true)) {
+      Pip.instance.offer(this, aspect: 9 / 16);
+    } else {
+      Pip.instance.withdraw(this);
+    }
+  }
+
   @override
   void dispose() {
+    Pip.instance.withdraw(this);
+    Pip.instance.active.removeListener(_onPip);
+    Pip.instance.closed.removeListener(_onPipClosed);
+    _lifecycle.dispose();
     _chatPoll?.cancel();
     _stagePoll?.cancel();
     _tick?.cancel();
@@ -1277,6 +1311,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     final room = widget.room;
     final stageAction = _stageAction();
     final pills = _pills();
+    _syncPip();
+    // In the small window only the video shows.
+    final small = Pip.instance.active.value;
     return PopScope(
       canPop: !widget.isHost,
       onPopInvokedWithResult: (didPop, _) {
@@ -1289,8 +1326,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
           fit: StackFit.expand,
           children: [
             _isAudio ? _audioStage() : _videoStage(),
-            GiftFxLayer(controller: _gifts),
-            SafeArea(
+            if (!small) GiftFxLayer(controller: _gifts),
+            if (!small) SafeArea(
               child: Column(
                 children: [
                   Padding(

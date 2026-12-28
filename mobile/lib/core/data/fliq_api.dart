@@ -1091,6 +1091,9 @@ class FliqApi {
   Future<Map<String, dynamic>> realtimeInfo() =>
       client.get('/realtime/session', query: {'token': 'none'});
 
+  Future<String?> realtimeToken() async =>
+      (await client.get('/realtime/session'))['accessToken'] as String?;
+
   // ---- LIVE ----
 
   Future<List<LiveRoom>> liveRooms() async {

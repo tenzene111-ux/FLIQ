@@ -1,6 +1,7 @@
 import { sendToStream } from "@/lib/video-stream";
-import { moderateNewPost } from "@/lib/moderation";
+import { autoReport, blockedMessage, checkPost, moderateNewPost } from "@/lib/moderation";
 import { NextRequest, after } from "next/server";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonError, jsonOk, withErrorHandling, withAuth } from "@/lib/api";
@@ -36,15 +37,71 @@ export const DELETE = withAuth<{ id: string }>(async (_req, { user, params }) =>
   return jsonOk({ ok: true });
 });
 
-/** Edits a draft's fields, and/or publishes it (draft -> published). */
+const editSchema = z.object({
+  caption: z.string().max(2200).optional(),
+  privacy: z.enum(["everyone", "followers", "onlyMe"]).optional(),
+  allowComments: z.boolean().optional(),
+  allowDuet: z.boolean().optional(),
+  allowStitch: z.boolean().optional(),
+  allowDownload: z.boolean().optional(),
+});
+
+/** Edits something already posted (or scheduled): its caption, who can watch, and what others may do with it. */
+async function editPosted(
+  existing: { id: string; caption: string; status: string },
+  body: unknown,
+  user: { id: string; createdAt: Date },
+) {
+  const parsed = editSchema.safeParse(body);
+  if (!parsed.success) return jsonError("Invalid input", 422);
+  const { caption, ...rest } = parsed.data;
+  const newCaption = caption !== undefined && caption !== existing.caption ? caption : undefined;
+
+  const verdict = newCaption ? await checkPost(newCaption, user) : { verdict: "allow" as const };
+  if (verdict.verdict === "block") return jsonError(blockedMessage(verdict), 422);
+
+  if (newCaption !== undefined) {
+    const kept = new Set(extractHashtags(existing.caption));
+    const tags = await Promise.all(
+      extractHashtags(newCaption).map((tag) =>
+        prisma.hashtag.upsert({ where: { tag }, create: { tag }, update: kept.has(tag) ? {} : { viewCount: { increment: 1 } } }),
+      ),
+    );
+    await prisma.$transaction([
+      prisma.videoHashtag.deleteMany({ where: { videoId: existing.id } }),
+      prisma.videoHashtag.createMany({ data: tags.map((t) => ({ videoId: existing.id, hashtagId: t.id })), skipDuplicates: true }),
+    ]);
+  }
+  const video = await prisma.video.update({
+    where: { id: existing.id },
+    data: { ...rest, ...(newCaption !== undefined ? { caption: newCaption } : {}) },
+    include: videoInclude(user.id),
+  });
+
+  // Only people newly mentioned hear about it, and only once it's out.
+  if (newCaption && existing.status === "published" && video.privacy !== "onlyMe") {
+    const before = new Set(extractMentions(existing.caption));
+    const names = extractMentions(newCaption).filter((n) => !before.has(n));
+    const mentioned = await prisma.user.findMany({ where: { username: { in: names }, id: { not: user.id } }, select: { id: true } });
+    await prisma.notification.createMany({
+      data: mentioned.map((m) => ({ recipientId: m.id, actorId: user.id, type: "mention", videoId: video.id })),
+    });
+  }
+  if (verdict.verdict === "review") after(() => autoReport({ targetType: "video", videoId: video.id, reportedUserId: user.id, verdict }));
+
+  return jsonOk({ video: serializeVideo(video, await getFollowingIdSet(user.id)) });
+}
+
+/** Edits a draft's fields, and/or publishes it (draft -> published); a posted video goes to editPosted. */
 export const PATCH = withAuth<{ id: string }>(async (req: NextRequest, { user, params }) => {
   const existing = await prisma.video.findUnique({ where: { id: params.id } });
   if (!existing) return jsonError("Video not found", 404);
   if (existing.userId !== user.id) return jsonError("You can only edit your own videos", 403);
-  if (existing.status !== "draft") return jsonError("Only drafts can be edited this way", 400);
 
   const body = await req.json().catch(() => null);
   if (!body) return jsonError("Invalid request body", 422);
+  if (existing.status === "published" || existing.status === "scheduled") return editPosted(existing, body, user);
+  if (existing.status !== "draft") return jsonError("This post can't be edited", 400);
 
   const caption = typeof body.caption === "string" ? body.caption.slice(0, 2200) : existing.caption;
   const location = typeof body.location === "string" ? body.location.slice(0, 100) || null : existing.location;

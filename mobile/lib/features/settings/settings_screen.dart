@@ -12,6 +12,7 @@ import '../../core/auth/auth_state.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/pip.dart';
 import '../dna/dna_inbox_screen.dart';
 import '../creator/creator_screen.dart' show CreatorScreen, openOnWebsite;
 import '../profile/profile_screen.dart';
@@ -136,6 +137,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.comments_disabled_outlined,
             label: 'Comment Filters',
             onTap: () => _push(const CommentFiltersScreen()),
+          ),
+          ValueListenableBuilder<bool>(
+            valueListenable: Pip.instance.enabled,
+            builder: (_, on, _) => SwitchListTile(
+              key: const Key('settings_pip'),
+              secondary: const Icon(Icons.picture_in_picture_alt_rounded),
+              title: const Text('Picture-in-picture'),
+              subtitle: const Text('Keep watching in a small window'),
+              value: on,
+              activeThumbColor: Colors.white,
+              activeTrackColor: FliqColors.magenta,
+              onChanged: Pip.instance.setEnabled,
+            ),
           ),
           _Row(
             icon: Icons.hourglass_bottom_rounded,

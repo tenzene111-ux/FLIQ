@@ -79,6 +79,31 @@ extension PostsApi on FliqApi {
       ((await client.post('/videos/$videoId/pin'))['isPinned'] as bool?) ??
       false;
 
+  /// Changes something already posted: only what's given.
+  Future<FliqVideo> editPost(
+    String videoId, {
+    String? caption,
+    String? privacy,
+    bool? allowComments,
+    bool? allowDuet,
+    bool? allowStitch,
+    bool? allowDownload,
+  }) async => FliqVideo.fromJson(
+    ((await client.patch(
+              '/videos/$videoId',
+              body: {
+                'caption': ?caption,
+                'privacy': ?privacy,
+                'allowComments': ?allowComments,
+                'allowDuet': ?allowDuet,
+                'allowStitch': ?allowStitch,
+                'allowDownload': ?allowDownload,
+              },
+            ))['video']
+            as Map)
+        .cast<String, dynamic>(),
+  );
+
   /// Posts something saved in Drafts.
   Future<void> publishDraft(String videoId) =>
       client.patch('/videos/$videoId', body: {'status': 'published'});

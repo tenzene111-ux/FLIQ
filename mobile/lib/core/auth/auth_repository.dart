@@ -11,6 +11,7 @@ import '../storage/token_storage.dart';
 import 'fliq_user.dart';
 import 'saved_accounts.dart';
 import 'supabase_session.dart';
+import 'two_step.dart';
 
 typedef OpenSignInBrowser = Future<String> Function(String url);
 
@@ -119,10 +120,30 @@ class AuthRepository {
   }) async {
     final result = await apiClient.post(
       '/auth/login',
-      body: {'identifier': identifier, 'password': password},
+      body: {'identifier': identifier, 'password': password, 'twoStep': true},
     );
+    final ask = TwoStepAsk.fromJson(result['twoStep']);
+    if (ask != null) throw TwoStepRequired(ask);
     return _saveSession(result);
   }
+
+  /// The second step: [code] from the [method] the person chose.
+  Future<FliqUser> finishTwoStep(
+    TwoStepAsk ask,
+    TwoStepMethod method,
+    String code,
+  ) async => _saveSession(
+    await apiClient.post(
+      '/auth/two-step/login',
+      body: {'ticket': ask.ticket, 'method': method.name, 'code': code},
+    ),
+  );
+
+  /// Emails a code for the second step.
+  Future<void> emailTwoStepCode(TwoStepAsk ask) => apiClient.post(
+    '/auth/two-step/login',
+    body: {'ticket': ask.ticket, 'method': 'email'},
+  );
 
   /// Null when there's no stored session or it's no longer valid.
   Future<FliqUser?> fetchCurrentUser() async {

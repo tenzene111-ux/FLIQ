@@ -139,6 +139,11 @@ class LiveUpdates extends ChangeNotifier {
     await _connect();
   }
 
+  /// Sign-ins with 2-step verification have no Supabase session of their own,
+  /// so the server gives them one just for listening.
+  Future<String?> _token() async =>
+      await client.supabaseAccessToken() ?? await api.realtimeToken();
+
   Future<void> _connect() async {
     try {
       final info = await api.realtimeInfo();
@@ -149,14 +154,14 @@ class LiveUpdates extends ChangeNotifier {
           topic is! String) {
         return;
       }
-      final token = await client.supabaseAccessToken();
+      final token = await _token();
       if (token == null || _disposed) return;
       final stop = await connector.connect(
         url: url,
         key: key,
         topic: topic,
         accessToken: token,
-        renewToken: client.supabaseAccessToken,
+        renewToken: _token,
         onSignal: _onSignal,
         onLive: _setLive,
       );

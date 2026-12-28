@@ -12,7 +12,7 @@
 // people still sign in with the old token.
 //
 // The API keeps an exact copy in backend/src/core/ (see backend/scripts/check-shared.mjs).
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createRemoteJWKSet, decodeProtectedHeader, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { prisma } from "../prisma/client.js";
 
@@ -81,10 +81,24 @@ export async function verifySupabaseToken(token: string): Promise<string | null>
   }
 }
 
-/** The FLIQ user linked to a Supabase user id, if any. */
+/**
+ * The FLIQ user linked to a Supabase user id, if any. Supabase can be signed
+ * in to directly with just a password (or an emailed link), so its tokens
+ * don't count for accounts with 2-step verification: those use the FLIQ token,
+ * which is only handed out after the code.
+ */
 export async function userIdForAuthUser(authUserId: string): Promise<string | null> {
-  const user = await prisma.user.findUnique({ where: { authUserId }, select: { id: true } });
-  return user?.id ?? null;
+  const user = await prisma.user.findUnique({
+    where: { authUserId },
+    select: { id: true, twoStep: { select: { enabledAt: true } } },
+  });
+  return user && !user.twoStep?.enabledAt ? user.id : null;
+}
+
+/** With 2-step verification on, Supabase isn't given the person's password. */
+async function keepsPassword(where: { id: string } | { authUserId: string }) {
+  const user = await prisma.user.findUnique({ where, select: { twoStep: { select: { enabledAt: true } } } });
+  return !user?.twoStep?.enabledAt;
 }
 
 /**
@@ -130,10 +144,11 @@ export async function ensureAuthUser(user: AuthLinkUser): Promise<EnsureResult> 
   if (!supabaseAuthEnabled()) return "off";
   if (user.authUserId) return "linked";
   const id = authUserIdFor(user.id);
+  const withPassword = user.passwordHash && (await keepsPassword({ id: user.id }));
   const created = await adminRequest("POST", "/users", {
     id,
     email: user.email,
-    ...(user.passwordHash ? { password_hash: user.passwordHash } : {}),
+    ...(withPassword ? { password_hash: user.passwordHash } : {}),
     // FLIQ lets people in before they verify their email, so Supabase must too;
     // the real state stays in User.emailVerified (and app_metadata).
     email_confirm: true,
@@ -163,9 +178,16 @@ export async function deleteAuthUser(authUserId: string | null) {
 
 /** Copies a new password hash to the linked Supabase user, if there is one. */
 export async function syncAuthPassword(authUserId: string | null, passwordHash: string) {
-  if (!supabaseAuthEnabled() || !authUserId) return;
+  if (!supabaseAuthEnabled() || !authUserId || !(await keepsPassword({ authUserId }))) return;
   const res = await adminRequest("PUT", `/users/${authUserId}`, { password_hash: passwordHash });
   if (!res.ok) throw new Error(`Supabase Auth: couldn't update the password (${res.status})`);
+}
+
+/** Turning on 2-step verification: the old password stops working at Supabase. */
+export async function dropAuthPassword(authUserId: string | null) {
+  if (!supabaseAuthEnabled() || !authUserId) return;
+  const res = await adminRequest("PUT", `/users/${authUserId}`, { password: randomBytes(32).toString("base64url") });
+  if (!res.ok) throw new Error(`Supabase Auth: couldn't clear the password (${res.status})`);
 }
 
 export type SupabaseSession = { accessToken: string; refreshToken: string; expiresAt: number };

@@ -92,6 +92,7 @@ model User {
   payouts            Payout[]
   ledgerEntries      LedgerEntry[]
   pushDevices        PushDevice[]
+  twoStep            TwoStep?
   promotions         Promotion[]
   pollVotes          PollVote[]
   capsules           TimeCapsule[]             @relation("capsuleOwner")
@@ -2700,4 +2701,20 @@ model RealmGen {
   count  Int    @default(0)
 
   @@id([userId, day])
+}
+
+/// 2-step verification: a code is asked for after the password (src/lib/two-step.ts).
+model TwoStep {
+  userId         String    @id
+  appSecret      String? // authenticator app key, encrypted; on once appOn is true
+  appOn          Boolean   @default(false)
+  lastAppStep    Int       @default(0) // the last code's time slot, so a code works once
+  emailOn        Boolean   @default(false)
+  emailCodeHash  String?
+  emailCodeUntil DateTime?
+  backupCodes    String[]  @default([]) // hashes of the codes not used yet
+  tries          Int       @default(0)
+  triesResetAt   DateTime  @default(now())
+  enabledAt      DateTime? // null = off
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

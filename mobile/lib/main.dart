@@ -16,6 +16,7 @@ import 'core/realtime/live_updates.dart';
 import 'core/storage/token_storage.dart';
 import 'core/ui/fliq_theme.dart';
 import 'core/ui/fliq_widgets.dart';
+import 'core/ui/pip.dart';
 import 'features/create/post_queue.dart';
 import 'features/auth/login_screen.dart';
 import 'features/home/home_screen.dart';
@@ -88,6 +89,7 @@ class FliqApp extends StatelessWidget {
         title: 'FLIQ',
         debugShowCheckedModeBanner: false,
         theme: FliqTheme.dark(),
+        builder: (_, child) => PipLayer(child: child!),
         home: const AuthGate(),
       ),
     );

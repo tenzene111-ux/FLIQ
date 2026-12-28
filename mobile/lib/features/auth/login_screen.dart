@@ -9,6 +9,7 @@ import '../accounts/account_switcher.dart';
 import 'auth_backdrop.dart';
 import 'register_screen.dart';
 import 'social_buttons.dart';
+import 'two_step_login_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -41,6 +42,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthState>();
+    if (auth.twoStep != null) return const TwoStepLoginScreen();
     return Scaffold(
       body: AuthBackdrop(
         child: SafeArea(
