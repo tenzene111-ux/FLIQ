@@ -1,5 +1,6 @@
 import { NextRequest, after } from "next/server";
 import { prisma } from "@/lib/db";
+import { familyRules } from "@/lib/family";
 import { getCurrentUser } from "@/lib/auth";
 import { jsonOk, withErrorHandling } from "@/lib/api";
 import { videoInclude, serializeVideo } from "@/lib/serialize";
@@ -57,12 +58,13 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
 
   // Everything the ranking needs, fetched in parallel rather than one after
   // another — each query is a round trip to the database.
-  const [negative, profile, settings] = await Promise.all([
+  const [negative, profile, settings, family] = await Promise.all([
     viewer
       ? getNegativeSignal(viewer.id)
       : { videoIds: new Set<string>(), hashtagPenalty: new Map<string, number>(), creatorPenalty: new Map<string, number>() },
     viewer ? getTasteProfile(viewer.id) : null,
     viewer ? prisma.userSettings.findUnique({ where: { userId: viewer.id }, select: { keywordFilters: true } }) : null,
+    viewer ? familyRules(viewer.id) : null,
   ]);
 
   // Candidate pool: the newest videos, the best-performing videos of the last
@@ -118,6 +120,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   } catch {
     keywordFilters = [];
   }
+  if (family) keywordFilters = [...keywordFilters, ...family.words];
 
   // Small, stable-per-page randomness so refreshes don't show the exact
   // same order, without reshuffling while someone is scrolling.

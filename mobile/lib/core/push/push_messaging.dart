@@ -19,6 +19,7 @@ class PushTap {
   /// Set when the push is a FLIQ DNA update about this video.
   String? get dnaVideoId => data['dnaVideoId'] as String?;
   bool get isProof => data['type'] == 'proof';
+  bool get isFamily => data['type'] == 'family';
   String? get coProjectId => data['coProjectId'] as String?;
 
   /// Set when the push is a call ringing.

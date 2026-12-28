@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { messagesOff } from "@/lib/family";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 
 const schema = z.object({ usernames: z.array(z.string()).min(1).max(20) });
@@ -20,7 +21,10 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
 
   const existingIds = new Set(conversation.participants.map((p) => p.userId));
   const users = await prisma.user.findMany({ where: { username: { in: parsed.data.usernames.map((u) => u.toLowerCase()) } } });
-  const toAdd = users.filter((u) => !existingIds.has(u.id));
+  const newUsers = users.filter((u) => !existingIds.has(u.id));
+  const noMessages = await messagesOff(newUsers.map((u) => u.id));
+  const toAdd = newUsers.filter((u) => !noMessages.has(u.id));
+  if (newUsers.length && !toAdd.length) return jsonError("The people you picked can't join groups right now", 422);
   if (toAdd.length === 0) return jsonError("Everyone you picked is already in this group", 422);
 
   await prisma.conversationParticipant.createMany({ data: toAdd.map((u) => ({ conversationId: params.id, userId: u.id, role: "member" })) });

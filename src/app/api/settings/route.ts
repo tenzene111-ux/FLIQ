@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { withAuth, jsonOk } from "@/lib/api";
+import { familyRules } from "@/lib/family";
+import { withAuth, jsonError, jsonOk } from "@/lib/api";
 
 export const GET = withAuth(async (_req, { user }) => {
   const settings = await prisma.userSettings.upsert({
@@ -38,6 +39,9 @@ export const PATCH = withAuth(async (req, { user }) => {
   const parsed = schema.safeParse(body);
   const { keywordFilters, commentFilters, ...data } = parsed.success ? parsed.data : {};
 
+  if (data.privateAccount === false && (await familyRules(user.id))?.privateOnly) {
+    return jsonError("Your parent keeps this account private", 403);
+  }
   if (data.privateAccount !== undefined) {
     await prisma.user.update({ where: { id: user.id }, data: { isPrivate: data.privateAccount } });
   }

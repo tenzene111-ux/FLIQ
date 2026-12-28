@@ -109,7 +109,13 @@ class ProfileQrScreen extends StatelessWidget {
 
 /// Scans a FLIQ code (or any FLIQ link QR) and opens it.
 class ScanQrScreen extends StatefulWidget {
-  const ScanQrScreen({super.key});
+  const ScanQrScreen({super.key, this.title = 'Scan FLIQ code', this.pick});
+
+  final String title;
+
+  /// When set, the first code it returns a value for is handed back to the
+  /// screen that opened the scanner, instead of opening a link.
+  final String? Function(String raw)? pick;
 
   @override
   State<ScanQrScreen> createState() => _ScanQrScreenState();
@@ -121,6 +127,13 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_handled) return;
     for (final code in capture.barcodes) {
+      if (widget.pick case final pick?) {
+        final found = pick(code.rawValue ?? '');
+        if (found == null) continue;
+        _handled = true;
+        Navigator.of(context).pop(found);
+        return;
+      }
       final uri = Uri.tryParse(code.rawValue ?? '');
       if (uri == null || parseFliqLink(uri) == null) continue;
       _handled = true;
@@ -134,7 +147,7 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.black,
-    appBar: AppBar(title: const Text('Scan FLIQ code')),
+    appBar: AppBar(title: Text(widget.title)),
     body: Stack(
       children: [
         MobileScanner(onDetect: _onDetect),

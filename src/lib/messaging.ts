@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { familyChatBlock, familyPairBlock, familyRules } from "@/lib/family";
 import { getLastSeen, isOnline, isRecent } from "@/lib/presence";
 
 export type ConversationGate = { ok: true; conversationId: string } | { ok: false; reason: string };
@@ -79,6 +80,8 @@ export async function getOrCreateDirectConversation(userId: string, otherUsernam
     },
   });
   if (blocked) return { ok: false, reason: "You can't message this user" };
+  const family = await familyPairBlock(userId, other.id);
+  if (family) return { ok: false, reason: family };
 
   let convo = await prisma.conversation.findFirst({
     where: {
@@ -90,12 +93,15 @@ export async function getOrCreateDirectConversation(userId: string, otherUsernam
   });
 
   if (!convo) {
-    const otherSettings = await prisma.userSettings.findUnique({ where: { userId: other.id } });
+    const [otherSettings, otherFamily] = await Promise.all([
+      prisma.userSettings.findUnique({ where: { userId: other.id } }),
+      familyRules(other.id),
+    ]);
     if (otherSettings?.allowMessagesFrom === "none") {
       return { ok: false, reason: "This user isn't accepting messages right now" };
     }
     const isRequest =
-      otherSettings?.allowMessagesFrom === "followers"
+      otherSettings?.allowMessagesFrom === "followers" || (otherFamily?.messagesFrom === "followers" && otherFamily.parentId !== userId)
         ? !(await prisma.follow.findUnique({ where: { followerId_followingId: { followerId: other.id, followingId: userId } } }))
         : false;
 
@@ -222,12 +228,14 @@ export async function getOrCreateSavedConversation(userId: string): Promise<stri
  * Who may post and when a new message should disappear. In channels only
  * the owner and admins post; a chat's auto-delete timer sets expiresAt.
  */
-export async function sendRules(conversationId: string, role: string): Promise<{ error: string | null; expiresAt: Date | null }> {
+export async function sendRules(conversationId: string, role: string, senderId: string): Promise<{ error: string | null; expiresAt: Date | null }> {
   const c = await prisma.conversation.findUnique({
     where: { id: conversationId },
     select: { isChannel: true, autoDeleteSeconds: true },
   });
   if (c?.isChannel && role === "member") return { error: "Only the channel's admins can post here", expiresAt: null };
+  const family = await familyChatBlock(conversationId, senderId);
+  if (family) return { error: family, expiresAt: null };
   const expiresAt = c?.autoDeleteSeconds ? new Date(Date.now() + c.autoDeleteSeconds * 1000) : null;
   return { error: null, expiresAt };
 }
@@ -268,7 +276,7 @@ export async function deliverDueScheduled(conversationId?: string) {
       where: { conversationId_userId: { conversationId: s.conversationId, userId: s.senderId } },
     });
     if (!member) continue;
-    const rules = await sendRules(s.conversationId, member.role);
+    const rules = await sendRules(s.conversationId, member.role, s.senderId);
     if (rules.error) continue;
     await prisma.message.create({
       data: { conversationId: s.conversationId, senderId: s.senderId, type: "text", text: s.text, expiresAt: rules.expiresAt },

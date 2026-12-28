@@ -20,6 +20,7 @@ import '../voice/voice_settings_screen.dart';
 import '../memory/memory_screen.dart';
 import 'edit_profile_screen.dart';
 import 'screen_time.dart';
+import '../family/family_screen.dart';
 import 'settings_pages.dart';
 import '../portals/my_portals_screen.dart';
 import '../dream/dreams_screen.dart';
@@ -155,6 +156,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             icon: Icons.hourglass_bottom_rounded,
             label: 'Screen Time',
             onTap: () => _push(const ScreenTimeScreen()),
+          ),
+          _Row(
+            key: const Key('settings_family'),
+            icon: Icons.family_restroom_rounded,
+            label: 'Family Pairing',
+            onTap: () => _push(const FamilyScreen()),
           ),
           _Row(
             key: const Key('settings_agent'),
