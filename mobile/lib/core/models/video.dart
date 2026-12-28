@@ -40,6 +40,7 @@ class FliqVideo {
     this.scheduledFor,
     this.playlist,
     this.isPinned = false,
+    this.privacy = 'everyone',
   });
 
   factory FliqVideo.fromJson(Map<String, dynamic> j) {
@@ -92,23 +93,24 @@ class FliqVideo {
         _ => null,
       },
       isPinned: (j['isPinned'] as bool?) ?? false,
+      privacy: (j['privacy'] as String?) ?? 'everyone',
     );
   }
 
   final String id;
-  final String caption;
+  String caption;
 
   /// Place the creator tagged, if any.
   final String? location;
   final String postType;
   final String? videoUrl;
   final String? hlsUrl;
-  final bool allowDuet;
+  bool allowDuet;
   final String? soundId;
-  final bool allowStitch;
+  bool allowStitch;
 
   /// The creator lets people save this video to their phone.
-  final bool allowDownload;
+  bool allowDownload;
 
   /// The comment this video answers ("reply with video"), if any.
   final VideoReplyTo? replyTo;
@@ -128,7 +130,7 @@ class FliqVideo {
   final int views;
   bool isLiked;
   bool isFollowingAuthor;
-  final bool allowComments;
+  bool allowComments;
   final String? soundTitle;
   final bool promoted;
   int saves;
@@ -151,6 +153,9 @@ class FliqVideo {
 
   /// Kept at the top of the creator's profile.
   bool isPinned;
+
+  /// Who can watch: everyone | followers | onlyMe.
+  String privacy;
 
   bool get isPhoto => postType == 'photo';
 

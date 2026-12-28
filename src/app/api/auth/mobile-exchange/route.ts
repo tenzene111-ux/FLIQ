@@ -30,7 +30,9 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
   let supabase = null;
   if (supabaseAuthEnabled()) {
     await softly("link account", () => ensureAuthUser(user));
-    supabase = await softly("sign in", () => sessionForUser(user.email));
+    // Accounts with 2-step verification use the FLIQ token only.
+    const twoStep = await prisma.twoStep.findUnique({ where: { userId: user.id }, select: { enabledAt: true } });
+    if (!twoStep?.enabledAt) supabase = await softly("sign in", () => sessionForUser(user.email));
   }
 
   const safeUser = await prisma.user.findUnique({

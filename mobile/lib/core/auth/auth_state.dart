@@ -4,6 +4,7 @@ import '../networking/api_exception.dart';
 import 'auth_repository.dart';
 import 'fliq_user.dart';
 import 'saved_accounts.dart';
+import 'two_step.dart';
 
 enum AuthStatus { unknown, authenticated, unauthenticated }
 
@@ -23,6 +24,9 @@ class AuthState extends ChangeNotifier {
   FliqUser? user;
   String? error;
   bool isLoading = false;
+
+  /// Set after the right password when a 2-step code is needed too.
+  TwoStepAsk? twoStep;
 
   /// Runs once just before signing out while still signed in (the home
   /// screen uses it to stop pushes to this phone).
@@ -104,6 +108,43 @@ class AuthState extends ChangeNotifier {
     );
   }
 
+  Future<bool> finishTwoStep(TwoStepMethod method, String code) async {
+    final ask = twoStep;
+    if (ask == null) return false;
+    final ok = await _runAuthAction(
+      () => repository.finishTwoStep(ask, method, code),
+    );
+    if (ok) twoStep = null;
+    return ok;
+  }
+
+  /// True once the email is on its way.
+  Future<bool> emailTwoStepCode() async {
+    final ask = twoStep;
+    if (ask == null) return false;
+    error = null;
+    notifyListeners();
+    try {
+      await repository.emailTwoStepCode(ask);
+      return true;
+    } on ApiException catch (e) {
+      error = e.message;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  void cancelTwoStep() {
+    twoStep = null;
+    error = null;
+    notifyListeners();
+  }
+
+  void clearError() {
+    error = null;
+    notifyListeners();
+  }
+
   Future<bool> register({
     required String email,
     required String password,
@@ -183,8 +224,13 @@ class AuthState extends ChangeNotifier {
       status = AuthStatus.authenticated;
       await _remember();
       return true;
+    } on TwoStepRequired catch (e) {
+      twoStep = e.ask;
+      return false;
     } on ApiException catch (e) {
       error = e.message;
+      // Took too long: back to the password, with the reason shown.
+      if (e.statusCode == 410) twoStep = null;
       return false;
     } catch (_) {
       error = 'Something went wrong. Check your connection and try again.';

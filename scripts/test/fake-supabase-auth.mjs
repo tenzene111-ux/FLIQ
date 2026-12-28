@@ -61,6 +61,7 @@ http
       if (req.method === "PUT") {
         const body = await readBody(req);
         if (body.password_hash) user.password_hash = body.password_hash;
+        if (body.password) user.password_hash = await bcrypt.hash(body.password, 4);
         return send(res, 200, { id: user.id, email: user.email });
       }
     }

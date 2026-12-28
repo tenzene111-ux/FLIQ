@@ -102,6 +102,16 @@ class FakeFliqServer {
   /// Ids of alice's posts waiting to go out -> their time.
   final scheduledPosts = <String, String>{};
 
+  /// 2-step verification (GET /auth/two-step).
+  Map<String, dynamic> twoStep = {
+    'on': false,
+    'methods': <String>[],
+    'backupCodesLeft': 0,
+    'hasPassword': true,
+    'emailAvailable': true,
+    'email': 'a***@example.com',
+  };
+
   /// Favorite folders: id -> {name, videos}.
   final folders = <String, ({String name, Set<String> videos})>{};
 
@@ -177,10 +187,27 @@ class FakeFliqServer {
       final body = jsonDecode(r.body) as Map;
       if (body['password'] != 'Password123!')
         return json({'error': 'Invalid email/username or password'}, 401);
+      if (twoStep['on'] == true) {
+        return json({
+          'twoStep': {
+            'ticket': 'ticket-1',
+            'methods': twoStep['methods'],
+            'email': 'a***@example.com',
+          },
+        });
+      }
       return json({
         'user': userJson(),
         if (r.headers['x-fliq-client'] == 'mobile') 'token': validToken,
       });
+    }
+    if (path == '/auth/two-step/login') {
+      final body = jsonDecode(r.body) as Map;
+      if (body['ticket'] != 'ticket-1') return json({'error': 'Expired'}, 410);
+      if (body['code'] == null) return json({'sent': true, 'devCode': null});
+      if (body['code'] != '123456')
+        return json({'error': 'That code is wrong or has run out'}, 400);
+      return json({'user': userJson(), 'token': validToken});
     }
     if (path == '/auth/mobile-exchange') {
       // The fake sign-in page answers fliq://auth?code=code-<challenge>.
@@ -197,6 +224,46 @@ class FakeFliqServer {
           ? json({'user': otherAccounts[bearer] ?? userJson()})
           : json({'user': null});
     if (!authed) return json({'error': 'Not signed in'}, 401);
+    if (path.startsWith('/auth/two-step')) {
+      final body = r.body.isEmpty ? const {} : jsonDecode(r.body) as Map;
+      if (body.containsKey('password') && body['password'] != 'Password123!')
+        return json({'error': 'Password is incorrect'}, 400);
+      final methods = twoStep['methods'] as List;
+      switch (path.split('/').last) {
+        case 'setup':
+          return json(
+            body['method'] == 'app'
+                ? {'secret': 'ABCDEFGH', 'link': 'otpauth://totp/FLIQ:alice'}
+                : {'devCode': null},
+          );
+        case 'enable':
+          if (body['code'] != '123456')
+            return json({'error': 'That code is wrong or has run out'}, 400);
+          final first = twoStep['on'] != true;
+          twoStep = {
+            ...twoStep,
+            'on': true,
+            'methods': [...methods, body['method']],
+            'backupCodesLeft': 8,
+          };
+          return json({
+            'backupCodes': first ? ['aaaa-bbbb', 'cccc-dddd'] : null,
+          });
+        case 'disable':
+          final left = [...methods]..remove(body['method']);
+          twoStep = {...twoStep, 'on': left.isNotEmpty, 'methods': left};
+      }
+      return json(twoStep);
+    }
+    final edited = RegExp(r'^/videos/(v\d+)$').firstMatch(path);
+    if (edited != null && r.method == 'PATCH') {
+      return json({
+        'video': {
+          ...videoJson(edited.group(1)!, author: feedAuthor),
+          ...jsonDecode(r.body) as Map<String, dynamic>,
+        },
+      });
+    }
     if (path == '/videos/feed') {
       final offset = int.parse(r.url.queryParameters['offset'] ?? '0');
       if (offset > 0 || r.url.queryParameters['tab'] == 'friends') {
