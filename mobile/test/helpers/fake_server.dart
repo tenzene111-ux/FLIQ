@@ -56,6 +56,9 @@ class FakeFliqServer {
   bool realtimeEnabled = false;
   bool creatorJoined = false;
 
+  /// Family Pairing: this account's parent, and the teens it looks after.
+  Map<String, dynamic> family = {'parent': null, 'teens': []};
+
   /// The LIVE goal, top gifters and Fan Club in the room's regular update,
   /// the gift ranking, and Bob's Fan Club page.
   Map<String, dynamic> liveExtras = {};
@@ -224,6 +227,53 @@ class FakeFliqServer {
           ? json({'user': otherAccounts[bearer] ?? userJson()})
           : json({'user': null});
     if (!authed) return json({'error': 'Not signed in'}, 401);
+    if (path == '/family' || path.startsWith('/family/')) {
+      final body = r.body.isEmpty ? const {} : jsonDecode(r.body) as Map;
+      final parent = family['parent'] as Map?;
+      switch (path) {
+        case '/family/code':
+          return json({'code': 'ABCD2345'});
+        case '/family/code/ABCD2345':
+          return json({'parent': userJson(id: 'id-mum', username: 'mum')});
+        case '/family/join':
+          family = {
+            'parent': {
+              'user': userJson(id: 'id-mum', username: 'mum'),
+              'rules': <String, dynamic>{},
+              'days': [],
+            },
+            'teens': [],
+          };
+        case '/family/usage':
+          final days = parent!['days'] as List;
+          final day = days.where((d) => d['day'] == body['day']).firstOrNull;
+          if (day == null) {
+            days.insert(0, {'day': body['day'], 'seconds': body['seconds']});
+          } else {
+            day['seconds'] += body['seconds'];
+          }
+        case '/family/ask':
+          return json({'asked': true});
+        case '/family/leave':
+          (parent!['rules'] as Map)['endsAt'] = r.method == 'DELETE'
+              ? null
+              : DateTime.now()
+                    .add(const Duration(hours: 48))
+                    .toIso8601String();
+        case _ when path.startsWith('/family/code/'):
+          return json({'error': 'That code is wrong or has run out'}, 404);
+        case _ when path.startsWith('/family/teens/'):
+          final teens = family['teens'] as List;
+          if (r.method == 'DELETE') {
+            teens.clear();
+            return json(family);
+          }
+          final rules = (teens.first as Map)['rules'] as Map;
+          if (r.method == 'PATCH') rules.addAll(body);
+          return json({'rules': rules});
+      }
+      return json(family);
+    }
     if (path.startsWith('/auth/two-step')) {
       final body = r.body.isEmpty ? const {} : jsonDecode(r.body) as Map;
       if (body.containsKey('password') && body['password'] != 'Password123!')

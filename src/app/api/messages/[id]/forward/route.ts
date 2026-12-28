@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { familyChatBlock } from "@/lib/family";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { afterMessageSent } from "@/lib/messaging";
 
@@ -31,7 +32,10 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   if (targets.length === 0) return jsonError("You can't send to those chats", 422);
 
   const from = original.forwardedFrom ?? (original.sender.displayName || original.sender.username);
+  let sent = 0;
   for (const t of targets) {
+    if (await familyChatBlock(t.conversationId, user.id)) continue;
+    sent++;
     await prisma.message.create({
       data: {
         conversationId: t.conversationId,
@@ -49,5 +53,6 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
     });
     await afterMessageSent(t.conversationId, user.id);
   }
-  return jsonOk({ forwarded: targets.length });
+  if (!sent) return jsonError("You can't send to those chats", 403);
+  return jsonOk({ forwarded: sent });
 });

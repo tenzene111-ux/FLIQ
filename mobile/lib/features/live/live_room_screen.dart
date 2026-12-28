@@ -15,11 +15,13 @@ import '../../core/models/live.dart';
 import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
 import '../events/event_interact_sheet.dart';
+import '../family/family_guard.dart';
 import 'fan_club.dart';
 import 'gift_fx.dart';
 import 'gift_ranking.dart';
 import 'host_gifts.dart';
 import 'live_goal.dart';
+import 'screen_share.dart';
 import '../../core/ui/pip.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/safety.dart';
@@ -70,6 +72,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   bool _micOn = true;
   bool _inviteShown = false;
 
+  // Sharing the phone's screen (host)
+  bool _sharing = false;
+  bool _shareBusy = false;
+
+  /// Shapes of the videos coming in (width / height), by Agora id.
+  final Map<int, double> _shapes = {};
+
+  /// A teen's LIVE ends when their screen time does.
+  late final FamilyGuard? _family = context.read<FamilyGuard?>();
+
   // PK battle
   String? _relayFor; // battle id my camera is being relayed for
   String? _pkPrompted; // battle id I was already asked about
@@ -100,6 +112,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   void initState() {
     super.initState();
     _myUsername; // read now; dispose can't look it up
+    _family;
     Pip.instance.active.addListener(_onPip);
     Pip.instance.closed.addListener(_onPipClosed);
     _lifecycle = AppLifecycleListener(
@@ -159,6 +172,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     _message.dispose();
     _chatScroll.dispose();
     _gifts.dispose();
+    if (_sharing) ScreenShare.stopMicService();
+    if (widget.isHost && !_ended && _family?.lock != null) {
+      _api.endLive(widget.room.id).ignore();
+    }
     final engine = _engine;
     if (engine != null) {
       engine.leaveChannel().then((_) => engine.release()).ignore();
@@ -185,8 +202,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         ? ClientRoleType.clientRoleBroadcaster
         : ClientRoleType.clientRoleAudience,
     channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
-    publishCameraTrack: publish && !_isAudio,
+    publishCameraTrack: publish && !_isAudio && !_sharing,
     publishMicrophoneTrack: publish,
+    publishScreenCaptureVideo: publish && _sharing,
+    publishScreenCaptureAudio: publish && _sharing,
     // Low-latency viewing (about a second) instead of ultra-low; it's cheaper per minute.
     audienceLatencyLevel:
         AudienceLatencyLevelType.audienceLatencyLevelLowLatency,
@@ -237,6 +256,23 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 _volumes[s.uid ?? 0] = s.volume ?? 0;
               }
             });
+          },
+          onVideoSizeChanged: (_, _, uid, width, height, rotation) {
+            if (!mounted || width == 0 || height == 0) return;
+            final shape = rotation % 180 == 0 ? width / height : height / width;
+            if (_shapes[uid] != shape) setState(() => _shapes[uid] = shape);
+          },
+          onPermissionError: (type) {
+            if (type == PermissionType.screenCapture) _stopSharing();
+          },
+          onLocalVideoStateChanged: (source, state, _) {
+            // Stopped from the phone's own controls, or never allowed.
+            if (isScreenSource(source) &&
+                (state == LocalVideoStreamState.localVideoStreamStateStopped ||
+                    state ==
+                        LocalVideoStreamState.localVideoStreamStateFailed)) {
+              _stopSharing();
+            }
           },
           onTokenPrivilegeWillExpire: (_, _) async {
             try {
@@ -350,6 +386,58 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     }
     await engine.muteLocalAudioStream(_micOn);
     setState(() => _micOn = !_micOn);
+  }
+
+  // ---- Sharing the screen (host) ----
+
+  Future<void> _startSharing() async {
+    final engine = _engine;
+    if (engine == null || _sharing || _shareBusy) return;
+    if (!await confirmScreenShare(context) || !mounted) return;
+    // A battle can start while the question is open.
+    if (_stage?.pk?.isActive ?? false) {
+      _toast("You can't share your screen during a PK battle.");
+      return;
+    }
+    _shareBusy = true;
+    setState(() => _sharing = true);
+    try {
+      // The phone would mute a LIVE that isn't on screen without this.
+      await ScreenShare.startMicService();
+      await engine.startScreenCapture(ScreenShare.capture);
+      await engine.updateChannelMediaOptions(_options(true));
+      await engine.stopPreview();
+    } catch (_) {
+      _shareBusy = false;
+      await _stopSharing();
+      _toast("Couldn't share your screen. Try again.");
+      return;
+    }
+    _shareBusy = false;
+    // Refused while this was still starting: the camera is back on already.
+    if (!_sharing) await _backToCamera(engine);
+  }
+
+  Future<void> _stopSharing() async {
+    final engine = _engine;
+    if (engine == null || !_sharing || !mounted) return;
+    setState(() => _sharing = false);
+    if (!_shareBusy) await _backToCamera(engine);
+  }
+
+  Future<void> _backToCamera(RtcEngine engine) async {
+    ScreenShare.stopMicService();
+    try {
+      await engine.stopScreenCapture();
+    } catch (_) {
+      // It had stopped by itself.
+    }
+    try {
+      await engine.startPreview();
+      await engine.updateChannelMediaOptions(_options(true));
+    } catch (_) {
+      _toast("Couldn't turn your camera back on.");
+    }
   }
 
   // ---- Stage (FLIQ server) ----
@@ -514,6 +602,10 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       _tick = null;
     }
 
+    if (active && _sharing) {
+      _stopSharing();
+      _toast('Your camera is back on for the PK battle.');
+    }
     if (widget.isHost) {
       if (active && _relayFor != pk!.id) _startRelay(pk.id);
       if (!active && _relayFor != null) _stopRelay();
@@ -1062,6 +1154,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     final engine = _engine;
     final pass = _pass;
     if (engine != null && pass != null) {
+      if (isMe && _sharing) return SharingCover(onStop: _stopSharing);
       if (isMe && _publishing) {
         return AgoraVideoView(
           controller: VideoViewController(
@@ -1071,10 +1164,18 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         );
       }
       if (!isMe && _online.contains(uid)) {
+        // A shared screen shows whole; a camera fills the space.
+        final whole = showsWhole(_shapes[uid]);
         return AgoraVideoView(
+          key: ValueKey('camera_${uid}_$whole'),
           controller: VideoViewController.remote(
             rtcEngine: engine,
-            canvas: VideoCanvas(uid: uid),
+            canvas: VideoCanvas(
+              uid: uid,
+              renderMode: whole
+                  ? RenderModeType.renderModeFit
+                  : RenderModeType.renderModeHidden,
+            ),
             connection: RtcConnection(channelId: pass.channel),
           ),
         );
@@ -1366,14 +1467,32 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                             !_isAudio &&
                             _engine != null &&
                             _stage != null &&
-                            _stage!.pk == null)
+                            _stage!.pk == null &&
+                            !_sharing)
                           IconButton(
                             key: const Key('pk_button'),
                             tooltip: 'Start a PK battle',
                             onPressed: _openChallenge,
                             icon: const Icon(Icons.sports_mma),
                           ),
-                        if (_publishing && !_isAudio)
+                        if (widget.isHost &&
+                            _publishing &&
+                            !_isAudio &&
+                            ScreenShare.supported &&
+                            !(_stage?.pk?.isActive ?? false))
+                          IconButton(
+                            key: const Key('share_screen_button'),
+                            tooltip: _sharing
+                                ? 'Stop sharing your screen'
+                                : 'Share your screen',
+                            onPressed: _sharing ? _stopSharing : _startSharing,
+                            icon: Icon(
+                              _sharing
+                                  ? Icons.stop_screen_share_outlined
+                                  : Icons.screen_share_outlined,
+                            ),
+                          ),
+                        if (_publishing && !_isAudio && !_sharing)
                           IconButton(
                             tooltip: 'Flip camera',
                             onPressed: () => _engine?.switchCamera(),

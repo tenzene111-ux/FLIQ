@@ -35,7 +35,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
     where: { conversationId_userId: { conversationId: params.id, userId: user.id } },
   });
   if (!me) return jsonError("Conversation not found", 404);
-  const rules = await sendRules(params.id, me.role);
+  const rules = await sendRules(params.id, me.role, user.id);
   if (rules.error) return jsonError(rules.error, 403);
   const count = await prisma.scheduledMessage.count({ where: { conversationId: params.id, senderId: user.id } });
   if (count >= MAX_PER_CHAT) return jsonError(`You can schedule up to ${MAX_PER_CHAT} messages in a chat`, 422);

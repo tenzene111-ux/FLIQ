@@ -1,3 +1,4 @@
+import '../family/family_screen.dart';
 import '../dream/dream_screen.dart';
 import '../spot/spot_detail_screen.dart';
 import '../events/event_screen.dart';
@@ -410,7 +411,11 @@ class _InboxScreenState extends State<InboxScreen>
           final actor = n.actor;
           return ListTile(
             tileColor: n.isRead ? null : const Color(0x148B5CF6),
-            onTap: n.spotCode != null
+            onTap: n.type == 'family'
+                ? () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const FamilyScreen()),
+                  )
+                : n.spotCode != null
                 ? () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => SpotDetailScreen(code: n.spotCode!),

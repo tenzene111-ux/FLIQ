@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- The host's voice while they share their screen and use other apps
+         (LiveMicService). Agora's library adds the screen capture part. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <!-- Saving videos to the gallery on Android 10 and older. The camera
          plugin asks for it up to Android 9 only; this keeps it through 10. -->
@@ -64,6 +68,10 @@
                 <data android:pathPrefix="/d/" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".LiveMicService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
         <!-- Google / Apple sign-in: the website sends the sign-in back to the
              app through fliq://auth (flutter_web_auth_2). -->
         <activity

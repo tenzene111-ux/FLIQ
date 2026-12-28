@@ -93,6 +93,10 @@ model User {
   ledgerEntries      LedgerEntry[]
   pushDevices        PushDevice[]
   twoStep            TwoStep?
+  familyTeens        FamilyLink[]              @relation("familyParent")
+  familyParent       FamilyLink?               @relation("familyTeen")
+  familyCode         FamilyCode?
+  screenDays         ScreenDay[]
   promotions         Promotion[]
   pollVotes          PollVote[]
   capsules           TimeCapsule[]             @relation("capsuleOwner")
@@ -2717,4 +2721,44 @@ model TwoStep {
   triesResetAt   DateTime  @default(now())
   enabledAt      DateTime? // null = off
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Family Pairing: a parent's account looking after a teen's (src/lib/family.ts).
+model FamilyLink {
+  teenId       String    @id
+  parentId     String
+  createdAt    DateTime  @default(now())
+  endsAt       DateTime? // the teen left: the rules stop 48 hours later
+  dailyMinutes Int       @default(0) // screen time a day, 0 = no limit
+  awayFrom     Int? // "time away" each day, in minutes after midnight on the teen's phone
+  awayTo       Int?
+  openUntil    DateTime? // more time the parent allowed
+  askedAt      DateTime? // when the teen last asked for more time
+  searchOff    Boolean   @default(false)
+  messagesFrom String    @default("everyone") // everyone | followers | none, on top of the teen's own setting
+  privateOnly  Boolean   @default(false)
+  words        String[]  @default([]) // posts with these words stay out of the teen's feed
+
+  teen   User @relation("familyTeen", fields: [teenId], references: [id], onDelete: Cascade)
+  parent User @relation("familyParent", fields: [parentId], references: [id], onDelete: Cascade)
+
+  @@index([parentId])
+}
+
+/// The code a parent shows and a teen scans. Works once, for 10 minutes.
+model FamilyCode {
+  parentId  String   @id
+  code      String   @unique
+  expiresAt DateTime
+  parent    User     @relation(fields: [parentId], references: [id], onDelete: Cascade)
+}
+
+/// Time a paired teen spent in the app on one day (their phone's date).
+model ScreenDay {
+  userId  String
+  day     String // 2026-12-28
+  seconds Int    @default(0)
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
 }

@@ -8,6 +8,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../family/family_screen.dart';
 import '../settings/screen_time.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/data/fliq_api.dart';
@@ -184,6 +185,11 @@ class _HomeShellState extends State<_HomeShell> {
           builder: (_) => CoProjectScreen(projectId: coProjectId),
         ),
       );
+      return;
+    }
+    if (tap.isFamily) {
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => const FamilyScreen()));
       return;
     }
     if (tap.isProof) {

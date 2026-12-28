@@ -134,6 +134,7 @@ const NOTIFICATION_TEXT: Record<string, (c: string) => string> = {
   dna: (c) => c,
   cocreate: (c) => c,
   proof: (c) => c,
+  family: (c) => c,
 };
 
 /** Builds and sends the push for a saved notification or message. */

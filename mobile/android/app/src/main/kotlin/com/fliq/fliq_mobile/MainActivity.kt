@@ -35,6 +35,17 @@ class MainActivity : FlutterActivity() {
                 result.success(supported)
             }
         }
+        // The host's voice while they share their screen (lib/features/live/screen_share.dart).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fliq/screen_share").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startMic" -> result.success(LiveMicService.start(this))
+                "stopMic" -> {
+                    LiveMicService.stop(this)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.O)

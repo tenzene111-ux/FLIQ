@@ -78,7 +78,7 @@ export class InboxController {
     if (!parsed.success) apiError('Invalid message', 422);
     const data = parsed.data;
     if (!data.text?.trim() && !data.mediaUrl) apiError("Message can't be empty", 422);
-    const rules = await sendRules(id, participant!.role);
+    const rules = await sendRules(id, participant!.role, user.id);
     if (rules.error) apiError(rules.error, 403);
 
     const recentDms = data.text

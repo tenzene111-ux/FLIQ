@@ -52,7 +52,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   const parsed = schema.safeParse(body);
   if (!parsed.success) return jsonError("Invalid message", 422);
   if (!parsed.data.text?.trim() && !parsed.data.mediaUrl) return jsonError("Message can't be empty", 422);
-  const rules = await sendRules(params.id, participant.role);
+  const rules = await sendRules(params.id, participant.role, user.id);
   if (rules.error) return jsonError(rules.error, 403);
 
   const recentDms = parsed.data.text

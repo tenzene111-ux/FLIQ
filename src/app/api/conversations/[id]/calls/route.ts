@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { familyPairBlock } from "@/lib/family";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { callPass, callsConfigured, serializeCall, startCall } from "@/lib/calls";
 
@@ -25,6 +26,8 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
     where: { OR: [{ blockerId: user.id, blockedId: other.userId }, { blockerId: other.userId, blockedId: user.id }] },
   });
   if (blocked) return jsonError("You can't call this person", 403);
+  const family = await familyPairBlock(user.id, other.userId);
+  if (family) return jsonError(family, 403);
 
   const call = await startCall(params.id, user.id, parsed.data.type);
   return jsonOk({ call: serializeCall(call), pass: callPass(call.id, user.id) }, 201);

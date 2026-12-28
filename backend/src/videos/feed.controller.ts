@@ -1,6 +1,7 @@
 import { Controller, Get, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { prisma } from '../prisma/client.js';
+import { familyRules } from '../core/family.js';
 import { currentUser } from '../auth/session.js';
 import { queryParam } from '../common/http.js';
 import { videoInclude, serializeVideo } from '../core/serialize.js';
@@ -58,12 +59,13 @@ export class FeedController {
 
     const exclude = new Set((queryParam(req, 'exclude') || '').split(',').filter(Boolean).slice(0, 300));
 
-    const [negative, profile, settings] = await Promise.all([
+    const [negative, profile, settings, family] = await Promise.all([
       viewer
         ? getNegativeSignal(viewer.id)
         : { videoIds: new Set<string>(), hashtagPenalty: new Map<string, number>(), creatorPenalty: new Map<string, number>() },
       viewer ? getTasteProfile(viewer.id) : null,
       viewer ? prisma.userSettings.findUnique({ where: { userId: viewer.id }, select: { keywordFilters: true } }) : null,
+      viewer ? familyRules(viewer.id) : null,
     ]);
 
     const baseWhere = {
@@ -116,6 +118,7 @@ export class FeedController {
     } catch {
       keywordFilters = [];
     }
+    if (family) keywordFilters = [...keywordFilters, ...family.words];
 
     const jitterSeed = `${viewer?.id ?? 'anon'}-${new Date().toISOString().slice(0, 13)}-${offset}`;
     function hashJitter(id: string) {
