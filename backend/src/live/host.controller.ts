@@ -129,7 +129,7 @@ export class LiveHostController {
     ]);
 
     await logLiveEvent(stream.id, 'LIVE_ENDED', user.id);
-    await clearLiveEvents(stream.id);
+    await clearLiveEvents(stream.id).catch(() => {}); // kept a day at most anyway
     if (stream.liveInputUid) void deleteLiveInput(stream.liveInputUid);
 
     const durationSec = Math.max(0, Math.round((endedAt.getTime() - stream.startedAt.getTime()) / 1000));

@@ -147,6 +147,7 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
     coinsEarned: number;
   } | null>(null);
   const lastEventId = useRef<string | null>(null);
+  const seenEvents = useRef(new Set<string>());
   const joinedRef = useRef(false);
 
   useEffect(() => {
@@ -198,8 +199,10 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
         .then((d: { events: LiveEvent[] }) => {
           if (d.events.length) {
             lastEventId.current = d.events[d.events.length - 1].id;
-            setEvents((prev) => [...prev, ...d.events].slice(-60));
-            d.events.forEach((e) => {
+            const fresh = d.events.filter((e) => !seenEvents.current.has(e.id));
+            fresh.forEach((e) => seenEvents.current.add(e.id));
+            setEvents((prev) => [...prev, ...fresh].slice(-60));
+            fresh.forEach((e) => {
               if (e.type === "reaction") triggerHeart();
               // Only fresh gifts play: joining a room doesn't replay old ones.
               if (e.type === "gift" && Date.now() - e.createdAt < 15_000) pushGift(e);

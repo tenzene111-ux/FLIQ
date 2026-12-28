@@ -31,7 +31,8 @@ class GiftVideo extends StatefulWidget {
   final VoidCallback onFail;
 
   /// A gift that hasn't started by then is too late to be worth showing.
-  static const loadLimit = Duration(seconds: 6);
+  /// Gift files are up to 10 MB, which takes a while on mobile data.
+  static const loadLimit = Duration(seconds: 12);
 
   /// Widget tests can't run Impeller; they set this to skip the shader.
   @visibleForTesting

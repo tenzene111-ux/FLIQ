@@ -16,7 +16,7 @@ import {
   getPinnedMessage,
   pushLiveEvent,
 } from '../core/live-chat.js';
-import { giftRanking, liveGiftSummary } from '../core/live-gifts.js';
+import { giftEventId, giftRanking, latestGiftEvents, liveGiftSummary } from '../core/live-gifts.js';
 import { logLiveEvent } from '../core/live-events.js';
 import { matchesKeywordFilter } from '../core/ranking.js';
 import { checkPost, blockedMessage } from '../core/moderation.js';
@@ -101,7 +101,7 @@ export class LiveController {
         isHost: viewer?.id === stream.userId,
         role,
         followStatus,
-        pinnedMessage: await getPinnedMessage(stream.id),
+        pinnedMessage: await getPinnedMessage(stream.id).catch(() => null),
       },
     };
   }
@@ -117,7 +117,7 @@ export class LiveController {
     void flushReactionCount(id, (count: number) =>
       prisma.liveStream.update({ where: { id }, data: { reactionCount: { increment: count } } }).catch(() => {}),
     ).catch(() => {});
-    return { events: await getLiveEventsSince(id, since) };
+    return { events: await getLiveEventsSince(id, since, await latestGiftEvents(id)) };
   }
 
   @Post(':id/chat')
@@ -387,7 +387,10 @@ export class LiveController {
         return { transaction: created, fan };
       });
 
+      // Paid from here on. If the shared store is down, the room still gets
+      // the gift from the database (latestGiftEvents).
       await pushLiveEvent(stream.id, {
+        id: giftEventId(transaction.id),
         type: 'gift',
         userId: user.id,
         username: user.username,
@@ -397,7 +400,7 @@ export class LiveController {
         giftCoins: totalCost,
         fanLevel: fan?.level,
         fanClub: fan?.club,
-      });
+      }).catch((err) => console.error('LIVE gift not announced', err));
       forgetRoom(stream.id);
       // The gift is paid and shown; these only tell the room more about it.
       await announceFan(stream.id, user, fan).catch(() => {});

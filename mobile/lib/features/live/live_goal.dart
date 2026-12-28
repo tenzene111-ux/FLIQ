@@ -123,7 +123,10 @@ class _LiveGoalSheetState extends State<LiveGoalSheet> {
     try {
       await widget.api.sendGiftOnce(widget.liveId, gift.id);
       widget.onSent();
-      if (mounted) {
+      if (mounted && gift.fillsScreen) {
+        // Out of the way, so the sender sees their own gift play.
+        Navigator.of(context).pop();
+      } else if (mounted) {
         setState(() => _sent.update(gift.id, (n) => n + 1, ifAbsent: () => 1));
       }
     } on ApiException catch (e) {

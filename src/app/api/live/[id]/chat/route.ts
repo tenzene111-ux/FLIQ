@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { getLiveEventsSince, pushLiveEvent, canPostMessage, bumpPendingReactionCount, flushReactionCount } from "@/lib/live-chat";
 import { announceFan, commentToFanClub } from "@/lib/fan-club";
+import { latestGiftEvents } from "@/lib/live-gifts";
 import { logLiveEvent } from "@/lib/live-events";
 import { matchesKeywordFilter } from "@/lib/ranking";
 import { checkPost, blockedMessage } from "@/lib/moderation";
@@ -21,7 +22,7 @@ export const GET = withAuth<{ id: string }>(async (req: NextRequest, { user, par
   // Viewers poll this every couple of seconds, so it's also where batched
   // reaction counts get saved (at most every 3s, across all instances).
   after(() => flushReactionCount(params.id, addReactions(params.id)));
-  return jsonOk({ events: await getLiveEventsSince(params.id, since) });
+  return jsonOk({ events: await getLiveEventsSince(params.id, since, await latestGiftEvents(params.id)) });
 });
 
 const schema = z.object({ type: z.enum(["chat", "reaction"]), text: z.string().max(300).optional(), emoji: z.string().max(8).optional() });
