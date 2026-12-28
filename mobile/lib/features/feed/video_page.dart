@@ -651,6 +651,36 @@ class _VideoPageState extends State<VideoPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // What only the person who posted it can do comes first, so Delete
+              // is never below the edge of the screen.
+              if (_isOwn &&
+                  (v.status == 'published' || v.status == 'scheduled'))
+                ListTile(
+                  key: const Key('more_edit_post'),
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('Edit post'),
+                  subtitle: const Text('Caption, who can watch, comments'),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    _editPost();
+                  },
+                ),
+              if (_isOwn)
+                ListTile(
+                  key: const Key('more_delete'),
+                  leading: const Icon(
+                    Icons.delete_outline,
+                    color: Colors.redAccent,
+                  ),
+                  title: const Text(
+                    'Delete',
+                    style: TextStyle(color: Colors.redAccent),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    _deletePost();
+                  },
+                ),
               if (!v.isPhoto) _speedRow(sheet),
               if (widget.onFinished != null)
                 SwitchListTile(
@@ -703,18 +733,6 @@ class _VideoPageState extends State<VideoPage> {
                   },
                 ),
               ],
-              if (_isOwn &&
-                  (v.status == 'published' || v.status == 'scheduled'))
-                ListTile(
-                  key: const Key('more_edit_post'),
-                  leading: const Icon(Icons.edit_outlined),
-                  title: const Text('Edit post'),
-                  subtitle: const Text('Caption, who can watch, comments'),
-                  onTap: () {
-                    Navigator.of(sheet).pop();
-                    _editPost();
-                  },
-                ),
               ListTile(
                 leading: const Icon(Icons.share_outlined),
                 title: const Text('Share'),
@@ -863,22 +881,6 @@ class _VideoPageState extends State<VideoPage> {
                   );
                 },
               ),
-              if (_isOwn)
-                ListTile(
-                  key: const Key('more_delete'),
-                  leading: const Icon(
-                    Icons.delete_outline,
-                    color: Colors.redAccent,
-                  ),
-                  title: const Text(
-                    'Delete',
-                    style: TextStyle(color: Colors.redAccent),
-                  ),
-                  onTap: () {
-                    Navigator.of(sheet).pop();
-                    _deletePost();
-                  },
-                ),
               if (!_isOwn) ...[
                 ListTile(
                   key: const Key('more_report'),
@@ -972,7 +974,7 @@ class _VideoPageState extends State<VideoPage> {
   }
 
   bool get _isOwn =>
-      context.read<AuthState>().user?.username == v.user.username;
+      context.read<AuthState>().user?.id == v.user.id;
 
   void _openComments() {
     showModalBottomSheet<void>(

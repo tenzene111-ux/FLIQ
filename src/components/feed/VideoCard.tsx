@@ -30,7 +30,7 @@ import { toast } from "@/store/toast";
 import { cn, formatCount } from "@/lib/utils";
 import type { VideoDTO } from "@/types/models";
 import { useAdaptiveSource } from "@/hooks/useAdaptiveSource";
-import { EyeOff, Flag, Info, Pin, PinOff } from "lucide-react";
+import { EyeOff, Flag, Info, Pin, PinOff, Trash2 } from "lucide-react";
 
 export function VideoCard({
   video,
@@ -89,6 +89,19 @@ export function VideoCard({
     } else {
       toast("error", data?.error || "You can only feature up to 3 posts");
     }
+  }
+
+  async function deleteOwn() {
+    setMoreOpen(false);
+    if (!confirm(`Delete this ${isPhoto ? "post" : "video"}? Its likes and comments go too. This can't be undone.`)) return;
+    const res = await fetch(`/api/videos/${video.id}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => null);
+      toast("error", data?.error || "Couldn't delete it. Try again.");
+      return;
+    }
+    toast("success", "Deleted");
+    router.replace(`/profile/${video.user.username}`);
   }
 
   const isOwn = currentUser?.id === video.user.id;
@@ -592,16 +605,20 @@ export function VideoCard({
               }}
             />
           )}
-          <MoreItem
-            icon={EyeOff}
-            label="Not interested"
-            onClick={() => {
-              setMoreOpen(false);
-              fetch(`/api/videos/${video.id}/not-interested`, { method: "POST" }).catch(() => {});
-              onNotInterested?.(video.id);
-              toast("info", "We'll show you less content like this");
-            }}
-          />
+          {isOwn ? (
+            <MoreItem icon={Trash2} label="Delete" danger onClick={deleteOwn} />
+          ) : (
+            <MoreItem
+              icon={EyeOff}
+              label="Not interested"
+              onClick={() => {
+                setMoreOpen(false);
+                fetch(`/api/videos/${video.id}/not-interested`, { method: "POST" }).catch(() => {});
+                onNotInterested?.(video.id);
+                toast("info", "We'll show you less content like this");
+              }}
+            />
+          )}
           <MoreItem
             icon={Info}
             label="About this account"
