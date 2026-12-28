@@ -25,7 +25,7 @@ void main() {
     clamp(2.0 / 3.0 + p.x / 3.0, 2.0 / 3.0 + edge.x, 1.0 - edge.x),
     clamp(p.y * 0.5, edge.y, 0.5 - edge.y)
   );
-#ifdef IMPELLER_TARGET_OPENGLES
+#if defined(IMPELLER_TARGET_OPENGLES) && !defined(IMPELLER_OPENGLES_UNFLIPPED_DEPRECATED)
   at_color.y = 1.0 - at_color.y;
   at_alpha.y = 1.0 - at_alpha.y;
 #endif

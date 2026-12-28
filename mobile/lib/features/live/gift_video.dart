@@ -4,6 +4,8 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import 'gift_cache.dart';
+
 /// Whether a gift's animation is a transparent video (made by
 /// scripts/gift-video.mjs) rather than a Lottie file.
 bool isGiftVideo(String? url) =>
@@ -54,11 +56,15 @@ class _GiftVideoState extends State<GiftVideo> {
   @override
   void initState() {
     super.initState();
-    _video = VideoPlayerController.networkUrl(
-      Uri.parse(widget.url),
-      // Don't silence the LIVE underneath.
-      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
-    );
+    // Don't silence the LIVE underneath.
+    final options = VideoPlayerOptions(mixWithOthers: true);
+    final saved = GiftCache.instance.file(widget.url);
+    _video = saved != null
+        ? VideoPlayerController.file(saved, videoPlayerOptions: options)
+        : VideoPlayerController.networkUrl(
+            Uri.parse(widget.url),
+            videoPlayerOptions: options,
+          );
     _limit = Timer(GiftVideo.loadLimit, _fail);
     _start();
   }

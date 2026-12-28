@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -27,6 +28,15 @@ class _Frame extends CustomPainter {
 }
 
 void main() {
+  // Flutter 3.47 stopped storing pictures upside down on OpenGL phones. A
+  // shader that still turns them there reads the wrong half of the file and
+  // draws nothing (the gift is heard, not seen). These tests can't run OpenGL.
+  test('the gift is only turned on old Flutter versions', () {
+    final code = File('shaders/gift_alpha.frag').readAsStringSync();
+    expect(code, contains('!defined(IMPELLER_OPENGLES_UNFLIPPED_DEPRECATED)'));
+    expect(code, isNot(contains('#ifdef IMPELLER_TARGET_OPENGLES')));
+  });
+
   // Needs the renderer phones use: flutter test --enable-impeller <this file>
   final skip = !ui.ImageFilter.isShaderFilterSupported;
 
