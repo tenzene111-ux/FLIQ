@@ -67,6 +67,8 @@ async function main() {
     seen.push(...data.videos.map((v) => v.id));
   }
   check("feed returns videos", seen.length > 0);
+  const mine = (await call(viewer, "/api/users/noah_wilson/videos")).data?.videos ?? [];
+  check("your own videos stay out of For You", mine.length > 0 && !mine.some((v) => seen.includes(v.id)), `${mine.length} own videos`);
   check("feed pages never repeat", new Set(seen).size === seen.length, `${seen.length - new Set(seen).size} duplicates`);
 
   // Views update analytics.

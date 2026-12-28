@@ -31,7 +31,7 @@ Map<String, dynamic> videoJson(
   'photos': [],
   'duration': 10,
   'allowComments': true,
-  'user': userJson(id: 'id-$author', username: author),
+  'user': userJson(id: author == 'alice' ? 'u1' : 'id-$author', username: author),
   'counts': {'likes': likes, 'comments': 2, 'shares': 1, 'views': 1200},
   'viewer': {'isLiked': liked, 'isFollowingAuthor': false},
   'sound': {'title': 'Original sound', 'artist': author},

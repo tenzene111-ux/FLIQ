@@ -70,10 +70,13 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   // Candidate pool: the newest videos, the best-performing videos of the last
   // month, and recent posts from followed creators. Only the few fields the
   // score uses are loaded; full details are loaded below for the page only.
+  // Your own videos stay on your profile, like people you blocked or muted
+  // stay out: For You is for finding others.
+  const notFrom = viewer ? [...excludedAuthorIds, viewer.id] : [];
   const baseWhere = {
     status: "published",
     privacy: "everyone",
-    ...(excludedAuthorIds.length ? { userId: { notIn: excludedAuthorIds } } : {}),
+    ...(notFrom.length ? { userId: { notIn: notFrom } } : {}),
     id: { notIn: [...negative.videoIds, ...exclude] },
   };
   const candidateSelect = {
@@ -163,7 +166,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   const promotion = await prisma.promotion.findFirst({
     where: {
       status: "active",
-      video: { ...baseWhere, ...(viewer ? { userId: { notIn: [...excludedAuthorIds, viewer.id] } } : {}) },
+      video: baseWhere,
       ...(profile?.seen.size ? { videoId: { notIn: [...profile.seen.keys()] } } : {}),
     },
     // Spread delivery across active promotions: furthest from target first.

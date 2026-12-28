@@ -216,7 +216,11 @@ Widget _app(_ChoiceServer server, Widget home, {String me = 'alice'}) {
       apiClient: api,
       tokenStorage: InMemoryTokenStorage('tok-1'),
     ),
-  )..user = FliqUser(id: 'id-$me', username: me, displayName: me);
+  )..user = FliqUser(
+    id: me == 'alice' ? 'u1' : 'id-$me',
+    username: me,
+    displayName: me,
+  );
   return MultiProvider(
     providers: [
       Provider<FliqApi>.value(value: FliqApi(api)),

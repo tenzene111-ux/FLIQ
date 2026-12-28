@@ -68,10 +68,13 @@ export class FeedController {
       viewer ? familyRules(viewer.id) : null,
     ]);
 
+    // Your own videos stay on your profile, like people you blocked or muted
+    // stay out: For You is for finding others.
+    const notFrom = viewer ? [...excludedAuthorIds, viewer.id] : [];
     const baseWhere = {
       status: 'published',
       privacy: 'everyone',
-      ...(excludedAuthorIds.length ? { userId: { notIn: excludedAuthorIds } } : {}),
+      ...(notFrom.length ? { userId: { notIn: notFrom } } : {}),
       id: { notIn: [...negative.videoIds, ...exclude] },
     };
     const candidateSelect = {
@@ -156,7 +159,7 @@ export class FeedController {
     const promotion = await prisma.promotion.findFirst({
       where: {
         status: 'active',
-        video: { ...baseWhere, ...(viewer ? { userId: { notIn: [...excludedAuthorIds, viewer.id] } } : {}) },
+        video: baseWhere,
         ...(profile?.seen.size ? { videoId: { notIn: [...profile.seen.keys()] } } : {}),
       },
       orderBy: { deliveredViews: 'asc' },
