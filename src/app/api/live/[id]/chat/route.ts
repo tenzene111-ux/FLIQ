@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { getLiveEventsSince, pushLiveEvent, canPostMessage, bumpPendingReactionCount, flushReactionCount } from "@/lib/live-chat";
+import { announceFan, commentToFanClub } from "@/lib/fan-club";
 import { logLiveEvent } from "@/lib/live-events";
 import { matchesKeywordFilter } from "@/lib/ranking";
 import { checkPost, blockedMessage } from "@/lib/moderation";
@@ -68,13 +69,17 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   const verdict = await checkPost(parsed.data.text ?? "", user);
   if (verdict.verdict === "block") return jsonError(blockedMessage(verdict), 422);
 
+  const fan = await commentToFanClub(stream.userId, user.id).catch(() => null);
   const event = await pushLiveEvent(params.id, {
     type: "chat",
     userId: user.id,
     username: user.username,
     avatarUrl: user.avatarUrl,
     text: parsed.data.text,
+    fanLevel: fan?.level,
+    fanClub: fan?.club,
   });
+  await announceFan(params.id, user, fan).catch(() => {});
 
   await prisma.liveStream.update({ where: { id: params.id }, data: { chatCount: { increment: 1 } } }).catch(() => {});
   logLiveEvent(params.id, "LIVE_COMMENT", user.id);

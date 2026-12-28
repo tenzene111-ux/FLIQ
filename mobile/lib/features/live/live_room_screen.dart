@@ -8,14 +8,18 @@ import 'package:provider/provider.dart';
 import '../../core/auth/auth_state.dart';
 import '../../core/auth/fliq_user.dart';
 import '../../core/data/fliq_api.dart';
+import '../../core/data/live_fans_api.dart';
 import '../../core/data/eventverse_api.dart';
 import '../../core/models/event.dart';
 import '../../core/models/live.dart';
 import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
 import '../events/event_interact_sheet.dart';
+import 'fan_club.dart';
 import 'gift_fx.dart';
+import 'gift_ranking.dart';
 import 'host_gifts.dart';
+import 'live_goal.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/safety.dart';
 
@@ -87,8 +91,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 
   bool get _isAudio => widget.room.isAudio;
 
-  /// Room the host's gift total takes under the header.
-  double get _pillSpace => _received == null ? 0 : 44;
+  /// Room the row under the header takes (gifts, goal, ranking, Fan Club).
+  double get _pillSpace => _pills().isEmpty ? 0 : 44;
 
   @override
   void initState() {
@@ -770,6 +774,77 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     );
   }
 
+  // ---- Goal, gift ranking and Fan Club ----
+
+  Future<void> _sheet(Widget child) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: const Color(0xFF161616),
+    builder: (_) => child,
+  );
+
+  void _openGoal() {
+    final goal = _stage?.goal;
+    if (widget.isHost) {
+      _sheet(
+        LiveGoalEditor(
+          api: _api,
+          liveId: widget.room.id,
+          goal: goal,
+          onChanged: _fetchStage,
+        ),
+      );
+    } else if (goal != null) {
+      _sheet(
+        LiveGoalSheet(
+          api: _api,
+          liveId: widget.room.id,
+          goal: goal,
+          onSent: _fetchChat,
+        ),
+      );
+    }
+  }
+
+  void _openRanking() => _sheet(
+    GiftRankingSheet(
+      api: _api,
+      liveId: widget.room.id,
+      onSendGift: widget.isHost || !widget.room.giftsEnabled
+          ? null
+          : _openGifts,
+    ),
+  );
+
+  void _openFanClub() => _sheet(
+    FanClubSheet(
+      api: _api,
+      username: widget.room.host.username,
+      liveId: widget.room.giftsEnabled ? widget.room.id : null,
+      onChanged: () {
+        _fetchStage();
+        _fetchChat();
+      },
+    ),
+  );
+
+  /// The row under the header.
+  List<Widget> _pills() {
+    final stage = _stage;
+    final club = stage?.fanClub;
+    final gifts = widget.room.giftsEnabled;
+    return [
+      if (_received != null)
+        HostGiftsPill(summary: _received!, onTap: _openReceived),
+      if (club != null && (gifts || club.level != null))
+        FanClubPill(club: club, isHost: widget.isHost, onTap: _openFanClub),
+      if (stage != null && gifts && (stage.goal != null || widget.isHost))
+        LiveGoalPill(goal: stage.goal, onTap: _openGoal),
+      if (stage != null && stage.topGifters.isNotEmpty)
+        TopGiftersPill(top: stage.topGifters, onTap: _openRanking),
+    ];
+  }
+
   Future<void> _sendMessage() async {
     final text = _message.text.trim();
     if (text.isEmpty) return;
@@ -1201,6 +1276,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   Widget build(BuildContext context) {
     final room = widget.room;
     final stageAction = _stageAction();
+    final pills = _pills();
     return PopScope(
       canPop: !widget.isHost,
       onPopInvokedWithResult: (didPop, _) {
@@ -1295,15 +1371,15 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                       ],
                     ),
                   ),
-                  if (_received != null)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
+                  if (pills.isNotEmpty)
+                    SizedBox(
+                      height: 44,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                        child: HostGiftsPill(
-                          summary: _received!,
-                          onTap: _openReceived,
-                        ),
+                        itemCount: pills.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 6),
+                        itemBuilder: (_, i) => pills[i],
                       ),
                     ),
                   if (_event != null) _eventBar(_event!),
@@ -1601,7 +1677,13 @@ class _ChatLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final e = event;
     final (String body, Color color) = switch (e.type) {
-      'join' => ('joined', Colors.white60),
+      'join' => (
+        'joined',
+        // Fan Club members stand out as they come in.
+        e.fanLevel == null ? Colors.white60 : const Color(0xFFF9A8D4),
+      ),
+      'fan' => (e.text ?? '', const Color(0xFFF9A8D4)),
+      'goal' => (e.text ?? '', const Color(0xFFFFD54F)),
       'gift' => (
         'sent ${e.giftEmoji ?? ''} ${e.giftName ?? 'a gift'}${e.quantity > 1 ? ' x${e.quantity}' : ''}',
         const Color(0xFFFFD54F),
@@ -1613,6 +1695,14 @@ class _ChatLine extends StatelessWidget {
       child: Text.rich(
         TextSpan(
           children: [
+            if (e.fanLevel != null)
+              WidgetSpan(
+                alignment: PlaceholderAlignment.middle,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: FanBadge(level: e.fanLevel!, name: e.fanClub),
+                ),
+              ),
             TextSpan(
               text: '${e.username}  ',
               style: const TextStyle(
@@ -1685,15 +1775,8 @@ class _GiftSheetState extends State<_GiftSheet> {
   Future<void> _send(GiftItem gift) async {
     if (_sending != null) return;
     setState(() => _sending = gift.id);
-    final requestId = FliqApi.newRequestId();
     try {
-      try {
-        await widget.api.sendGift(widget.liveId, gift.id, requestId);
-      } on ApiException catch (e) {
-        // Lost connection: try once more with the same id, so it's never charged twice.
-        if (e.statusCode != 0) rethrow;
-        await widget.api.sendGift(widget.liveId, gift.id, requestId);
-      }
+      await widget.api.sendGiftOnce(widget.liveId, gift.id);
       widget.onSent();
       if (mounted) setState(() => _coins = (_coins ?? 0) - gift.coinCost);
     } on ApiException catch (e) {

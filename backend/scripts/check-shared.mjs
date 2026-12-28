@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "..");
-const SHARED = ["serialize", "social", "ranking", "recommend", "moderation", "kv", "rate-limit", "presence", "live-events", "supabase-auth", "live-chat", "agora", "pk", "wallet", "ledger", "live-access", "money-rules", "notify-live", "live-video", "creator-analytics", "messaging", "gift-tiers", "live-gifts", "capsules", "r2", "capsule-routes", "capsule-handlers", "choices", "choice-routes", "choice-handlers", "route-reply", "sound-handlers", "dna", "dna-handlers", "cocreate", "cocreate-handlers", "proof", "proof-handlers", "memory", "memory-handlers", "agent", "agent-handlers", "voice", "voice-handlers", "portals", "portals-handlers", "eventverse", "eventverse-handlers", "opportunity", "opportunity-handlers", "dream", "dream-handlers", "spot", "spot-handlers", "mirror", "mirror-handlers", "realm", "realm-handlers", "publish", "scheduled-posts", "comment-media", "playlist-handlers"];
+const SHARED = ["serialize", "social", "ranking", "recommend", "moderation", "kv", "rate-limit", "presence", "live-events", "supabase-auth", "live-chat", "agora", "pk", "wallet", "ledger", "live-access", "money-rules", "notify-live", "live-video", "creator-analytics", "messaging", "gift-tiers", "live-gifts", "capsules", "r2", "capsule-routes", "capsule-handlers", "choices", "choice-routes", "choice-handlers", "route-reply", "sound-handlers", "dna", "dna-handlers", "cocreate", "cocreate-handlers", "proof", "proof-handlers", "memory", "memory-handlers", "agent", "agent-handlers", "voice", "voice-handlers", "portals", "portals-handlers", "eventverse", "eventverse-handlers", "opportunity", "opportunity-handlers", "dream", "dream-handlers", "spot", "spot-handlers", "mirror", "mirror-handlers", "realm", "realm-handlers", "publish", "scheduled-posts", "comment-media", "playlist-handlers", "fan-club", "fan-club-handlers", "live-goals"];
 const IMPORTS = [
   [`from "@/lib/db";`, `from "../prisma/client.js";`],
   [`from "@/lib/kv";`, `from "./kv.js";`],
@@ -44,6 +44,8 @@ const IMPORTS = [
   [`from "@/lib/moderation";`, `from "./moderation.js";`],
   [`from "@/lib/publish";`, `from "./publish.js";`],
   [`from "@/lib/scheduled-posts";`, `from "./scheduled-posts.js";`],
+  [`from "@/lib/fan-club";`, `from "./fan-club.js";`],
+  [`from "@/lib/live-gifts";`, `from "./live-gifts.js";`],
   [`from "@/lib/utils";`, `from "../common/http.js";`],
   [`from "@/lib/live-events";`, `from "./live-events.js";`],
 ];

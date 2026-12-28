@@ -10,6 +10,8 @@ import { moveAll, InsufficientFundsError } from "@/lib/ledger";
 import { coinsToDiamonds } from "@/lib/money-rules";
 import { addGiftToBattle } from "@/lib/pk";
 import { giftEventFields } from "@/lib/gift-tiers";
+import { announceFan, giftToFanClub } from "@/lib/fan-club";
+import { checkGoal, forgetRoom } from "@/lib/live-goals";
 
 // The host's own view of what this LIVE has earned: totals, top gifters and
 // the latest gifts with who sent them.
@@ -32,7 +34,10 @@ const schema = z.object({
 export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   if (!(await checkRateLimit(req, "live-gift", 30, 60_000))) return jsonError("Too many gifts sent — slow down a moment", 429);
 
-  const stream = await prisma.liveStream.findUnique({ where: { id: params.id } });
+  const stream = await prisma.liveStream.findUnique({
+    where: { id: params.id },
+    include: { user: { select: { id: true, username: true, avatarUrl: true } } },
+  });
   if (!stream) return jsonError("Live stream not found", 404);
   if (stream.status !== "live") return jsonError("This live has ended", 400);
   if (!stream.giftsEnabled) return jsonError("Gifts are turned off for this live", 403);
@@ -57,7 +62,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   await getOrCreateWallet(stream.userId);
 
   try {
-    const transaction = await prisma.$transaction(async (tx) => {
+    const { transaction, fan } = await prisma.$transaction(async (tx) => {
       const created = await tx.giftTransaction.create({
         data: {
           senderId: user.id,
@@ -78,7 +83,8 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
       ]);
       await tx.liveStream.update({ where: { id: stream.id }, data: { coinsEarned: { increment: totalCost } } });
       await addGiftToBattle(tx, stream.id, totalCost);
-      return created;
+      const fan = await giftToFanClub(tx, stream.userId, user.id, gift.id, totalCost);
+      return { transaction: created, fan };
     });
 
     await pushLiveEvent(stream.id, {
@@ -89,10 +95,16 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
       ...giftEventFields(gift),
       quantity: parsed.data.quantity,
       giftCoins: totalCost,
+      fanLevel: fan?.level,
+      fanClub: fan?.club,
     });
+    forgetRoom(stream.id);
+    // The gift is paid and shown; these only tell the room more about it.
+    await announceFan(stream.id, user, fan).catch(() => {});
+    await checkGoal(stream.id, stream.user).catch(() => {});
     logLiveEvent(stream.id, "LIVE_GIFT", user.id, { giftId: gift.id, quantity: parsed.data.quantity, coinAmount: totalCost });
 
-    return jsonOk({ transaction }, 201);
+    return jsonOk({ transaction, fanClub: fan }, 201);
   } catch (err) {
     if (err instanceof InsufficientFundsError) return jsonError("Not enough coins for this gift", 402);
     // The same requestId raced in twice; return the one that won.

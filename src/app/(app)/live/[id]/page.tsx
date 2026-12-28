@@ -38,6 +38,7 @@ import { GuestInviteSheet } from "@/components/live/GuestInviteSheet";
 import { ModerationSheet } from "@/components/live/ModerationSheet";
 import { GiftSheet } from "@/components/live/GiftSheet";
 import { CoinAmount, useGiftFx } from "@/components/live/GiftFx";
+import { FanBadge, LiveFans } from "@/components/live/LiveFans";
 import { HostGiftsSheet, type LiveGiftSummary } from "@/components/live/HostGiftsSheet";
 import { formatCount, formatDuration } from "@/lib/utils";
 
@@ -80,7 +81,7 @@ interface StreamInfo {
 
 interface LiveEvent {
   id: string;
-  type: "chat" | "reaction" | "join" | "gift";
+  type: "chat" | "reaction" | "join" | "gift" | "fan" | "goal";
   userId: string;
   username: string;
   avatarUrl: string | null;
@@ -95,6 +96,8 @@ interface LiveEvent {
   giftIconUrl?: string;
   quantity?: number;
   giftCoins?: number;
+  fanLevel?: number;
+  fanClub?: string;
   deleted?: boolean;
   createdAt: number;
 }
@@ -535,17 +538,29 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
         </div>
       </div>
 
-      {received && (
-        <button
-          data-testid="host-gifts"
-          onClick={() => setReceivedOpen(true)}
-          aria-label={`${received.coins.toLocaleString("en-US")} coins received. See gifts`}
-          className="absolute left-4 top-[calc(max(env(safe-area-inset-top),14px)+44px)] z-10 bg-black/50 rounded-full px-3 py-1.5 flex items-center gap-2 text-white text-sm"
-        >
-          <Gift size={14} />
-          <CoinAmount coins={received.coins} />
-        </button>
-      )}
+      <div className="absolute inset-x-0 px-4 top-[calc(max(env(safe-area-inset-top),14px)+44px)] z-10 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        {received && (
+          <button
+            data-testid="host-gifts"
+            onClick={() => setReceivedOpen(true)}
+            aria-label={`${received.coins.toLocaleString("en-US")} coins received. See gifts`}
+            className="shrink-0 bg-black/50 rounded-full px-3 py-1.5 flex items-center gap-2 text-white text-sm"
+          >
+            <Gift size={14} />
+            <CoinAmount coins={received.coins} />
+          </button>
+        )}
+        {stream && currentUser && (
+          <LiveFans
+            liveId={stream.id}
+            host={stream.user}
+            isHost={stream.isHost}
+            giftsEnabled={stream.giftsEnabled}
+            onOpenGifts={() => setGiftOpen(true)}
+            onFollowed={setFollowStatus}
+          />
+        )}
+      </div>
 
       {floatingHearts.map((fid) => (
         <Heart key={fid} size={28} fill="#f43f5e" className="absolute right-6 bottom-32 text-danger animate-heart-burst pointer-events-none" style={{ animationDuration: "1.8s" }} />
@@ -572,6 +587,10 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
                 <span className="font-semibold text-white">{e.username}</span> sent {e.giftEmoji} {e.giftName ?? "a gift"}
                 {(e.quantity ?? 1) > 1 ? ` x${e.quantity}` : ""} {(e.giftCoins ?? 0) > 0 && <CoinAmount coins={e.giftCoins!} />}
               </p>
+              ) : e.type === "fan" || e.type === "goal" ? (
+              <p key={e.id} className={`text-xs bg-black/30 rounded-lg px-2.5 py-1.5 w-fit max-w-[85%] ${e.type === "fan" ? "text-pink-300" : "text-amber-300"}`}>
+                {e.fanLevel && <FanBadge level={e.fanLevel} name={e.fanClub} />} <span className="font-semibold text-white">{e.username}</span> {e.text}
+              </p>
               ) : (
               <button
                 key={e.id}
@@ -584,7 +603,7 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
                   </span>
                 ) : (
                   <span className="text-white">
-                    <span className="font-semibold">{e.username}</span> {e.text}
+                    {e.fanLevel && <FanBadge level={e.fanLevel} name={e.fanClub} />} <span className="font-semibold">{e.username}</span> {e.text}
                   </span>
                 )}
               </button>

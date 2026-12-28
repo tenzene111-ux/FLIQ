@@ -56,6 +56,12 @@ class FakeFliqServer {
   bool realtimeEnabled = false;
   bool creatorJoined = false;
 
+  /// The LIVE goal, top gifters and Fan Club in the room's regular update,
+  /// the gift ranking, and Bob's Fan Club page.
+  Map<String, dynamic> liveExtras = {};
+  Map<String, dynamic> giftRanking = {'top': [], 'me': {}};
+  Map<String, dynamic>? fanClubPage;
+
   /// Chat, joins and gifts in a LIVE, and what its host received.
   final liveEvents = <Map<String, dynamic>>[];
   Map<String, dynamic> liveGiftSummary = {
@@ -971,6 +977,32 @@ class FakeFliqServer {
           },
         ],
       });
+    }
+    if (RegExp(r'^/live/\w+/stage$').hasMatch(path) && liveExtras.isNotEmpty) {
+      return json({'status': 'live', 'hostUid': 1, ...liveExtras});
+    }
+    if (RegExp(r'^/live/\w+/ranking$').hasMatch(path)) {
+      return json(giftRanking);
+    }
+    if (RegExp(r'^/live/\w+/goal$').hasMatch(path)) {
+      return json({'goal': null});
+    }
+    if (path == '/fan-club/mine') {
+      final page = fanClubPage;
+      return json({
+        'clubs': [
+          if (page?['me'] != null)
+            {
+              'name': (page!['club'] as Map)['name'],
+              'host': (page['club'] as Map)['host'],
+              'me': page['me'],
+            },
+        ],
+      });
+    }
+    if (path == '/fan-club') return json({'club': {}});
+    if (path.startsWith('/fan-club/')) {
+      return r.method == 'GET' ? json(fanClubPage!) : json({'ok': true});
     }
     if (path == '/gifts') {
       return json({

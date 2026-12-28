@@ -81,6 +81,8 @@ model User {
   playlists          Playlist[]
   liveParticipations LiveParticipant[]         @relation("liveParticipant")
   liveModeratorRoles LiveModerator[]           @relation("liveModerator")
+  fanClub            FanClub?                  @relation("fanClubHost")
+  fanClubsJoined     FanClubMember[]           @relation("fanClubMember")
   liveEvents         LiveEvent[]
   wallet             UserWallet?
   giftsSent          GiftTransaction[]         @relation("giftSender")
@@ -835,9 +837,56 @@ model LiveStream {
   pkAsRoomA        PkBattle[]        @relation("pkRoomA")
   pkAsRoomB        PkBattle[]        @relation("pkRoomB")
   eventRoom        EventRoom?
+  goal             LiveGoal?
 
   @@index([status])
   @@index([scheduledFor])
+}
+
+/// The host's gift goal in a LIVE (src/lib/live-goals.ts). Progress is counted
+/// from the gifts sent since startedAt.
+model LiveGoal {
+  id           String    @id @default(cuid())
+  liveStreamId String    @unique
+  description  String    @default("")
+  items        String // JSON [{ giftId, target }], up to 3
+  startedAt    DateTime  @default(now())
+  reachedAt    DateTime?
+
+  liveStream LiveStream @relation(fields: [liveStreamId], references: [id], onDelete: Cascade)
+}
+
+/// A creator's LIVE Fan Club (src/lib/fan-club.ts). Made when the first fan
+/// joins or the creator changes its settings; until then the defaults apply.
+model FanClub {
+  id        String   @id @default(cuid())
+  hostId    String   @unique
+  name      String   @default("Fan Club")
+  enabled   Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  host    User            @relation("fanClubHost", fields: [hostId], references: [id], onDelete: Cascade)
+  members FanClubMember[]
+}
+
+model FanClubMember {
+  id           String    @id @default(cuid())
+  clubId       String
+  userId       String
+  points       Int       @default(0)
+  lastPointsAt DateTime  @default(now())
+  lastWatchAt  DateTime? // when watching was last counted
+  dayKey       String    @default("") // the day dayWatch and dayChat belong to
+  dayWatch     Int       @default(0) // minutes watched that day
+  dayChat      Int       @default(0) // comments counted that day
+  joinedAt     DateTime  @default(now())
+
+  club FanClub @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  user User    @relation("fanClubMember", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([clubId, userId])
+  @@index([userId])
+  @@index([clubId, points])
 }
 
 model LiveParticipant {
