@@ -48,6 +48,8 @@ export interface VideoDTO {
   isPinned: boolean;
   location: string | null;
   status: string;
+  scheduledFor?: string | null;
+  playlist?: { id: string; name: string } | null;
   createdAt: string;
   user: UserBrief;
   sound: SoundDTO | null;

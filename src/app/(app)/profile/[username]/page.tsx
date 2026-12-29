@@ -41,13 +41,15 @@ import { FollowListSheet } from "@/components/creator/FollowListSheet";
 import { ReportSheet } from "@/components/moderation/ReportSheet";
 import { Sheet } from "@/components/ui/Sheet";
 import { ShareMenuSheet } from "@/components/share/ShareMenuSheet";
+import { ScheduledPosts } from "@/components/creator/ScheduledPosts";
+import { ProfilePlaylists } from "@/components/playlists/ProfilePlaylists";
 import { CollectionPickerSheet, type CollectionSummary } from "@/components/creator/CollectionPickerSheet";
 import { useAuthStore } from "@/store/auth";
 import { toast } from "@/store/toast";
 import { formatCount, cn } from "@/lib/utils";
 import type { VideoDTO } from "@/types/models";
 
-type Tab = "videos" | "reposts" | "liked" | "saved" | "drafts";
+type Tab = "videos" | "reposts" | "liked" | "saved" | "drafts" | "scheduled";
 
 interface ProfileUser {
   id: string;
@@ -116,7 +118,7 @@ export default function ProfilePage({ params }: { params: Promise<{ username: st
   useEffect(loadProfile, [username]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || tab === "scheduled") return; // ScheduledPosts loads its own
     setVideos(null);
     if (tab === "saved" && activeCollection) {
       fetch(`/api/collections/${activeCollection}`)
@@ -240,6 +242,7 @@ export default function ProfilePage({ params }: { params: Promise<{ username: st
           { id: "liked", icon: Heart, label: "Liked" },
           { id: "saved", icon: Bookmark, label: "Saved" },
           { id: "drafts", icon: FileEdit, label: "Drafts" },
+          { id: "scheduled", icon: CalendarClock, label: "Scheduled" },
         ] as const)
       : []),
   ];
@@ -384,6 +387,8 @@ export default function ProfilePage({ params }: { params: Promise<{ username: st
             ))}
           </div>
 
+          {tab === "videos" && <ProfilePlaylists key={username} username={username} isOwn={user.isOwn} />}
+
           {tab === "saved" && user.isOwn && (
             <div className="flex items-center gap-2 overflow-x-auto px-4 py-3 no-scrollbar">
               <button
@@ -456,6 +461,8 @@ export default function ProfilePage({ params }: { params: Promise<{ username: st
               title={followStatus === "pending" ? "Follow request pending" : "This account is private"}
               description={followStatus === "pending" ? "You'll see their posts once they approve your request." : `Follow @${user.username} to see their videos.`}
             />
+          ) : tab === "scheduled" ? (
+            <ScheduledPosts />
           ) : videos === null ? (
             <VideoGridSkeleton />
           ) : videos.length === 0 ? (
@@ -478,6 +485,7 @@ export default function ProfilePage({ params }: { params: Promise<{ username: st
           ) : (
             <VideoGrid
               videos={videos}
+              showPinned={tab === "videos"}
               linkBuilder={
                 tab === "drafts" ? (v) => `/create/post?draftId=${v.id}` : (v) => `/video/${v.id}?context=profile&username=${username}&tab=${tab}`
               }

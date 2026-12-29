@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { VideoDTO } from "@/types/models";
 
-export function useFeed(tab: "foryou" | "following") {
+export function useFeed(tab: "foryou" | "following" | "friends") {
   const [videos, setVideos] = useState<VideoDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);

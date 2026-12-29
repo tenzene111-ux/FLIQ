@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { uploadPhotosDirect, uploadVideoDirect, waitForVideo } from "@/lib/direct-upload";
-import { ArrowLeft, MapPin, AtSign, Hash, RefreshCcw, Trash2, Repeat, Scissors } from "lucide-react";
+import { ArrowLeft, MapPin, AtSign, Hash, RefreshCcw, Trash2, Repeat, Scissors, CalendarClock } from "lucide-react";
 import { useCreateDraftStore } from "@/store/create-draft";
 import { useAuthStore } from "@/store/auth";
 import { Textarea, Input } from "@/components/ui/Input";
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
 import { toast } from "@/store/toast";
 import { extractHashtags, extractMentions, cn } from "@/lib/utils";
+import { scheduleLimits, scheduleProblem, toLocalInput } from "@/lib/schedule-time";
 import { trackCreateEvent } from "@/lib/create-events";
 import type { VideoDTO } from "@/types/models";
 
@@ -37,6 +38,7 @@ function PostPageInner() {
   const [allowDownload, setAllowDownload] = useState(true);
   const [allowSoundReuse, setAllowSoundReuse] = useState(true);
   const [allowReuse, setAllowReuse] = useState(true);
+  const [scheduleAt, setScheduleAt] = useState<string | null>(null); // null: post now
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -82,6 +84,9 @@ function PostPageInner() {
   const mentions = extractMentions(caption);
 
   async function handlePost(saveAsDraft: boolean) {
+    const schedule = saveAsDraft ? null : scheduleAt;
+    const problem = schedule === null ? null : scheduleProblem(schedule);
+    if (problem) return setError(problem);
     if (!saveAsDraft) trackCreateEvent("POST_STARTED");
     setUploading(true);
     setError(null);
@@ -146,6 +151,7 @@ function PostPageInner() {
       form.append("allowSoundReuse", String(allowSoundReuse));
       form.append("allowReuse", String(allowReuse));
       form.append("status", saveAsDraft ? "draft" : "published");
+      if (schedule) form.append("scheduledFor", new Date(schedule).toISOString());
       if (draft.soundId) form.append("soundId", draft.soundId);
 
       await new Promise<void>((resolve, reject) => {
@@ -175,7 +181,7 @@ function PostPageInner() {
         const finalStatus = await waitForVideo(streamUid);
         if (finalStatus === "failed") throw new Error("Cloudflare couldn't process this video. Try another file.");
         if (finalStatus === "processing") {
-          toast("success", "Still processing. Your post will appear on your profile in a few minutes.");
+          toast("success", schedule ? "Scheduled. Your video is still processing." : "Still processing. Your post will appear on your profile in a few minutes.");
           draft.reset();
           router.push(`/profile/${user?.username}`);
           return;
@@ -184,7 +190,7 @@ function PostPageInner() {
       setProgress(100);
 
       if (!saveAsDraft) trackCreateEvent("POST_PUBLISHED");
-      toast("success", saveAsDraft ? "Saved to your drafts" : "Posted to Fliq!");
+      toast("success", saveAsDraft ? "Saved to your drafts" : schedule ? "Scheduled! It's on your profile under Scheduled." : "Posted to Fliq!");
       draft.reset();
       router.push(`/profile/${user?.username}`);
     } catch (err) {
@@ -364,6 +370,25 @@ function PostPageInner() {
         {!isPhotoPost && <ToggleRow label="Allow sound reuse" value={allowSoundReuse} onChange={setAllowSoundReuse} />}
       </div>
 
+      {!draftId && (
+        <div className="px-4 mt-6">
+          <ToggleRow label="Schedule post" value={scheduleAt !== null} onChange={(on) => setScheduleAt(on ? toLocalInput(new Date(Date.now() + 60 * 60_000)) : null)} />
+          {scheduleAt !== null && (
+            <label className="flex items-center gap-2.5 mt-3 text-sm text-white">
+              <CalendarClock size={17} className="text-muted-2" />
+              <span className="sr-only">Post time</span>
+              <input
+                type="datetime-local"
+                value={scheduleAt}
+                {...scheduleLimits()}
+                onChange={(e) => setScheduleAt(e.target.value)}
+                className="flex-1 bg-surface-2 border border-border rounded-xl px-4 py-2.5 text-sm text-white outline-none [color-scheme:dark]"
+              />
+            </label>
+          )}
+        </div>
+      )}
+
       {error && (
         <div className="px-4 mt-4">
           <p className="text-danger text-sm flex items-center gap-1.5">
@@ -379,7 +404,7 @@ function PostPageInner() {
           </div>
         )}
         <Button fullWidth size="lg" loading={uploading} onClick={() => handlePost(false)}>
-          {uploading ? `Posting... ${progress}%` : "Post to Fliq"}
+          {uploading ? `${scheduleAt === null ? "Posting" : "Uploading"}... ${progress}%` : scheduleAt === null ? "Post to Fliq" : "Schedule"}
         </Button>
         <Button fullWidth size="lg" variant="secondary" disabled={uploading} onClick={() => handlePost(true)}>
           Save draft

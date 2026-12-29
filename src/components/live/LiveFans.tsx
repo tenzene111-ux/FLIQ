@@ -8,9 +8,10 @@ import { Sheet } from "@/components/ui/Sheet";
 import { toast } from "@/store/toast";
 import { cn } from "@/lib/utils";
 import { CoinAmount } from "./GiftFx";
+import { type Goal, LiveGoalEditor } from "./LiveGoalEditor";
 
 // The LIVE goal, the gift ranking and the host's Fan Club on the website.
-// Setting a goal and running a club are done in the phone app.
+// Club settings are in the phone app.
 
 interface Person {
   id: string;
@@ -25,7 +26,7 @@ interface GiftBrief {
   coinCost: number;
 }
 interface Room {
-  goal: { description: string; items: { gift: GiftBrief; target: number; count: number }[]; reached: boolean } | null;
+  goal: Goal | null;
   topGifters: { user: Person; coins: number }[];
   fanClub: { name: string; me: { level: number; paused: boolean } | null } | null;
 }
@@ -134,6 +135,11 @@ export function LiveFans({
           {goal.reached ? "Goal reached!" : goal.items.map((i) => `${i.gift.emoji} ${i.count}/${i.target}`).join("  ")}
         </button>
       )}
+      {!goal && isHost && giftsEnabled && (
+        <button data-testid="set-goal" onClick={() => setOpen("goal")} className={PILL}>
+          <Flag size={13} className="text-amber-300" /> Set a goal
+        </button>
+      )}
       {topGifters.length > 0 && (
         <button data-testid="gift-ranking" onClick={() => setOpen("ranking")} className={PILL} aria-label="Gift ranking">
           <Trophy size={13} className="text-amber-300" />
@@ -143,7 +149,18 @@ export function LiveFans({
         </button>
       )}
 
-      <Sheet open={open === "goal" && Boolean(goal)} onClose={close} title="LIVE goal">
+      <Sheet open={open === "goal" && isHost} onClose={close} title="LIVE goal" heightClass="max-h-[80vh]">
+        <LiveGoalEditor
+          liveId={liveId}
+          goal={goal}
+          onDone={() => {
+            close();
+            void refresh();
+          }}
+        />
+      </Sheet>
+
+      <Sheet open={open === "goal" && !isHost && Boolean(goal)} onClose={close} title="LIVE goal">
         <div className="px-4 pt-3 pb-5 text-white">
           {goal?.description && <p className="text-sm text-center mb-3">{goal.description}</p>}
           {goal?.items.map((i) => (
@@ -161,7 +178,7 @@ export function LiveFans({
                   <div className="h-full bg-pink-500" style={{ width: `${Math.min(100, (i.count / i.target) * 100)}%` }} />
                 </div>
               </div>
-              {!isHost && giftsEnabled && (
+              {giftsEnabled && (
                 <Button size="sm" disabled={busy} onClick={() => sendGift(i.gift)}>
                   Send
                 </Button>

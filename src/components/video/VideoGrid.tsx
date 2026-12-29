@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Play, Lock, MoreVertical } from "lucide-react";
+import { Play, Lock, MoreVertical, Pin } from "lucide-react";
 import { formatCount } from "@/lib/utils";
 import type { VideoDTO } from "@/types/models";
 
@@ -9,10 +9,13 @@ export function VideoGrid({
   videos,
   linkBuilder,
   onItemMenu,
+  showPinned,
 }: {
   videos: (VideoDTO & { views?: number })[];
   linkBuilder?: (v: VideoDTO) => string;
   onItemMenu?: (v: VideoDTO) => void;
+  /** Marks pinned posts (on their owner's own profile page). */
+  showPinned?: boolean;
 }) {
   return (
     <div className="grid grid-cols-3 gap-0.5">
@@ -25,6 +28,11 @@ export function VideoGrid({
             <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-black/50 flex items-center justify-center">
               <Lock size={10} className="text-white" />
             </div>
+          )}
+          {showPinned && v.isPinned && (
+            <span className="absolute top-1.5 left-1.5 flex items-center gap-1 rounded bg-danger px-1.5 py-0.5 text-[10px] font-semibold text-white">
+              <Pin size={9} /> Pinned
+            </span>
           )}
           {onItemMenu && (
             <button
