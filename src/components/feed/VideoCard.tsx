@@ -30,18 +30,26 @@ import { toast } from "@/store/toast";
 import { cn, formatCount } from "@/lib/utils";
 import type { VideoDTO } from "@/types/models";
 import { useAdaptiveSource } from "@/hooks/useAdaptiveSource";
-import { EyeOff, Flag, Info, Pin, PinOff, Trash2 } from "lucide-react";
+import { ChevronsDown, EyeOff, Flag, Info, ListVideo, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { EditPostSheet, type PostEdit } from "@/components/feed/EditPostSheet";
+import { PlaylistPickerSheet } from "@/components/playlists/PlaylistPickerSheet";
+import { useAutoScroll } from "@/store/auto-scroll";
+
+const PHOTO_SECONDS = 3; // how long auto scroll shows each photo
 
 export function VideoCard({
   video,
   isActive,
   preload,
   onNotInterested,
+  onFinished,
 }: {
   video: VideoDTO;
   isActive: boolean;
   preload?: boolean;
   onNotInterested?: (id: string) => void;
+  /** Auto scroll reached the end of this post. Returns false when there is no next one. */
+  onFinished?: () => boolean;
 }) {
   const router = useRouter();
   const currentUser = useAuthStore((s) => s.user);
@@ -78,6 +86,31 @@ export function VideoCard({
   const [moreOpen, setMoreOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [pinned, setPinned] = useState(video.isPinned);
+  const [editOpen, setEditOpen] = useState(false);
+  const [playlistOpen, setPlaylistOpen] = useState(false);
+  const [playlist, setPlaylist] = useState(video.playlist ?? null);
+  const [post, setPost] = useState<PostEdit>(video);
+
+  const autoScroll = useAutoScroll((s) => s.on) && Boolean(onFinished);
+  // Never move on while someone is reading comments or using a menu.
+  const busy = commentsOpen || shareOpen || moreOpen || reportOpen || editOpen || playlistOpen;
+
+  function handleEnded() {
+    if (!busy && isActive && onFinished?.()) return;
+    const el = videoRef.current;
+    if (!el) return;
+    el.currentTime = 0;
+    el.play().catch(() => {});
+  }
+
+  useEffect(() => {
+    if (!isPhoto || !isActive || !autoScroll || busy) return;
+    const timer = setTimeout(() => {
+      if (photoIndex < video.photos.length - 1) setPhotoIndex(photoIndex + 1);
+      else onFinished?.();
+    }, PHOTO_SECONDS * 1000);
+    return () => clearTimeout(timer);
+  }, [isPhoto, isActive, autoScroll, busy, photoIndex, video.photos.length, onFinished]);
 
   async function togglePin() {
     setMoreOpen(false);
@@ -332,7 +365,8 @@ export function VideoCard({
           ref={videoRef}
           poster={video.thumbnailUrl}
           className="absolute inset-0 w-full h-full object-cover"
-          loop
+          loop={!autoScroll}
+          onEnded={handleEnded}
           muted={muted}
           playsInline
           preload={isActive || preload ? "auto" : "none"}
@@ -521,7 +555,7 @@ export function VideoCard({
           )}
         </div>
         <p className="text-sm mt-1.5 leading-snug pointer-events-auto line-clamp-3">
-          <CaptionText text={video.caption} />
+          <CaptionText text={post.caption} />
         </p>
         {video.duetOf && (
           <Link
@@ -541,6 +575,16 @@ export function VideoCard({
           >
             <Scissors size={12} className="shrink-0" />
             Stitch with @{video.stitchOf.user.username}
+          </Link>
+        )}
+        {playlist && (
+          <Link
+            href={`/playlist/${playlist.id}`}
+            onClick={(e) => e.stopPropagation()}
+            className="pointer-events-auto flex items-center gap-1.5 mt-1 text-xs text-white/90"
+          >
+            <ListVideo size={12} className="shrink-0" />
+            Playlist · {playlist.name}
           </Link>
         )}
         {video.location && (
@@ -577,7 +621,7 @@ export function VideoCard({
         open={commentsOpen}
         onClose={() => setCommentsOpen(false)}
         isOwner={isOwn}
-        allowComments={video.allowComments}
+        allowComments={post.allowComments}
         onCountChange={(d) => setCommentCount((c) => c + d)}
       />
       <ShareSheet videoId={video.id} open={shareOpen} onClose={() => setShareOpen(false)} onShared={() => setShareCount((c) => c + 1)} />
@@ -606,7 +650,29 @@ export function VideoCard({
             />
           )}
           {isOwn ? (
-            <MoreItem icon={Trash2} label="Delete" danger onClick={deleteOwn} />
+            <>
+              {video.status === "published" && (
+                <>
+                  <MoreItem
+                    icon={Pencil}
+                    label="Edit post"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setEditOpen(true);
+                    }}
+                  />
+                  <MoreItem
+                    icon={ListVideo}
+                    label={playlist ? "Change playlist" : "Add to playlist"}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setPlaylistOpen(true);
+                    }}
+                  />
+                </>
+              )}
+              <MoreItem icon={Trash2} label="Delete" danger onClick={deleteOwn} />
+            </>
           ) : (
             <MoreItem
               icon={EyeOff}
@@ -616,6 +682,16 @@ export function VideoCard({
                 fetch(`/api/videos/${video.id}/not-interested`, { method: "POST" }).catch(() => {});
                 onNotInterested?.(video.id);
                 toast("info", "We'll show you less content like this");
+              }}
+            />
+          )}
+          {onFinished && (
+            <MoreItem
+              icon={ChevronsDown}
+              label={autoScroll ? "Turn off auto scroll" : "Auto scroll"}
+              onClick={() => {
+                setMoreOpen(false);
+                toast("success", useAutoScroll.getState().toggle() ? "Auto scroll is on. The next video plays by itself." : "Auto scroll is off");
               }}
             />
           )}
@@ -643,6 +719,17 @@ export function VideoCard({
           )}
         </div>
       </Sheet>
+      {editOpen && <EditPostSheet videoId={video.id} post={post} onClose={() => setEditOpen(false)} onSaved={setPost} />}
+      {isOwn && (
+        <PlaylistPickerSheet
+          open={playlistOpen}
+          onClose={() => setPlaylistOpen(false)}
+          username={video.user.username}
+          videoId={video.id}
+          current={playlist}
+          onChange={setPlaylist}
+        />
+      )}
     </div>
   );
 }
