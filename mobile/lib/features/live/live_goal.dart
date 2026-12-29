@@ -120,13 +120,12 @@ class _LiveGoalSheetState extends State<LiveGoalSheet> {
     if (_sending != null) return;
     setState(() => _sending = gift.id);
     final messenger = ScaffoldMessenger.of(context);
+    // Out of the way at once, so the sender sees their own gift play.
+    if (gift.fillsScreen) Navigator.of(context).pop();
     try {
       await widget.api.sendGiftOnce(widget.liveId, gift.id);
       widget.onSent();
-      if (mounted && gift.fillsScreen) {
-        // Out of the way, so the sender sees their own gift play.
-        Navigator.of(context).pop();
-      } else if (mounted) {
+      if (mounted) {
         setState(() => _sent.update(gift.id, (n) => n + 1, ifAbsent: () => 1));
       }
     } on ApiException catch (e) {

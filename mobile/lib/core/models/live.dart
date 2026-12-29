@@ -412,6 +412,7 @@ class GiftItem {
     required this.coinCost,
     this.tier = 1,
     this.iconUrl,
+    this.animationUrl,
   });
 
   factory GiftItem.fromJson(Map<String, dynamic> j) => GiftItem(
@@ -421,12 +422,14 @@ class GiftItem {
     coinCost: (j['coinCost'] as num).toInt(),
     tier: ((j['tier'] as num?)?.toInt() ?? 1).clamp(1, 4),
     iconUrl: j['iconUrl'] as String?,
+    animationUrl: j['animationUrl'] as String?,
   );
 
   final String id;
   final String name;
   final String emoji;
   final int coinCost;
+  final String? animationUrl;
   final int tier;
   final String? iconUrl;
 

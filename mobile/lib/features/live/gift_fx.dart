@@ -235,7 +235,7 @@ class GiftFxLayer extends StatelessWidget {
 }
 
 class _GiftIcon extends StatelessWidget {
-  const _GiftIcon({super.key, required this.event, required this.size});
+  const _GiftIcon({required this.event, required this.size});
 
   final LiveChatEvent event;
   final double size;
@@ -502,20 +502,12 @@ class _FullScreenEffectState extends State<_FullScreenEffect>
             onDone: () => widget.controller.endFullScreen(e),
             onFail: _videoFailed,
           ),
-          // While the video loads, the gift itself waits under the card, so
-          // something shows right away on a slow connection.
-          if (!_videoStarted)
-            Center(
-              child: _GiftIcon(
-                key: const Key('gift_loading'),
-                event: e,
-                size: 120,
-              ),
+          // Nothing before the video: its banner already says who sent it.
+          if (_videoStarted)
+            Align(
+              alignment: const Alignment(0, -0.6),
+              child: _SenderCard(event: e, duration: duration),
             ),
-          Align(
-            alignment: const Alignment(0, -0.6),
-            child: _SenderCard(event: e, duration: duration),
-          ),
         ],
       );
     }

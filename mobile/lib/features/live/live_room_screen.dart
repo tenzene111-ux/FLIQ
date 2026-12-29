@@ -19,6 +19,7 @@ import '../family/family_guard.dart';
 import 'fan_club.dart';
 import 'gift_fx.dart';
 import 'gift_ranking.dart';
+import 'gift_cache.dart';
 import 'host_gifts.dart';
 import 'live_goal.dart';
 import 'screen_share.dart';
@@ -120,6 +121,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       onResume: () => _engine?.muteAllRemoteAudioStreams(false),
     );
     if (!widget.isHost) _api.joinLive(widget.room.id).ignore();
+    unawaited(GiftCache.instance.warmUp(_api));
     if (widget.isHost) {
       _fetchReceived();
       // Also on its own, so the total is right even if a gift's own message
@@ -1941,21 +1943,16 @@ class _GiftSheetState extends State<_GiftSheet> {
   Future<void> _send(GiftItem gift) async {
     if (_sending != null) return;
     setState(() => _sending = gift.id);
+    final messenger = ScaffoldMessenger.of(context);
+    // Out of the way at once, so the sender sees their own gift play.
+    if (gift.fillsScreen) Navigator.of(context).pop();
     try {
       await widget.api.sendGiftOnce(widget.liveId, gift.id);
       widget.onSent();
       if (!mounted) return;
-      if (gift.fillsScreen) {
-        // Out of the way, so the sender sees their own gift play.
-        Navigator.of(context).pop();
-        return;
-      }
       setState(() => _coins = (_coins ?? 0) - gift.coinCost);
     } on ApiException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
-      }
+      messenger.showSnackBar(SnackBar(content: Text(e.message)));
     } finally {
       if (mounted) setState(() => _sending = null);
     }
