@@ -3,6 +3,10 @@ ALTER TABLE "CoinPackage" ALTER COLUMN "currency" SET DEFAULT 'btn';
 ALTER TABLE "Payout" ALTER COLUMN "currency" SET DEFAULT 'btn';
 ALTER TABLE "Promotion" ALTER COLUMN "currency" SET DEFAULT 'btn';
 
+-- The host pays the bank fee and tax on a cash-out; keep both on record.
+ALTER TABLE "Payout" ADD COLUMN "bankFeeCents" INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE "Payout" ADD COLUMN "taxCents" INTEGER NOT NULL DEFAULT 0;
+
 -- The dollar packs are retired, not deleted: old purchases point at them.
 UPDATE "CoinPackage" SET "active" = false WHERE "currency" = 'usd';
 

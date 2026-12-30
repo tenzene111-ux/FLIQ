@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ListRowSkeleton } from "@/components/ui/Skeleton";
 import { ErrorState } from "@/components/ui/ErrorState";
+import { PayoutBreakdown } from "@/components/settings/PayoutBreakdown";
 import { useMonetization } from "@/components/settings/useMonetization";
 import { formatMoney } from "@/lib/money-rules";
 import { toast } from "@/store/toast";
@@ -96,6 +97,7 @@ function PayoutsInner() {
           </>
         )}
       </div>
+      <PayoutBreakdown data={data.payouts.breakdown} />
       <h2 className="text-white font-semibold text-sm">History</h2>
       {data.payouts.history.length === 0 ? (
         <p className="text-muted text-sm">No payouts yet.</p>
@@ -103,7 +105,7 @@ function PayoutsInner() {
         <ul className="flex flex-col divide-y divide-border">
           {data.payouts.history.map((p) => (
             <li key={p.id} className="flex items-center justify-between py-3 text-sm">
-              <span className="text-white">{formatMoney(p.amountCents, p.currency)}</span>
+              <span className="text-white">{formatMoney(p.amountCents - p.bankFeeCents - p.taxCents, p.currency)}</span>
               <span className={cn("text-xs", p.status === "paid" ? "text-success" : p.status === "failed" ? "text-danger" : "text-muted")}>
                 {p.status === "paid" ? "Sent" : p.status === "failed" ? "Failed, coins returned" : "Processing"} · {formatTimeAgo(p.createdAt)}
               </span>

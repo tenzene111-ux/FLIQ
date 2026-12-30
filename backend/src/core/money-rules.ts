@@ -26,6 +26,8 @@ export const COIN_VALUE_CENTS = 100; // 1 coin is worth Nu. 1 in a gift
 export const DIAMOND_VALUE_CENTS = 100; // 1 diamond = Nu. 1 at cash-out
 export const CREATOR_SHARE = HOST_PERCENT / 100; // share of a gift's value a host keeps
 export const MIN_PAYOUT_CENTS = 100_000; // Nu. 1,000 minimum cash-out
+export const WITHHOLDING_TAX_PERCENT = 2; // Bhutan's tax on service fees paid to residents (Income Tax Rules 2025, rule 155)
+export const WITHHOLDING_FROM_CENTS = 2_000_000; // not taken from payments under Nu. 20,000 (rule 158)
 export const ELIGIBILITY = { minFollowers: 100, minAccountAgeDays: 7, minPublicVideos: 3 };
 
 /** Diamonds a host earns from a gift that cost `coins`. */
@@ -46,4 +48,19 @@ export function formatMoney(cents: number, currency: string = CURRENCY) {
   const amount = (cents / 100).toLocaleString("en-US", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 });
   const code = currency.toLowerCase();
   return code === "btn" ? `Nu. ${amount}` : code === "usd" ? `$${amount}` : `${code.toUpperCase()} ${amount}`;
+}
+
+/** Bank to bank transfer fee, from the RMA's fee list. */
+function transferFee(cents: number) {
+  if (cents <= 10_000_000) return 3_500; // up to Nu. 100,000: Nu. 35
+  if (cents <= 100_000_000) return Math.min(200_000, Math.ceil(cents * 0.002)); // Nu. 2 per 1,000
+  return Math.min(1_500_000, Math.max(200_000, Math.ceil(cents * 0.00175)));
+}
+
+/** What reaches a host's bank: they pay the bank's fee and the tax themselves. */
+export function payoutBreakdown(cents: number) {
+  if (cents <= 0) return { grossCents: 0, bankFeeCents: 0, taxCents: 0, netCents: 0 };
+  const taxCents = cents >= WITHHOLDING_FROM_CENTS ? Math.ceil((cents * WITHHOLDING_TAX_PERCENT) / 100) : 0;
+  const bankFeeCents = Math.min(cents, transferFee(cents));
+  return { grossCents: cents, bankFeeCents, taxCents, netCents: Math.max(0, cents - bankFeeCents - taxCents) };
 }

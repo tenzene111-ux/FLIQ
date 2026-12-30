@@ -7,6 +7,7 @@ import { SettingsSubpage } from "@/components/settings/SettingsSubpage";
 import { Button } from "@/components/ui/Button";
 import { ListRowSkeleton } from "@/components/ui/Skeleton";
 import { ErrorState } from "@/components/ui/ErrorState";
+import { PayoutBreakdown } from "@/components/settings/PayoutBreakdown";
 import { useMonetization } from "@/components/settings/useMonetization";
 import { formatMoney } from "@/lib/money-rules";
 import { toast } from "@/store/toast";
@@ -56,6 +57,8 @@ export default function MonetizationPage() {
                 </div>
               </div>
             </div>
+
+            <PayoutBreakdown data={data.payouts.breakdown} />
 
             {data.joined ? (
               <div className="flex flex-col rounded-2xl border border-border overflow-hidden">

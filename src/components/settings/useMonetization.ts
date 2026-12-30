@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 
+export type PayoutBreakdownData = { grossCents: number; bankFeeCents: number; taxCents: number; netCents: number };
+
 export interface MonetizationData {
   joined: boolean;
   eligibility: { eligible: boolean; checks: { id: string; label: string; have: number; need: number; met: boolean }[] };
@@ -12,7 +14,8 @@ export interface MonetizationData {
     connected: boolean;
     enabled: boolean;
     minCents: number;
-    history: { id: string; amountCents: number; currency: string; status: string; createdAt: string }[];
+    breakdown: PayoutBreakdownData;
+    history: { id: string; amountCents: number; currency: string; bankFeeCents: number; taxCents: number; status: string; createdAt: string }[];
   };
 }
 

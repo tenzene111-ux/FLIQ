@@ -316,6 +316,7 @@ class _EarningsTabState extends State<_EarningsTab> {
             'and 1 diamond is worth Nu. 1.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
+          if (e.netCents > 0) ...[const SizedBox(height: 16), _CashOutSums(e)],
           const SizedBox(height: 20),
           if (!e.joined) ...[
             const Text(
@@ -353,6 +354,56 @@ class _EarningsTabState extends State<_EarningsTab> {
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// What the host would receive after the bank fee and tax.
+class _CashOutSums extends StatelessWidget {
+  const _CashOutSums(this.e);
+  final CreatorEarnings e;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget row(String label, String value, {bool bold = false}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: bold ? const TextStyle(fontWeight: FontWeight.w700) : null,
+            ),
+          ),
+          Text(
+            value,
+            style: bold ? const TextStyle(fontWeight: FontWeight.w700) : null,
+          ),
+        ],
+      ),
+    );
+    return Container(
+      key: const Key('cash_out_sums'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          row('If you cash out now', money(e.cashableCents)),
+          row('Bank fee', '- ${money(e.bankFeeCents)}'),
+          row('Tax', e.taxCents > 0 ? '- ${money(e.taxCents)}' : 'None'),
+          const Divider(),
+          row('You receive', money(e.netCents), bold: true),
+          const SizedBox(height: 4),
+          Text(
+            'You pay the bank fee and tax. They can change.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ],
       ),
     );

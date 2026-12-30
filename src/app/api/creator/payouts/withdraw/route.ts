@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk, checkRateLimit } from "@/lib/api";
 import { getStripe, canUseStripe } from "@/lib/stripe";
-import { cashableDiamonds, CURRENCY, formatMoney, diamondsToCents, refreshPayoutStatus, MIN_PAYOUT_CENTS } from "@/lib/creator-money";
+import { cashableDiamonds, CURRENCY, formatMoney, diamondsToCents, refreshPayoutStatus, MIN_PAYOUT_CENTS, payoutBreakdown } from "@/lib/creator-money";
 import { move, InsufficientFundsError } from "@/lib/ledger";
 
 // Cashes out all available diamonds to the creator's bank via Stripe.
@@ -17,11 +17,12 @@ export const POST = withAuth(async (req, { user }) => {
   const wallet = await prisma.userWallet.findUnique({ where: { userId: user.id } });
   const diamonds = cashableDiamonds(wallet);
   const amountCents = diamondsToCents(diamonds);
+  const { netCents, bankFeeCents, taxCents } = payoutBreakdown(amountCents);
   if (amountCents < MIN_PAYOUT_CENTS) return jsonError(`You need at least ${formatMoney(MIN_PAYOUT_CENTS)} to cash out`, 400);
 
   const payout = await prisma
     .$transaction(async (tx) => {
-      const created = await tx.payout.create({ data: { userId: user.id, diamonds, amountCents, currency: CURRENCY } });
+      const created = await tx.payout.create({ data: { userId: user.id, diamonds, amountCents, bankFeeCents, taxCents, currency: CURRENCY } });
       await move(tx, { userId: user.id, currency: "diamonds", amount: -diamonds, kind: "payout", refId: created.id });
       return created;
     })
@@ -33,11 +34,11 @@ export const POST = withAuth(async (req, { user }) => {
 
   try {
     const transfer = await getStripe().transfers.create(
-      { amount: amountCents, currency: CURRENCY, destination: account.stripeAccountId, metadata: { payoutId: payout.id, userId: user.id } },
+      { amount: netCents, currency: CURRENCY, destination: account.stripeAccountId, metadata: { payoutId: payout.id, userId: user.id } },
       { idempotencyKey: `payout-${payout.id}` }
     );
     await prisma.payout.update({ where: { id: payout.id }, data: { status: "paid", stripeTransferId: transfer.id } });
-    return jsonOk({ ok: true, amountCents });
+    return jsonOk({ ok: true, amountCents: netCents });
   } catch (err) {
     const reason = err instanceof Error ? err.message.slice(0, 300) : "Transfer failed";
     await prisma.$transaction(async (tx) => {

@@ -1268,6 +1268,12 @@ class FakeFliqServer {
           'connected': false,
           'enabled': false,
           'minCents': 100000,
+          'breakdown': {
+            'grossCents': 5000,
+            'bankFeeCents': 3500,
+            'taxCents': 0,
+            'netCents': 1500,
+          },
           'history': [],
         },
       });

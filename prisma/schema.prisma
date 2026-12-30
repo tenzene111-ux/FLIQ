@@ -1141,7 +1141,9 @@ model Payout {
   userId           String
   coins            Int      @default(0) // legacy: payouts before diamonds existed
   diamonds         Int      @default(0)
-  amountCents      Int
+  amountCents      Int // before the bank fee and tax, which the host pays
+  bankFeeCents     Int      @default(0)
+  taxCents         Int      @default(0) // withheld for the tax office
   currency         String   @default("btn")
   status           String   @default("pending") // pending | paid | failed
   stripeTransferId String?

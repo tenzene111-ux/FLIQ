@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { BANK_FEE_PERCENT, coinsForRecharge, coinsToDiamonds, diamondsToCents, formatMoney } from '../core/money-rules.js';
+import { BANK_FEE_PERCENT, coinsForRecharge, coinsToDiamonds, diamondsToCents, formatMoney, payoutBreakdown } from '../core/money-rules.js';
 
 const RECHARGES = [10_000, 50_000, 100_000, 250_000, 500_000];
 
@@ -25,6 +25,16 @@ describe('coins and ngultrum', () => {
       const host = diamondsToCents(coinsToDiamonds(coinsForRecharge(price)));
       expect(price - bank - host).toBeGreaterThan(price * 0.2);
     }
+  });
+
+  it('takes the bank fee and tax from the host at cash-out', () => {
+    // Nu. 1,000: the bank's Nu. 35, no tax below Nu. 20,000.
+    expect(payoutBreakdown(100_000)).toEqual({ grossCents: 100_000, bankFeeCents: 3_500, taxCents: 0, netCents: 96_500 });
+    // Nu. 20,000: Nu. 35 and 2% tax.
+    expect(payoutBreakdown(2_000_000)).toEqual({ grossCents: 2_000_000, bankFeeCents: 3_500, taxCents: 40_000, netCents: 1_956_500 });
+    // Nu. 200,000: Nu. 2 per 1,000 for the bank.
+    expect(payoutBreakdown(20_000_000)).toMatchObject({ bankFeeCents: 40_000, taxCents: 400_000 });
+    expect(payoutBreakdown(0).netCents).toBe(0);
   });
 
   it('shows amounts in Nu., and old rows in dollars', () => {

@@ -8,6 +8,7 @@ import {
   diamondsToCents,
   CREATOR_SHARE,
   MIN_PAYOUT_CENTS,
+  payoutBreakdown,
 } from "@/lib/creator-money";
 
 // Everything the Monetization and Payouts screens show.
@@ -38,7 +39,8 @@ export const GET = withAuth(async (_req, { user }) => {
       connected: Boolean(account?.stripeAccountId),
       enabled: Boolean(account?.payoutsEnabled),
       minCents: MIN_PAYOUT_CENTS,
-      history: payouts.map((p) => ({ id: p.id, amountCents: p.amountCents, currency: p.currency, status: p.status, createdAt: p.createdAt })),
+      breakdown: payoutBreakdown(diamondsToCents(cashable)),
+      history: payouts.map((p) => ({ id: p.id, amountCents: p.amountCents, currency: p.currency, bankFeeCents: p.bankFeeCents, taxCents: p.taxCents, status: p.status, createdAt: p.createdAt })),
     },
   });
 });

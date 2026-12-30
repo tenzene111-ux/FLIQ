@@ -51,7 +51,9 @@ void main() {
     await tester.tap(find.text('Earnings'));
     await _settle(tester);
     expect(find.text('100+ followers'), findsOneWidget);
-    expect(find.text('Nu. 50'), findsNWidgets(2));
+    expect(find.text('Nu. 50'), findsNWidgets(3));
+    expect(find.text('- Nu. 35'), findsOneWidget);
+    expect(find.text('Nu. 15'), findsOneWidget);
     await tester.tap(find.byKey(const Key('join_creator')));
     await _settle(tester);
     await tester.tap(find.byKey(const Key('confirm_adult')));
