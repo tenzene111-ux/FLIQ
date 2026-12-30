@@ -30,7 +30,7 @@ import '../discover/discover_screen.dart';
 import '../profile/profile_screen.dart';
 import '../../core/ui/fliq_icons.dart';
 import '../../core/ui/fliq_theme.dart';
-import '../../core/ui/fliq_widgets.dart';
+import '../../core/ui/glass.dart';
 
 /// Signed-in shell, laid out like the website on a phone: Home (the feed),
 /// Discover, a "+" button to post, Inbox and Profile along the bottom. Also keeps live updates (badges, new messages)
@@ -307,7 +307,8 @@ class _HomeShellState extends State<_HomeShell> {
     );
     return Scaffold(
       backgroundColor: FliqColors.background,
-      extendBody: _tab == 0,
+      // Pages show through the glass tab bar.
+      extendBody: true,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -334,7 +335,7 @@ class _HomeShellState extends State<_HomeShell> {
           // Posts going up in the background, top left like TikTok's.
           Positioned(
             left: 12,
-            top: MediaQuery.paddingOf(context).top + 58,
+            top: MediaQuery.paddingOf(context).top + 60,
             child: const PostProgressChips(),
           ),
         ],
@@ -357,8 +358,7 @@ class _HomeShellState extends State<_HomeShell> {
   }
 }
 
-/// The Cinema bottom bar: thin icons on the dark floor. The open tab is a
-/// white pill with its name; "+" is a white ring.
+/// The tab bar: a glass pill with the four pages, and a round "+" beside it.
 class _BottomBar extends StatelessWidget {
   const _BottomBar({
     required this.selected,
@@ -376,61 +376,55 @@ class _BottomBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 4, 16, bottom > 0 ? bottom : 10),
-      child: SizedBox(
-        height: 56,
+      padding: EdgeInsets.fromLTRB(14, 0, 14, bottom > 0 ? bottom : 12),
+      child: BackdropGroup(
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            _NavItem(
-              label: 'Home',
-              glyph: FliqGlyph.home,
-              active: selected == 0,
-              onTap: () => onTab(0),
-            ),
-            _NavItem(
-              key: const Key('discover_tab'),
-              label: 'Discover',
-              glyph: FliqGlyph.discover,
-              active: selected == 1,
-              onTap: () => onTab(1),
-            ),
-            PressScale(
-              key: const Key('create_button'),
-              onTap: onCreate,
-              child: Semantics(
-                button: true,
-                label: 'Create',
-                child: Container(
-                  width: 50,
-                  height: 50,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 1.8),
-                  ),
-                  alignment: Alignment.center,
-                  child: const FliqIcon(
-                    FliqGlyph.plus,
-                    size: 24,
-                    strokeWidth: 2.4,
-                  ),
+            Expanded(
+              child: Glass(
+                height: 62,
+                padding: const EdgeInsets.all(8),
+                child: Row(
+                  children: [
+                    _NavItem(
+                      label: 'Home',
+                      glyph: FliqGlyph.home,
+                      active: selected == 0,
+                      onTap: () => onTab(0),
+                    ),
+                    _NavItem(
+                      key: const Key('discover_tab'),
+                      label: 'Search and discover',
+                      glyph: FliqGlyph.search,
+                      active: selected == 1,
+                      onTap: () => onTab(1),
+                    ),
+                    _NavItem(
+                      key: const Key('inbox_tab'),
+                      label: 'Inbox',
+                      glyph: FliqGlyph.chat,
+                      active: selected == 2,
+                      badge: unread,
+                      onTap: () => onTab(2),
+                    ),
+                    _NavItem(
+                      key: const Key('profile_tab'),
+                      label: 'Profile',
+                      glyph: FliqGlyph.user,
+                      active: selected == 3,
+                      onTap: () => onTab(3),
+                    ),
+                  ],
                 ),
               ),
             ),
-            _NavItem(
-              key: const Key('inbox_tab'),
-              label: 'Inbox',
-              glyph: FliqGlyph.chat,
-              active: selected == 2,
-              badge: unread,
-              onTap: () => onTab(2),
-            ),
-            _NavItem(
-              key: const Key('profile_tab'),
-              label: 'Profile',
-              glyph: FliqGlyph.user,
-              active: selected == 3,
-              onTap: () => onTab(3),
+            const SizedBox(width: 10),
+            GlassButton(
+              key: const Key('create_button'),
+              label: 'Create',
+              size: 62,
+              onTap: onCreate,
+              child: const FliqIcon(FliqGlyph.plus, size: 26),
             ),
           ],
         ),
@@ -457,11 +451,7 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget mark = FliqIcon(
-      glyph,
-      size: 24,
-      color: active ? Colors.black : const Color(0xFFAAB0B6),
-    );
+    Widget mark = FliqIcon(glyph, size: 24, color: Colors.white);
     if (badge > 0) {
       mark = Badge(
         backgroundColor: FliqColors.danger,
@@ -470,51 +460,31 @@ class _NavItem extends StatelessWidget {
         child: mark,
       );
     }
-    final item = Semantics(
-      button: true,
-      selected: active,
-      label: label,
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          height: 46,
-          constraints: const BoxConstraints(minWidth: 46),
-          padding: EdgeInsets.symmetric(horizontal: active ? 16 : 11),
-          decoration: BoxDecoration(
-            color: active ? Colors.white : Colors.white.withValues(alpha: 0),
-            borderRadius: BorderRadius.circular(23),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              mark,
-              if (active) ...[
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.fade,
-                    style: const TextStyle(
-                      color: Colors.black,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ],
-            ],
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: active,
+        label: badge > 0 ? '$label, $badge new' : label,
+        excludeSemantics: true,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              height: 46,
+              constraints: const BoxConstraints(maxWidth: 58),
+              decoration: BoxDecoration(
+                color: active ? glassChosen : Colors.white.withValues(alpha: 0),
+                borderRadius: BorderRadius.circular(23),
+              ),
+              alignment: Alignment.center,
+              child: mark,
+            ),
           ),
         ),
       ),
     );
-    // Gives way on narrow phones and with large text.
-    return active ? Flexible(child: item) : item;
   }
 }

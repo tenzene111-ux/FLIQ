@@ -54,7 +54,11 @@ class VideoThumb extends StatelessWidget {
     required this.video,
     required this.onTap,
     this.showPinned = false,
+    this.inset = 0,
   });
+
+  /// Keeps the labels out of rounded corners.
+  final double inset;
 
   final FliqVideo video;
   final VoidCallback onTap;
@@ -82,8 +86,8 @@ class VideoThumb extends StatelessWidget {
           ),
           if (showPinned && v.isPinned)
             Positioned(
-              left: 6,
-              top: 6,
+              left: 6 + inset,
+              top: 6 + inset,
               child: Container(
                 key: Key('pinned_${v.id}'),
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -102,8 +106,8 @@ class VideoThumb extends StatelessWidget {
               ),
             ),
           Positioned(
-            left: 6,
-            bottom: 4,
+            left: 6 + inset,
+            bottom: 4 + inset,
             child: Row(
               children: [
                 Icon(
@@ -138,25 +142,42 @@ class SliverVideoGrid extends StatelessWidget {
     required this.videos,
     required this.onOpen,
     this.showPinned = false,
+    this.glass = false,
   });
 
   final List<FliqVideo> videos;
   final void Function(int index) onOpen;
   final bool showPinned;
 
+  /// Rounded tiles with a light rim and space between them (profiles).
+  final bool glass;
+
   @override
   Widget build(BuildContext context) => SliverGrid.builder(
-    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
       crossAxisCount: 3,
-      childAspectRatio: 3 / 4,
-      crossAxisSpacing: 2,
-      mainAxisSpacing: 2,
+      childAspectRatio: glass ? 0.68 : 3 / 4,
+      crossAxisSpacing: glass ? 6 : 2,
+      mainAxisSpacing: glass ? 8 : 2,
     ),
     itemCount: videos.length,
-    itemBuilder: (_, i) => VideoThumb(
-      video: videos[i],
-      showPinned: showPinned,
-      onTap: () => onOpen(i),
-    ),
+    itemBuilder: (_, i) {
+      final thumb = VideoThumb(
+        video: videos[i],
+        showPinned: showPinned,
+        inset: glass ? 7 : 0,
+        onTap: () => onOpen(i),
+      );
+      if (!glass) return thumb;
+      final radius = BorderRadius.circular(24);
+      return DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border.all(color: Colors.white38),
+        ),
+        child: ClipRRect(borderRadius: radius, child: thumb),
+      );
+    },
   );
 }

@@ -4,54 +4,72 @@ import '../../core/data/fliq_api.dart';
 import '../../core/data/live_fans_api.dart';
 import '../../core/models/live_fans.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/glass.dart';
 import '../feed/format.dart';
 import 'fan_club.dart';
 import 'gift_fx.dart';
 
 /// The pictures of the 3 people who gave the most; tap for the whole ranking.
 class TopGiftersPill extends StatelessWidget {
-  const TopGiftersPill({super.key, required this.top, required this.onTap});
+  const TopGiftersPill({
+    super.key,
+    required this.top,
+    required this.onTap,
+    this.me,
+  });
+
+  /// My username: if I'm one of them, my place shows instead.
+  final String? me;
 
   final List<GiverRow> top;
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: 'Gift ranking',
-    excludeSemantics: true,
-    child: Material(
-      color: Colors.black54,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        key: const Key('gift_ranking_pill'),
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.emoji_events,
-                size: 16,
-                color: Color(0xFFFFD54F),
-              ),
-              for (final g in top)
-                Padding(
-                  padding: const EdgeInsets.only(left: 4),
-                  child: Avatar(
-                    url: g.user.avatarUrl,
-                    name: g.user.displayName,
-                    size: 24,
+  Widget build(BuildContext context) {
+    final mine = top.indexWhere((g) => g.user.username == me);
+    return Semantics(
+      button: true,
+      label: mine < 0 ? 'Gift ranking' : 'Gift ranking, you are #${mine + 1}',
+      excludeSemantics: true,
+      child: Glass(
+        radius: 23,
+        height: 46,
+        child: InkWell(
+          key: const Key('gift_ranking_pill'),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (mine >= 0)
+                  Text(
+                    '#${mine + 1} gifter',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  )
+                else ...[
+                  const Icon(
+                    Icons.emoji_events,
+                    size: 16,
+                    color: Color(0xFFFFD54F),
                   ),
-                ),
-            ],
+                  for (final g in top.take(2))
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Avatar(
+                        url: g.user.avatarUrl,
+                        name: g.user.displayName,
+                        size: 24,
+                      ),
+                    ),
+                ],
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Who gave the most, in this LIVE or in the host's last 7 days, and where I

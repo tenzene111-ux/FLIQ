@@ -16,6 +16,7 @@ import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_icons.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/glass.dart';
 import '../../core/ui/pip.dart';
 import '../../core/ui/safety.dart';
 import '../create/create_screen.dart' show startRemix;
@@ -31,7 +32,6 @@ import '../sounds/sound_screen.dart';
 import 'comments_sheet.dart';
 import 'edit_post_screen.dart';
 import 'caption_text.dart';
-import 'cinema.dart';
 import '../discover/video_list_screen.dart';
 import '../collections/favorite_folders.dart';
 import 'format.dart';
@@ -56,15 +56,16 @@ final feedClean = ValueNotifier<bool>(false);
 /// "Auto scroll": when a video ends, the next one plays by itself.
 final feedAutoScroll = ValueNotifier<bool>(false);
 
-/// One post in the Cinema look: the looping video (or photos) on a screen,
-/// with who posted it and the like / comment / share buttons under it.
+/// One post in the Liquid Glass look: the looping video (or photos) fills the
+/// screen, with who posted it and the like / comment / share buttons on a
+/// glass panel at the bottom.
 class VideoPage extends StatefulWidget {
   const VideoPage({
     super.key,
     required this.video,
     required this.isActive,
     this.preload = false,
-    this.passed = false,
+    this.muteOnLeft = false,
     this.preloader,
     this.onFinished,
   });
@@ -73,9 +74,9 @@ class VideoPage extends StatefulWidget {
   final bool isActive;
   final bool preload;
 
-  /// Already swiped past: it still shows at the side, but gives its player
-  /// back, as phones can only keep a few videos open.
-  final bool passed;
+  /// Where the speaker button goes: beside the feed's tabs, or across from
+  /// the back button.
+  final bool muteOnLeft;
 
   /// Hands over a player the feed already got ready, if it has one.
   final VideoPreloader<VideoPlayerController>? preloader;
@@ -114,9 +115,6 @@ class _VideoPageState extends State<VideoPage> {
 
   /// Where the last tap landed across the picture, 0 to 1.
   double? _tapAt;
-
-  /// Lets go of the player of a post that was swiped past.
-  Timer? _release;
 
   // Watch tracking for the For You feed: total seconds watched (loops count).
   DateTime? _activeSince;
@@ -174,9 +172,7 @@ class _VideoPageState extends State<VideoPage> {
   @override
   void didUpdateWidget(VideoPage old) {
     super.didUpdateWidget(old);
-    if (old.isActive != widget.isActive ||
-        old.preload != widget.preload ||
-        old.passed != widget.passed) {
+    if (old.isActive != widget.isActive || old.preload != widget.preload) {
       _sync();
     }
   }
@@ -189,7 +185,6 @@ class _VideoPageState extends State<VideoPage> {
     feedAutoScroll.removeListener(_onAutoScrollChanged);
     Pip.instance.withdraw(this);
     _slideshow?.cancel();
-    _release?.cancel();
     _photoPages.dispose();
     _reportView();
     _player?.removeListener(_onTick);
@@ -198,19 +193,6 @@ class _VideoPageState extends State<VideoPage> {
   }
 
   Future<void> _sync() async {
-    _release?.cancel();
-    if (widget.passed && !v.isPhoto) {
-      // Once the swipe has settled, so the picture doesn't change in motion.
-      _release = Timer(const Duration(milliseconds: 600), () {
-        final p = _player;
-        if (!mounted || p == null) return;
-        p.removeListener(_onTick);
-        setState(() => _player = null);
-        _wasPlaying = false;
-        _lastPosition = Duration.zero;
-        p.dispose();
-      });
-    }
     if (v.isPhoto || _failed) {
       _syncSlideshow();
       if (widget.isActive) {
@@ -1077,13 +1059,9 @@ class _VideoPageState extends State<VideoPage> {
   }
 
   void _tapScreen() {
-    if (!widget.isActive) {
-      final slot = CinemaSlot.of(context);
-      if (slot != null && slot.distance.abs() > 0.5) return slot.bringForward();
-    }
     final at = _tapAt;
     if (!feedClean.value && v.photos.length > 1 && at != null) {
-      // Photos turn by tapping the sides, as swiping goes to the next post.
+      // Photos turn by swiping, or by tapping the sides.
       final to = _photo + (at < 1 / 3 ? -1 : 1);
       if (to >= 0 && to < v.photos.length) {
         _photoPages.animateToPage(
@@ -1099,75 +1077,50 @@ class _VideoPageState extends State<VideoPage> {
 
   @override
   Widget build(BuildContext context) {
-    final slot = CinemaSlot.of(context);
     final pad = MediaQuery.paddingOf(context);
     final clean = feedClean.value;
-    final page = Column(
-      children: [
-        SizedBox(height: pad.top + (clean ? 8 : slot?.topInset ?? 8)),
-        Expanded(
-          child: CinemaScreen(
-            fill: clean,
-            reflection: _mirrored(),
-            child: _screen(clean),
-          ),
-        ),
-        if (!clean) ...[
-          const SizedBox(height: 12),
-          CinemaFade(child: _details()),
-        ],
-        // Room for the tab bar when the feed draws under it.
-        SizedBox(height: pad.bottom + 8),
-      ],
-    );
-    if (slot != null) return page;
-    return DecoratedBox(decoration: cinemaBackdrop, child: page);
-  }
-
-  /// The video itself with what belongs on the picture.
-  Widget _screen(bool clean) => LayoutBuilder(
-    builder: (context, box) => GestureDetector(
-      onTapDown: (d) => _tapAt = d.localPosition.dx / box.maxWidth,
-      onTap: _tapScreen,
-      onDoubleTapDown: (d) => _lastDoubleTap = d.localPosition,
-      onDoubleTap: _doubleTapLike,
-      onLongPress: _openMore,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          const ColoredBox(color: Color(0xFF0C0E10)),
-          _media(),
-          Center(
-            child: AnimatedScale(
-              scale: _userPaused ? 1 : 1.4,
-              duration: const Duration(milliseconds: 160),
-              child: AnimatedOpacity(
-                opacity: _userPaused ? 1 : 0,
+    return LayoutBuilder(
+      builder: (context, box) => GestureDetector(
+        onTapDown: (d) => _tapAt = d.localPosition.dx / box.maxWidth,
+        onTap: _tapScreen,
+        onDoubleTapDown: (d) => _lastDoubleTap = d.localPosition,
+        onDoubleTap: _doubleTapLike,
+        onLongPress: _openMore,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const ColoredBox(color: Colors.black),
+            _media(),
+            const _TopShade(),
+            Center(
+              child: AnimatedScale(
+                scale: _userPaused ? 1 : 1.4,
                 duration: const Duration(milliseconds: 160),
-                child: const Icon(
-                  Icons.play_arrow_rounded,
-                  size: 84,
-                  color: Colors.white70,
+                child: AnimatedOpacity(
+                  opacity: _userPaused ? 1 : 0,
+                  duration: const Duration(milliseconds: 160),
+                  child: const Icon(
+                    Icons.play_arrow_rounded,
+                    size: 84,
+                    color: Colors.white70,
+                  ),
                 ),
               ),
             ),
-          ),
-          for (final h in _hearts)
-            _HeartBurst(
-              key: ValueKey(h.id),
-              heart: h,
-              onDone: () => setState(() => _hearts.remove(h)),
-            ),
-          CinemaFade(
-            child: Stack(fit: StackFit.expand, children: _onPicture(clean)),
-          ),
-        ],
+            for (final h in _hearts)
+              _HeartBurst(
+                key: ValueKey(h.id),
+                heart: h,
+                onDone: () => setState(() => _hearts.remove(h)),
+              ),
+            ..._onPicture(clean, pad),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
-  List<Widget> _onPicture(bool clean) => [
-    if (!clean) const _BottomShade(),
+  List<Widget> _onPicture(bool clean, EdgeInsets pad) => [
     if (!clean && v.poll != null)
       Align(
         alignment: const Alignment(0, -0.35),
@@ -1177,15 +1130,18 @@ class _VideoPageState extends State<VideoPage> {
           onAnswer: _openComments,
         ),
       ),
-    if (!clean)
-      Positioned(
-        left: 14,
-        right: 14,
-        bottom: 22,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (v.captions.isNotEmpty && _player != null) _spokenLine(),
+    Positioned(
+      left: 14,
+      right: 14,
+      // Above the tab bar when the feed draws under it.
+      bottom: pad.bottom + 12,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!clean && v.captions.isNotEmpty && _player != null) _spokenLine(),
+          if (_showChoices && _story != null)
+            _feedChoices(_story!)
+          else if (!clean)
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -1200,7 +1156,7 @@ class _VideoPageState extends State<VideoPage> {
                       behavior: HitTestBehavior.opaque,
                       onTap: _openSound,
                       child: Padding(
-                        padding: const EdgeInsets.only(left: 8, top: 8),
+                        padding: const EdgeInsets.fromLTRB(8, 8, 6, 0),
                         child: _SoundDisc(
                           avatarUrl: v.user.avatarUrl,
                           name: v.user.displayName,
@@ -1212,23 +1168,15 @@ class _VideoPageState extends State<VideoPage> {
                   ),
               ],
             ),
-          ],
-        ),
+          if (!clean) ...[const SizedBox(height: 10), _details()],
+        ],
       ),
-    if (_showChoices && _story != null)
-      Positioned(left: 14, right: 14, bottom: 84, child: _feedChoices(_story!)),
-    if (!clean && _player != null)
-      Positioned(
-        left: 16,
-        right: 16,
-        bottom: 0,
-        child: VideoProgressBar(player: _player!),
-      ),
+    ),
     if (!clean && v.photos.length > 1)
       Positioned(
         left: 20,
         right: 20,
-        top: 12,
+        top: pad.top + 62,
         child: IgnorePointer(
           child: Row(
             key: const Key('photo_marks'),
@@ -1250,18 +1198,19 @@ class _VideoPageState extends State<VideoPage> {
       ),
     if (!clean && !v.isPhoto)
       Positioned(
-        right: 6,
-        top: 6,
-        child: IconButton(
+        left: widget.muteOnLeft ? 14 : null,
+        right: widget.muteOnLeft ? null : 14,
+        top: pad.top + 8,
+        child: GlassButton(
           key: const Key('video_mute'),
-          tooltip: feedMuted.value ? 'Sound on' : 'Sound off',
-          onPressed: () => feedMuted.value = !feedMuted.value,
-          icon: Icon(
+          label: feedMuted.value ? 'Sound on' : 'Sound off',
+          onTap: () => feedMuted.value = !feedMuted.value,
+          child: Icon(
             feedMuted.value
                 ? Icons.volume_off_rounded
                 : Icons.volume_up_rounded,
+            size: 20,
             color: Colors.white,
-            shadows: const [Shadow(blurRadius: 6, color: Colors.black54)],
           ),
         ),
       ),
@@ -1299,18 +1248,6 @@ class _VideoPageState extends State<VideoPage> {
     ),
   );
 
-  /// What the floor mirrors: the same picture, without buttons.
-  Widget _mirrored() {
-    final p = _player;
-    if (p != null && p.value.isInitialized && p.value.aspectRatio <= 1.05) {
-      return _filling(p);
-    }
-    final url = v.isPhoto
-        ? (v.photos.isEmpty ? null : v.photos[_photo])
-        : v.thumbnailUrl;
-    return url == null ? const SizedBox() : _picture(url);
-  }
-
   Widget _filling(VideoPlayerController p) => FittedBox(
     fit: BoxFit.cover,
     clipBehavior: Clip.hardEdge,
@@ -1331,7 +1268,6 @@ class _VideoPageState extends State<VideoPage> {
     if (v.isPhoto) {
       return PageView(
         controller: _photoPages,
-        physics: const NeverScrollableScrollPhysics(),
         onPageChanged: (i) => setState(() => _photo = i),
         children: [for (final url in v.photos) _PhotoSlide(url: url)],
       );
@@ -1399,9 +1335,10 @@ class _VideoPageState extends State<VideoPage> {
     );
   }
 
-  /// Under the screen: who posted it and what they wrote, then the buttons.
-  Widget _details() => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 6),
+  /// The glass panel: who posted it and what they wrote, then the buttons.
+  Widget _details() => Glass(
+    radius: 34,
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1453,6 +1390,13 @@ class _VideoPageState extends State<VideoPage> {
             ),
           ],
         ),
+        if (_player != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 9),
+            child: VideoProgressBar(player: _player!),
+          )
+        else
+          const SizedBox(height: 14),
       ],
     ),
   );
@@ -1516,17 +1460,16 @@ class _VideoPageState extends State<VideoPage> {
                 ],
               ],
             ),
-            // Two lines are always kept free, so screens stand level. A long
-            // caption that's been opened scrolls.
+            // A long caption that's been opened scrolls.
             ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 37, maxHeight: 160),
+              constraints: const BoxConstraints(maxHeight: 160),
               child: SingleChildScrollView(
                 child: CaptionText(
                   v.caption,
                   onHashtag: _openHashtag,
                   onMention: _openMention,
                   style: const TextStyle(
-                    color: Color(0xFFC9CED3),
+                    color: Color(0xE6FFFFFF),
                     fontSize: 14,
                     height: 1.3,
                   ),
@@ -1859,24 +1802,23 @@ class _ActionButton extends StatelessWidget {
   }
 }
 
-class _BottomShade extends StatelessWidget {
-  const _BottomShade();
+/// Keeps the phone's clock readable over a bright video.
+class _TopShade extends StatelessWidget {
+  const _TopShade();
 
   @override
-  Widget build(BuildContext context) {
-    return const IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: [0.55, 1],
-            colors: [Colors.transparent, Colors.black54],
-          ),
+  Widget build(BuildContext context) => const IgnorePointer(
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: [0, 0.16],
+          colors: [Color(0x59000000), Colors.transparent],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _Heart {

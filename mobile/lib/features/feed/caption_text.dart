@@ -76,7 +76,8 @@ class _CaptionTextState extends State<CaptionText> {
 
   @override
   Widget build(BuildContext context) {
-    final style = widget.style ?? DefaultTextStyle.of(context).style;
+    // The same font and size as what's shown, or it measures wrongly.
+    final style = DefaultTextStyle.of(context).style.merge(widget.style);
     return LayoutBuilder(
       builder: (context, box) {
         final spans = _spans();
@@ -84,6 +85,7 @@ class _CaptionTextState extends State<CaptionText> {
           text: TextSpan(style: style, children: spans),
           maxLines: widget.collapsedLines,
           textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
         )..layout(maxWidth: box.maxWidth);
         final long = probe.didExceedMaxLines;
         probe.dispose();

@@ -24,7 +24,14 @@ import 'host_gifts.dart';
 import 'live_goal.dart';
 import 'screen_share.dart';
 import '../../core/ui/pip.dart';
+
+import 'package:share_plus/share_plus.dart';
+
+import '../../core/config/app_config.dart';
+import '../../core/ui/fliq_icons.dart';
+import '../../core/ui/fliq_widgets.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/glass.dart';
 import '../../core/ui/safety.dart';
 
 /// One LIVE room. The host sends their camera (or only their voice in an
@@ -107,8 +114,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 
   bool get _isAudio => widget.room.isAudio;
 
-  /// Room the row under the header takes (gifts, goal, ranking, Fan Club).
-  double get _pillSpace => _pills().isEmpty ? 0 : 44;
+  /// Room the host's row under the header takes (gifts and tools).
+  double get _rowSpace => _hostRow() == null ? 0 : 50;
 
   @override
   void initState() {
@@ -730,7 +737,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     final theirs = _camera(uid: pk.them.uid ?? -1, user: pk.them.host);
     return SafeArea(
       child: Padding(
-        padding: EdgeInsets.only(top: 112 + _pillSpace),
+        padding: EdgeInsets.only(top: 124 + _rowSpace),
         child: AspectRatio(
           aspectRatio: 3 / 2,
           child: Row(
@@ -966,22 +973,226 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     ),
   );
 
-  /// The row under the header.
-  List<Widget> _pills() {
-    final stage = _stage;
-    final club = stage?.fanClub;
-    final gifts = widget.room.giftsEnabled;
-    return [
-      if (_received != null)
-        HostGiftsPill(summary: _received!, onTap: _openReceived),
-      if (club != null && (gifts || club.level != null))
-        FanClubPill(club: club, isHost: widget.isHost, onTap: _openFanClub),
-      if (stage != null && gifts && (stage.goal != null || widget.isHost))
-        LiveGoalPill(goal: stage.goal, onTap: _openGoal),
-      if (stage != null && stage.topGifters.isNotEmpty)
-        TopGiftersPill(top: stage.topGifters, onTap: _openRanking),
-    ];
+  Future<void> _share() async {
+    final link = Uri.parse(AppConfig.siteUrl)
+        .resolve('/live/${widget.room.id}')
+        .toString();
+    await SharePlus.instance.share(ShareParams(text: link));
   }
+
+  /// Host, under the header: gifts so far, and the camera and mic buttons.
+  Widget? _hostRow() {
+    Widget tool({
+      Key? key,
+      required String tip,
+      required IconData icon,
+      required VoidCallback onTap,
+    }) => IconButton(
+      key: key,
+      tooltip: tip,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints.tightFor(width: 42, height: 42),
+      padding: EdgeInsets.zero,
+      onPressed: onTap,
+      icon: Icon(icon, size: 22, color: Colors.white),
+    );
+    final pk = _stage?.pk;
+    final tools = [
+      if (widget.isHost &&
+          !_isAudio &&
+          _engine != null &&
+          _stage != null &&
+          pk == null &&
+          !_sharing)
+        tool(
+          key: const Key('pk_button'),
+          tip: 'Start a PK battle',
+          icon: Icons.sports_mma,
+          onTap: _openChallenge,
+        ),
+      if (widget.isHost &&
+          _publishing &&
+          !_isAudio &&
+          ScreenShare.supported &&
+          !(pk?.isActive ?? false))
+        tool(
+          key: const Key('share_screen_button'),
+          tip: _sharing ? 'Stop sharing your screen' : 'Share your screen',
+          icon: _sharing
+              ? Icons.stop_screen_share_outlined
+              : Icons.screen_share_outlined,
+          onTap: _sharing ? _stopSharing : _startSharing,
+        ),
+      if (_publishing && !_isAudio && !_sharing)
+        tool(
+          tip: 'Flip camera',
+          icon: Icons.cameraswitch,
+          onTap: () => _engine?.switchCamera(),
+        ),
+      if (_publishing)
+        tool(
+          tip: _micOn ? 'Mute microphone' : 'Unmute microphone',
+          icon: _micOn ? Icons.mic : Icons.mic_off,
+          onTap: _toggleMic,
+        ),
+    ];
+    if (_received == null && tools.isEmpty) return null;
+    return Row(
+      children: [
+        if (_received != null)
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: HostGiftsPill(summary: _received!, onTap: _openReceived),
+            ),
+          ),
+        const Spacer(),
+        if (tools.isNotEmpty)
+          Glass(
+            radius: 21,
+            height: 42,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(mainAxisSize: MainAxisSize.min, children: tools),
+          ),
+      ],
+    );
+  }
+
+  /// Who's LIVE, the top gifters and the way out.
+  Widget _header() {
+    final room = widget.room;
+    final top = _stage?.topGifters ?? const [];
+    return Row(
+      children: [
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Glass(
+              radius: 23,
+              height: 46,
+              padding: const EdgeInsets.fromLTRB(5, 0, 16, 0),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Avatar(
+                    url: room.host.avatarUrl,
+                    name: room.host.displayName,
+                    size: 36,
+                  ),
+                  const SizedBox(width: 9),
+                  Flexible(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          room.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            height: 1.2,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          '@${room.host.username} · ${formatCount(_stage?.viewerCount ?? room.viewerCount)} watching',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            height: 1.2,
+                            color: Color(0xD9FFFFFF),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (top.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          TopGiftersPill(top: top, me: _myUsername, onTap: _openRanking),
+        ],
+        const SizedBox(width: 8),
+        GlassButton(
+          key: const Key('leave_live_button'),
+          label: widget.isHost ? 'End LIVE' : 'Leave',
+          size: 46,
+          onTap: _leave,
+          child: const Icon(Icons.close, size: 22, color: Colors.white),
+        ),
+      ],
+    );
+  }
+
+  /// Over the message box: Fan Club, joining the stage, Share and Report.
+  Widget _actions() {
+    final club = _stage?.fanClub;
+    return Glass(
+      radius: 22,
+      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (club != null &&
+                (widget.room.giftsEnabled || club.level != null))
+              FanClubPill(
+                club: club,
+                isHost: widget.isHost,
+                onTap: _openFanClub,
+              ),
+            ?_stageAction(),
+            _action('Share', 'Share this LIVE', _share, key: 'share_live'),
+            if (!widget.isHost)
+              _action(
+                'Report',
+                'Report this LIVE',
+                () => showReportSheet(
+                  context,
+                  targetType: 'live',
+                  targetId: widget.room.id,
+                  title: 'Report LIVE',
+                ),
+                key: 'report_live_button',
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _action(
+    String text,
+    String tip,
+    VoidCallback onTap, {
+    required String key,
+    int badge = 0,
+  }) => Tooltip(
+    message: tip,
+    child: InkWell(
+      key: Key(key),
+      borderRadius: BorderRadius.circular(20),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 12),
+        child: Badge(
+          isLabelVisible: badge > 0,
+          label: Text('$badge'),
+          offset: const Offset(10, -8),
+          child: Text(
+            text,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+          ),
+        ),
+      ),
+    ),
+  );
 
   Future<void> _sendMessage() async {
     final text = _message.text.trim();
@@ -1335,7 +1546,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       decoration: const BoxDecoration(gradient: _brandGradient),
       child: SafeArea(
         child: Padding(
-          padding: EdgeInsets.only(top: 72 + _pillSpace),
+          padding: EdgeInsets.only(top: 76 + _rowSpace),
           child: Column(
             children: [
               _Seat(
@@ -1388,42 +1599,149 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   Widget? _stageAction() {
     if (widget.isHost) {
       if (!widget.room.guestsEnabled) return null;
-      final count = _stage?.requests.length ?? 0;
-      return IconButton(
-        key: const Key('stage_requests_button'),
-        tooltip: 'Requests to join',
-        onPressed: _openRequests,
-        icon: Badge(
-          isLabelVisible: count > 0,
-          label: Text('$count'),
-          child: const Icon(Icons.group_add),
-        ),
+      return _action(
+        'Requests',
+        'Requests to join',
+        _openRequests,
+        key: 'stage_requests_button',
+        badge: _stage?.requests.length ?? 0,
       );
     }
     if (!widget.room.guestsEnabled || !widget.room.playsInApp) return null;
-    final status = _stage?.myStatus ?? 'none';
-    final (IconData icon, String tip) = switch (status) {
-      'accepted' => (Icons.logout, 'Leave the stage'),
-      'requested' => (
-        Icons.hourglass_top,
-        'Waiting for the host. Tap to cancel',
-      ),
-      'invited' => (Icons.how_to_reg, 'Accept the invite'),
-      _ => (Icons.front_hand, 'Ask to join the stage'),
+    final (String text, String tip) = switch (_stage?.myStatus ?? 'none') {
+      'accepted' => ('Leave stage', 'Leave the stage'),
+      'requested' => ('Waiting...', 'Waiting for the host. Tap to cancel'),
+      'invited' => ('Accept invite', 'Accept the invite'),
+      _ => ('Join LIVE', 'Ask to join the stage'),
     };
-    return IconButton(
-      key: const Key('stage_button'),
-      tooltip: tip,
-      onPressed: _stageButton,
-      icon: Icon(icon),
+    return _action(text, tip, _stageButton, key: 'stage_button');
+  }
+
+  /// What people say, with the goal filling up beside it.
+  Widget _chatAndGoal() {
+    final stage = _stage;
+    final goal =
+        stage != null &&
+            widget.room.giftsEnabled &&
+            (stage.goal != null || widget.isHost)
+        ? LiveGoalTube(goal: stage.goal, onTap: _openGoal)
+        : null;
+    return LayoutBuilder(
+      builder: (context, box) => Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: SizedBox(
+              height: box.maxHeight.clamp(0, 230),
+              child: ListView.builder(
+                controller: _chatScroll,
+                padding: EdgeInsets.zero,
+                itemCount: _chat.length,
+                itemBuilder: (_, i) => _ChatLine(event: _chat[i]),
+              ),
+            ),
+          ),
+          // Makes way for the keyboard on short phones.
+          if (goal != null && box.maxHeight >= 130) ...[
+            const SizedBox(width: 12),
+            if (stage?.goal == null)
+              goal
+            else
+              SizedBox(height: box.maxHeight.clamp(0, 250), child: goal),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// The message box, a heart and the gift button.
+  Widget _inputRow() {
+    final room = widget.room;
+    const size = 54.0;
+    return Row(
+      children: [
+        Expanded(
+          child: Glass(
+            radius: size / 2,
+            height: size,
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Center(
+              child: TextField(
+                controller: _message,
+                maxLength: 300,
+                textInputAction: TextInputAction.send,
+                onSubmitted: (_) => _sendMessage(),
+                decoration: InputDecoration(
+                  counterText: '',
+                  hintText: room.commentsOn
+                      ? 'Say something...'
+                      : 'Comments are off',
+                  hintStyle: const TextStyle(color: Color(0xCCFFFFFF)),
+                  enabled: room.commentsOn || widget.isHost,
+                  filled: false,
+                  isDense: true,
+                  contentPadding: EdgeInsets.zero,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (!widget.isHost) ...[
+          const SizedBox(width: 9),
+          GlassButton(
+            label: 'Send a heart',
+            size: size,
+            onTap: () => _api.sendLiveReaction(room.id, '❤️').ignore(),
+            child: const FliqIcon(FliqGlyph.heart, size: 24),
+          ),
+        ],
+        if (!widget.isHost && room.giftsEnabled) ...[
+          const SizedBox(width: 9),
+          Tooltip(
+            message: 'Send a gift',
+            excludeFromSemantics: true,
+            child: Semantics(
+              button: true,
+              label: 'Send a gift',
+              child: PressScale(
+                key: const Key('open_gifts_button'),
+                onTap: _openGifts,
+                child: Container(
+                  width: size,
+                  height: size,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFFFFD35C), Color(0xFFFF8A3D)],
+                    ),
+                    boxShadow: [
+                      BoxShadow(color: Color(0x80FF8A3D), blurRadius: 18),
+                    ],
+                  ),
+                  child: const FliqIcon(
+                    FliqGlyph.gift,
+                    size: 26,
+                    color: Colors.black,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final room = widget.room;
-    final stageAction = _stageAction();
-    final pills = _pills();
+    final hostRow = _hostRow();
     _syncPip();
     // In the small window only the video shows.
     final small = Pip.instance.active.value;
@@ -1442,188 +1760,30 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             if (!small) GiftFxLayer(controller: _gifts),
             if (!small)
               SafeArea(
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Row(
-                        children: [
-                          Avatar(
-                            url: room.host.avatarUrl,
-                            name: room.host.displayName,
-                            size: 36,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  room.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  '@${room.host.username} · ${formatCount(_stage?.viewerCount ?? room.viewerCount)} watching',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.white70,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (widget.isHost &&
-                              !_isAudio &&
-                              _engine != null &&
-                              _stage != null &&
-                              _stage!.pk == null &&
-                              !_sharing)
-                            IconButton(
-                              key: const Key('pk_button'),
-                              tooltip: 'Start a PK battle',
-                              onPressed: _openChallenge,
-                              icon: const Icon(Icons.sports_mma),
-                            ),
-                          if (widget.isHost &&
-                              _publishing &&
-                              !_isAudio &&
-                              ScreenShare.supported &&
-                              !(_stage?.pk?.isActive ?? false))
-                            IconButton(
-                              key: const Key('share_screen_button'),
-                              tooltip: _sharing
-                                  ? 'Stop sharing your screen'
-                                  : 'Share your screen',
-                              onPressed: _sharing
-                                  ? _stopSharing
-                                  : _startSharing,
-                              icon: Icon(
-                                _sharing
-                                    ? Icons.stop_screen_share_outlined
-                                    : Icons.screen_share_outlined,
-                              ),
-                            ),
-                          if (_publishing && !_isAudio && !_sharing)
-                            IconButton(
-                              tooltip: 'Flip camera',
-                              onPressed: () => _engine?.switchCamera(),
-                              icon: const Icon(Icons.cameraswitch),
-                            ),
-                          if (_publishing)
-                            IconButton(
-                              tooltip: _micOn
-                                  ? 'Mute microphone'
-                                  : 'Unmute microphone',
-                              onPressed: _toggleMic,
-                              icon: Icon(_micOn ? Icons.mic : Icons.mic_off),
-                            ),
-                          if (!widget.isHost)
-                            IconButton(
-                              key: const Key('report_live_button'),
-                              tooltip: 'Report this LIVE',
-                              onPressed: () => showReportSheet(
-                                context,
-                                targetType: 'live',
-                                targetId: widget.room.id,
-                                title: 'Report LIVE',
-                              ),
-                              icon: const Icon(Icons.flag_outlined),
-                            ),
-                          IconButton(
-                            key: const Key('leave_live_button'),
-                            tooltip: widget.isHost ? 'End LIVE' : 'Leave',
-                            onPressed: _leave,
-                            icon: const Icon(Icons.close),
-                          ),
+                minimum: const EdgeInsets.only(bottom: 10),
+                child: BackdropGroup(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 8),
+                        _header(),
+                        const SizedBox(height: 8),
+                        if (hostRow != null) ...[
+                          hostRow,
+                          const SizedBox(height: 8),
                         ],
-                      ),
+                        if (_event != null) _eventBar(_event!),
+                        if (_stage?.pk != null) _pkBar(_stage!.pk!),
+                        Expanded(child: _chatAndGoal()),
+                        const SizedBox(height: 10),
+                        _actions(),
+                        const SizedBox(height: 10),
+                        _inputRow(),
+                      ],
                     ),
-                    if (pills.isNotEmpty)
-                      SizedBox(
-                        height: 44,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                          itemCount: pills.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 6),
-                          itemBuilder: (_, i) => pills[i],
-                        ),
-                      ),
-                    if (_event != null) _eventBar(_event!),
-                    if (_stage?.pk != null) _pkBar(_stage!.pk!),
-                    const Spacer(),
-                    SizedBox(
-                      height: 200,
-                      child: ShaderMask(
-                        shaderCallback: (r) => const LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [Colors.transparent, Colors.white],
-                          stops: [0, 0.2],
-                        ).createShader(r),
-                        blendMode: BlendMode.dstIn,
-                        child: ListView.builder(
-                          controller: _chatScroll,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          itemCount: _chat.length,
-                          itemBuilder: (_, i) => _ChatLine(event: _chat[i]),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _message,
-                              maxLength: 300,
-                              textInputAction: TextInputAction.send,
-                              onSubmitted: (_) => _sendMessage(),
-                              decoration: InputDecoration(
-                                counterText: '',
-                                hintText: room.commentsOn
-                                    ? 'Say something...'
-                                    : 'Comments are off',
-                                enabled: room.commentsOn || widget.isHost,
-                                filled: true,
-                                fillColor: Colors.black45,
-                                isDense: true,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(24),
-                                  borderSide: BorderSide.none,
-                                ),
-                              ),
-                            ),
-                          ),
-                          ?stageAction,
-                          if (!widget.isHost && room.giftsEnabled) ...[
-                            const SizedBox(width: 4),
-                            IconButton.filled(
-                              key: const Key('open_gifts_button'),
-                              tooltip: 'Send a gift',
-                              onPressed: _openGifts,
-                              icon: const Icon(Icons.card_giftcard),
-                            ),
-                          ],
-                          if (!widget.isHost)
-                            IconButton(
-                              tooltip: 'Send a heart',
-                              onPressed: () =>
-                                  _api.sendLiveReaction(room.id, '❤️').ignore(),
-                              icon: const Icon(
-                                Icons.favorite,
-                                color: FliqColors.like,
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
           ],
@@ -1861,41 +2021,47 @@ class _ChatLine extends StatelessWidget {
       ),
       _ => (e.text ?? '', Colors.white),
     };
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Text.rich(
-        TextSpan(
-          children: [
-            if (e.fanLevel != null)
-              WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: FanBadge(level: e.fanLevel!, name: e.fanClub),
-                ),
-              ),
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Glass(
+          radius: 20,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Text.rich(
             TextSpan(
-              text: '${e.username}  ',
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                color: Colors.white70,
-              ),
-            ),
-            TextSpan(
-              text: body,
-              style: TextStyle(color: color),
-            ),
-            if (e.type == 'gift' && (e.giftCoins ?? 0) > 0)
-              WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: Padding(
-                  padding: const EdgeInsets.only(left: 6),
-                  child: CoinAmount(e.giftCoins!),
+              children: [
+                if (e.fanLevel != null)
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.middle,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: FanBadge(level: e.fanLevel!, name: e.fanClub),
+                    ),
+                  ),
+                TextSpan(
+                  text: '${e.username}  ',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
                 ),
-              ),
-          ],
+                TextSpan(
+                  text: body,
+                  style: TextStyle(color: color),
+                ),
+                if (e.type == 'gift' && (e.giftCoins ?? 0) > 0)
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.middle,
+                    child: Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: CoinAmount(e.giftCoins!),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
-        style: const TextStyle(shadows: [Shadow(blurRadius: 4)]),
       ),
     );
   }

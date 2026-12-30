@@ -92,8 +92,7 @@ class FanClubPill extends StatelessWidget {
           : '${club.name}, level $level',
       excludeSemantics: true,
       child: Material(
-        color: Colors.black54,
-        borderRadius: BorderRadius.circular(20),
+        type: MaterialType.transparency,
         child: InkWell(
           key: const Key('fan_club_pill'),
           onTap: onTap,
@@ -112,9 +111,9 @@ class FanClubPill extends StatelessWidget {
                       ),
                       const SizedBox(width: 6),
                       Text(
-                        isHost ? club.name : 'Join club',
+                        isHost ? club.name : 'Fan Club',
                         style: const TextStyle(
-                          fontSize: 12,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
                       ),

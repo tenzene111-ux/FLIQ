@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:video_player/video_player.dart';
 
 import '../../helpers/fake_server.dart';
 import '../../helpers/fake_video_player.dart';
@@ -19,8 +18,8 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-/// The post facing you: the one whose buttons can be used.
-String _middle(WidgetTester tester) => tester
+/// The post filling the screen.
+String _shown(WidgetTester tester) => tester
     .widgetList<VideoPage>(find.byType(VideoPage))
     .singleWhere((p) => p.isActive)
     .video
@@ -69,70 +68,44 @@ void main() {
     feedClean.value = false;
   });
 
-  testWidgets('swiping sideways goes to the next video and back', (
+  testWidgets('swiping up goes to the next video, down goes back', (
     tester,
   ) async {
     await _open(tester);
-    expect(_middle(tester), 'v1');
-    await tester.fling(
-      find.byType(VideoPage).first,
-      const Offset(-250, 0),
-      900,
-    );
+    expect(_shown(tester), 'v1');
+    await tester.flingFrom(const Offset(195, 400), const Offset(0, -300), 1200);
     await _settle(tester);
-    expect(_middle(tester), 'v2');
-    await tester.flingFrom(const Offset(150, 300), const Offset(200, 0), 900);
+    expect(_shown(tester), 'v2');
+    // It starts by itself, and only this one is left on the screen.
+    expect(player.calls.last, startsWith('play '));
+    expect(find.byType(VideoPage), findsOneWidget);
+    await tester.flingFrom(const Offset(195, 200), const Offset(0, 300), 1200);
     await _settle(tester);
-    expect(_middle(tester), 'v1');
+    expect(_shown(tester), 'v1');
   });
 
-  testWidgets('swiping up still works, and down on the first one refreshes', (
-    tester,
-  ) async {
+  testWidgets('pulling down on the first video loads new ones', (tester) async {
     final server = await _open(tester);
-    await tester.flingFrom(const Offset(195, 400), const Offset(0, -200), 900);
-    await _settle(tester);
-    expect(_middle(tester), 'v2');
-    await tester.flingFrom(const Offset(195, 200), const Offset(0, 200), 900);
-    await _settle(tester);
-    expect(_middle(tester), 'v1');
     final before = server.hits('GET', '/videos/feed').length;
-    await tester.flingFrom(const Offset(195, 200), const Offset(0, 200), 900);
+    await tester.dragFrom(const Offset(195, 200), const Offset(0, 420));
     await _settle(tester);
     expect(server.hits('GET', '/videos/feed').length, greaterThan(before));
-    expect(_middle(tester), 'v1');
+    expect(_shown(tester), 'v1');
   });
 
-  testWidgets('tapping the video at the side brings it forward', (
+  testWidgets('the panel stands above the tab bar on a small phone', (
     tester,
   ) async {
     await _open(tester);
-    await tester.tapAt(const Offset(380, 350));
-    await tester.pump(const Duration(milliseconds: 400));
+    tester.view.physicalSize = const Size(1080, 1920);
     await _settle(tester);
-    expect(_middle(tester), 'v2');
+    final panel = tester.getRect(find.byKey(const Key('action_gift')));
+    final bar = tester.getRect(find.byKey(const Key('create_button')));
+    expect(panel.bottom, lessThan(bar.top));
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a video swiped past gives its player back', (tester) async {
-    await _open(tester);
-    Finder playing(String id) => find.descendant(
-      of: find.byWidgetPredicate((w) => w is VideoPage && w.video.id == id),
-      matching: find.byType(VideoPlayer),
-    );
-    expect(playing('v1'), findsWidgets);
-    await tester.flingFrom(const Offset(300, 300), const Offset(-200, 0), 900);
-    await _settle(tester);
-    await _settle(tester);
-    expect(playing('v1'), findsNothing);
-    expect(playing('v2'), findsWidgets);
-    // Coming back plays it again.
-    await tester.flingFrom(const Offset(150, 300), const Offset(200, 0), 900);
-    await _settle(tester);
-    expect(_middle(tester), 'v1');
-    expect(player.calls.last, startsWith('play '));
-  });
-
-  testWidgets('photos turn by tapping the sides', (tester) async {
+  testWidgets('photos turn by tapping the sides or swiping', (tester) async {
     await _open(tester, photos: true);
     int shown() => tester
         .widgetList<Container>(
@@ -152,10 +125,13 @@ void main() {
     await tester.tapAt(const Offset(90, 300));
     await _settle(tester);
     expect(shown(), 0);
-    expect(_middle(tester), 'v1');
+    await tester.flingFrom(const Offset(300, 300), const Offset(-250, 0), 900);
+    await _settle(tester);
+    expect(shown(), 1);
+    expect(_shown(tester), 'v1');
   });
 
-  testWidgets('you can send a gift from under the video', (tester) async {
+  testWidgets('you can send a gift from the panel', (tester) async {
     await _open(tester);
     await tester.tap(find.byKey(const Key('action_gift')).hitTestable().first);
     await _settle(tester);

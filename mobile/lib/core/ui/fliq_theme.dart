@@ -1,7 +1,7 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
-/// FLIQ's colours in the Cinema look: black, white and silver, so the only
+/// FLIQ's colours in the Liquid Glass look: black, white and silver, so the only
 /// colour on screen comes from people's videos.
 abstract final class FliqColors {
   /// Silvers for icons, lines and text. The names are from the older look.

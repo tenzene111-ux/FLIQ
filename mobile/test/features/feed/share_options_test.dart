@@ -148,12 +148,12 @@ void main() {
 
   testWidgets('clear display hides the buttons until you tap', (tester) async {
     await _open(tester);
-    expect(find.byKey(const Key('feed_search')).hitTestable(), findsOneWidget);
+    expect(find.byKey(const Key('tab_friends')).hitTestable(), findsOneWidget);
     await _longPress(tester);
     await tester.tap(find.byKey(const Key('more_clear_display')));
     await _settle(tester);
     expect(feedClean.value, isTrue);
-    expect(find.byKey(const Key('feed_search')).hitTestable(), findsNothing);
+    expect(find.byKey(const Key('tab_friends')).hitTestable(), findsNothing);
     expect(find.byKey(const Key('rail_sound')).hitTestable(), findsNothing);
     await tester.tapAt(
       tester.getCenter(find.byType(VideoPage).hitTestable().first),
@@ -161,7 +161,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await _settle(tester);
     expect(feedClean.value, isFalse);
-    expect(find.byKey(const Key('feed_search')).hitTestable(), findsOneWidget);
+    expect(find.byKey(const Key('tab_friends')).hitTestable(), findsOneWidget);
   });
 
   testWidgets('long press adds the video to Favorites', (tester) async {

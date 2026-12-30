@@ -5,17 +5,15 @@ import 'package:video_player/video_player.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
-import '../../core/ui/fliq_icons.dart';
-import '../discover/search_screen.dart';
+import '../../core/ui/glass.dart';
 import '../live/live_list_screen.dart';
-import 'cinema.dart';
 import 'suggested_accounts.dart';
 import 'video_page.dart';
 import 'video_preloader.dart';
 
-/// The home feed in the Cinema look, with Following / For You / Friends
-/// tabs. LIVE is top left (tap it, or swipe it left) and Search top right.
-/// Notifications live in Inbox → Activity.
+/// The home feed: full-screen videos, with Following / For You / Friends on a
+/// glass bar at the top and LIVE beside it (tap it, or swipe it left).
+/// Search is in the tab bar, notifications in Inbox → Activity.
 class FeedScreen extends StatefulWidget {
   const FeedScreen({super.key, required this.isVisible});
 
@@ -26,27 +24,25 @@ class FeedScreen extends StatefulWidget {
   State<FeedScreen> createState() => _FeedScreenState();
 }
 
+const _preloadAhead = 2;
+
 class _FeedScreenState extends State<FeedScreen> {
   String _tab = 'foryou';
-  final _controller = PageController(viewportFraction: cinemaFraction);
-  final _refresh = GlobalKey<RefreshIndicatorState>();
+  final _controller = PageController();
   final List<FliqVideo> _videos = [];
   int _index = 0;
   int? _nextOffset = 0;
   bool _loading = false;
   String? _error;
 
-  /// Gets videos ready so swiping feels instant. The next one already stands
-  /// at the side and loads itself, so this starts with the one after it.
+  /// Gets the next videos ready so swiping feels instant.
   final _preloader = VideoPreloader<VideoPlayerController>(
     open: openPlayer,
     close: (p) => p.dispose(),
   );
 
-  void _warmUpcoming() {
-    final after = _index + 2;
-    _preloader.warm([if (after < _videos.length) _videos[after]]);
-  }
+  void _warmUpcoming() =>
+      _preloader.warm(_videos.skip(_index + 1).take(_preloadAhead).toList());
 
   @override
   void initState() {
@@ -102,10 +98,6 @@ class _FeedScreenState extends State<FeedScreen> {
     return true;
   }
 
-  void _openSearch() =>
-      Navigator.of(context)
-          .push(MaterialPageRoute(builder: (_) => const SearchScreen()));
-
   /// LIVE slides in from the right, like swiping to it.
   void _openLive() => Navigator.of(context).push(
     PageRouteBuilder(
@@ -131,6 +123,11 @@ class _FeedScreenState extends State<FeedScreen> {
 
   @override
   Widget build(BuildContext context) {
+    const tabs = [
+      ('following', 'Following'),
+      ('foryou', 'For You'),
+      ('friends', 'Friends'),
+    ];
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -140,67 +137,45 @@ class _FeedScreenState extends State<FeedScreen> {
           valueListenable: feedClean,
           builder: (context, clean, header) =>
               clean ? const SizedBox.shrink() : header!,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // Header: LIVE, Following / For You / Friends, Search.
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: Builder(
-                  builder: (context) => SafeArea(
-                    bottom: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 6, 0),
-                      child: Row(
-                        children: [
-                          _LiveHandle(onOpen: _openLive),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            // Shrinks the labels a little on narrow phones.
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                // The speaker button stands to the left of this.
+                padding: const EdgeInsets.fromLTRB(64, 8, 14, 0),
+                child: BackdropGroup(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Glass(
+                          key: const Key('feed_tabs'),
+                          radius: 21,
+                          height: 42,
+                          padding: const EdgeInsets.all(5),
+                          // Shrinks a little on narrow phones.
+                          child: FittedBox(
+                            child: Row(
+                              children: [
+                                for (final (id, label) in tabs)
                                   _TabLabel(
-                                    'Following',
-                                    key: const Key('tab_following'),
-                                    selected: _tab == 'following',
-                                    onTap: () => _switchTab('following'),
+                                    label,
+                                    key: Key('tab_$id'),
+                                    selected: _tab == id,
+                                    onTap: () => _switchTab(id),
                                   ),
-                                  const SizedBox(width: 16),
-                                  _TabLabel(
-                                    'For You',
-                                    key: const Key('tab_foryou'),
-                                    selected: _tab == 'foryou',
-                                    onTap: () => _switchTab('foryou'),
-                                  ),
-                                  const SizedBox(width: 16),
-                                  _TabLabel(
-                                    'Friends',
-                                    key: const Key('tab_friends'),
-                                    selected: _tab == 'friends',
-                                    onTap: () => _switchTab('friends'),
-                                  ),
-                                ],
-                              ),
+                              ],
                             ),
                           ),
-                          IconButton(
-                            key: const Key('feed_search'),
-                            tooltip: 'Search',
-                            onPressed: _openSearch,
-                            icon: const FliqIcon(FliqGlyph.search, size: 24),
-                          ),
-                        ],
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      _LiveHandle(onOpen: _openLive),
+                    ],
                   ),
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ],
@@ -228,15 +203,13 @@ class _FeedScreenState extends State<FeedScreen> {
       );
     }
     return RefreshIndicator(
-      key: _refresh,
       color: Colors.black,
       backgroundColor: Colors.white,
-      edgeOffset: MediaQuery.paddingOf(context).top + 40,
+      edgeOffset: MediaQuery.paddingOf(context).top + 50,
       onRefresh: () => _load(reset: true),
-      child: CinemaPager(
+      child: PageView.builder(
         controller: _controller,
-        topInset: 56,
-        onRefresh: () => _refresh.currentState?.show(),
+        scrollDirection: Axis.vertical,
         itemCount: _videos.length,
         onPageChanged: (i) {
           setState(() => _index = i);
@@ -247,8 +220,8 @@ class _FeedScreenState extends State<FeedScreen> {
           key: ValueKey(_videos[i].id),
           video: _videos[i],
           isActive: widget.isVisible && i == _index,
-          preload: widget.isVisible && i == _index + 1,
-          passed: i < _index,
+          preload: i == _index + 1,
+          muteOnLeft: true,
           preloader: _preloader,
           onFinished: _next,
         ),
@@ -286,22 +259,19 @@ class _LiveHandleState extends State<_LiveHandle> {
           setState(() => _drag = (_drag + d.delta.dx).clamp(-80.0, 0.0)),
       onHorizontalDragEnd: _end,
       onHorizontalDragCancel: () => setState(() => _drag = 0),
-      child: Padding(
-        // A tall touch area so it's easy to hit.
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: AnimatedSlide(
-          duration: Duration(milliseconds: _drag == 0 ? 180 : 0),
-          offset: Offset(_drag / 160, 0),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: Colors.white70, width: 1.2),
-            ),
-            child: const Text(
+      child: AnimatedSlide(
+        duration: Duration(milliseconds: _drag == 0 ? 180 : 0),
+        offset: Offset(_drag / 160, 0),
+        child: const Glass(
+          radius: 21,
+          height: 42,
+          padding: EdgeInsets.symmetric(horizontal: 12),
+          child: Center(
+            widthFactor: 1,
+            child: Text(
               'LIVE',
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: FontWeight.w700,
                 color: Colors.white,
               ),
@@ -326,16 +296,28 @@ class _TabLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: selected ? Colors.white : const Color(0xFFA6ACB2),
-            fontSize: 17,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          height: 32,
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            color: selected ? glassChosen : Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 15,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            ),
           ),
         ),
       ),
