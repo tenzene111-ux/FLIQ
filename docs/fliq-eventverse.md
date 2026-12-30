@@ -27,7 +27,7 @@ All tables have RLS on (server-only access, like the other FLIQ tables).
 
 Tickets are paid in FLIQ coins only (no card payments). Coins are taken when
 registering (ledger `event_ticket`), refunded when the person leaves, is
-removed or the event is cancelled (`event_refund`), and the host gets half as
+removed or the event is cancelled (`event_refund`), and the host gets 80% as
 diamonds once the event has ended (`event_ticket_sale`, paid once).
 Set `EVENT_TICKETS=off` on both servers where paid events aren't allowed.
 

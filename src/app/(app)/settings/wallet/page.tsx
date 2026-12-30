@@ -12,7 +12,7 @@ import { formatCount, formatTimeAgo } from "@/lib/utils";
 import { toast } from "@/store/toast";
 import { cn } from "@/lib/utils";
 import { CoinIcon } from "@/components/ui/CoinIcon";
-import { COIN_VALUE_CENTS, CREATOR_SHARE, DIAMOND_VALUE_CENTS, formatMoney } from "@/lib/money-rules";
+import { BANK_FEE_PERCENT, coinsForRecharge, CREATOR_SHARE, DIAMOND_VALUE_CENTS, formatMoney, RECHARGE_FEE_PERCENT } from "@/lib/money-rules";
 
 interface PersonBrief {
   id: string;
@@ -167,7 +167,8 @@ function WalletPageInner() {
         <div className="flex items-start gap-2 mt-4 rounded-xl bg-surface-2 border border-border px-3 py-3">
           <Info size={14} className="text-muted-2 shrink-0 mt-0.5" />
           <p className="text-muted-2 text-[11px] leading-snug">
-            {formatMoney(COIN_VALUE_CENTS)} buys 1 coin. When someone sends you a gift, you get{" "}
+            Recharge {formatMoney(10_000)} and you get {coinsForRecharge(10_000)} coins, after the bank&apos;s{" "}
+            {BANK_FEE_PERCENT}% fee and FLIQ&apos;s {RECHARGE_FEE_PERCENT}%. When someone sends you a gift, you get{" "}
             {Math.round(CREATOR_SHARE * 100)}% of its coins as diamonds, and 1 diamond is worth{" "}
             {formatMoney(DIAMOND_VALUE_CENTS)}. Creators in the program can cash diamonds out. Coins can&apos;t be turned
             back into money.

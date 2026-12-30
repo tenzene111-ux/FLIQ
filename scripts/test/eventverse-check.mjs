@@ -310,9 +310,9 @@ try {
     await timers.payOutEndedEvents();
     const after = await db.userWallet.findUnique({ where: { userId: D } });
     const before = savedWallets.find((w) => w.userId === D)?.diamonds ?? 0;
-    check(after.diamonds === before + 25, "when the event ends the host is paid half the kept tickets as diamonds");
+    check(after.diamonds === before + 40, "when the event ends the host is paid 80% of the kept tickets as diamonds");
     await timers.payOutEndedEvents();
-    check((await db.userWallet.findUnique({ where: { userId: D } })).diamonds === before + 25, "and only once");
+    check((await db.userWallet.findUnique({ where: { userId: D } })).diamonds === before + 40, "and only once");
   } catch (e) {
     console.log(`- skipped the payout check (API not built: ${e.message})`);
   }

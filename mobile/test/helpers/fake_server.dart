@@ -1255,7 +1255,7 @@ class FakeFliqServer {
             },
           ],
         },
-        'creatorSharePercent': 50,
+        'creatorSharePercent': 80,
         'earnings': {
           'cashableDiamonds': 50,
           'cashableCents': 5000,

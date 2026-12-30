@@ -6,27 +6,35 @@
  * All money is in Bhutanese ngultrum (Nu.). Amounts are whole numbers of
  * chhertum (100 chhertum = Nu. 1), which is what the "Cents" names hold.
  *
- * Fans buy coins (1 coin = Nu. 1, a little less in big packs) and send them as
- * LIVE gifts. The host receives diamonds: DIAMONDS_PER_COIN for every coin a
- * gift cost. The rest is FLIQ's part, which also pays the app store or bank
- * fee, servers and tax. Creators in the program cash out diamonds at
- * DIAMOND_VALUE_CENTS each. Promotions are paid separately. Every coin and
- * diamond change is in the ledger (see ledger.ts).
+ * A recharge: the bank's fee and FLIQ's 5% come off first, and the rest
+ * becomes coins (Nu. 100 = 91 coins). A coin is worth Nu. 1 in a gift.
  *
- * Keep packs above Nu. 0.72 a coin: an app store can take 30%, and the host's
- * Nu. 0.50 has to come out of what is left.
+ * A gift: the host receives HOST_PERCENT of its coins as diamonds, each worth
+ * Nu. 1 at cash-out. FLIQ's part pays for LIVE video, servers and tax.
+ * Promotions are paid separately. Every coin and diamond change is in the
+ * ledger (see ledger.ts).
+ *
+ * These numbers assume coins are paid for through a Bhutanese bank. An app
+ * store takes 15-30% instead of 3.5%, so work them out again before selling
+ * coins through one.
  */
 export const CURRENCY = "btn";
-export const COIN_VALUE_CENTS = 100; // 1 coin = Nu. 1
-export const DIAMONDS_PER_COIN = 0.5; // hosts receive 50% of a gift's value as diamonds
+export const BANK_FEE_PERCENT = 3.5; // Bank of Bhutan's payment gateway fee
+export const RECHARGE_FEE_PERCENT = 5; // FLIQ's part of a recharge
+export const HOST_PERCENT = 80; // the host's part of a gift or event ticket
+export const COIN_VALUE_CENTS = 100; // 1 coin is worth Nu. 1 in a gift
 export const DIAMOND_VALUE_CENTS = 100; // 1 diamond = Nu. 1 at cash-out
-export const CREATOR_SHARE = DIAMONDS_PER_COIN * (DIAMOND_VALUE_CENTS / COIN_VALUE_CENTS); // share of gift value a host keeps
+export const CREATOR_SHARE = HOST_PERCENT / 100; // share of a gift's value a host keeps
 export const MIN_PAYOUT_CENTS = 100_000; // Nu. 1,000 minimum cash-out
 export const ELIGIBILITY = { minFollowers: 100, minAccountAgeDays: 7, minPublicVideos: 3 };
 
 /** Diamonds a host earns from a gift that cost `coins`. */
 export function coinsToDiamonds(coins: number) {
-  return Math.floor(coins * DIAMONDS_PER_COIN);
+  return Math.floor((coins * HOST_PERCENT) / 100);
+}
+/** Coins someone gets for a recharge, after the bank's and FLIQ's fees. */
+export function coinsForRecharge(cents: number) {
+  return Math.floor((cents * (100 - BANK_FEE_PERCENT - RECHARGE_FEE_PERCENT)) / (100 * COIN_VALUE_CENTS));
 }
 export function diamondsToCents(diamonds: number) {
   return Math.floor(diamonds * DIAMOND_VALUE_CENTS);
