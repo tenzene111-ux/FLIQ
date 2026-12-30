@@ -12,6 +12,13 @@ export const DELETE = withAuth<{ id: string; username: string }>(async (_req, { 
   // The host can remove any guest; a guest can remove themselves (leave).
   if (stream.userId !== user.id && user.id !== target.id) return jsonError("You can't remove this guest", 403);
 
+  // A pending request or invite is declined; someone on stage leaves it.
+  const declined = await prisma.liveParticipant.updateMany({
+    where: { liveStreamId: stream.id, userId: target.id, status: { in: ["requested", "invited"] } },
+    data: { status: "declined" },
+  });
+  if (declined.count > 0) return jsonOk({ ok: true });
+
   const updated = await prisma.liveParticipant.updateMany({
     where: { liveStreamId: stream.id, userId: target.id, status: "accepted" },
     data: { status: "left", leftAt: new Date() },

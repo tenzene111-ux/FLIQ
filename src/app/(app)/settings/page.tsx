@@ -17,7 +17,6 @@ import {
   Wrench,
   BarChart3,
   Wallet,
-  Coins,
   Banknote,
   Megaphone,
   HelpCircle,
@@ -29,6 +28,7 @@ import {
   Trash2,
   ChevronRight,
 } from "lucide-react";
+import { CoinIcon } from "@/components/ui/CoinIcon";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { useAuthStore } from "@/store/auth";
 import { toast } from "@/store/toast";
@@ -61,7 +61,7 @@ export default function SettingsPage() {
         <SettingsRow icon={Lock} label="Privacy" href="/settings/privacy" />
         <SettingsRow icon={ShieldCheck} label="Security" href="/settings/security" />
         <SettingsRow icon={Bell} label="Notifications" href="/settings/notifications" />
-        <SettingsRow icon={Coins} label="Coin Wallet" href="/settings/wallet" />
+        <SettingsRow icon={CoinIcon} label="Coin Wallet" href="/settings/wallet" />
       </SettingsGroup>
 
       <SettingsGroup title="Content & Activity">
@@ -112,7 +112,7 @@ function SettingsGroup({ title, children }: { title: string; children: React.Rea
   );
 }
 
-function SettingsRow({ icon: Icon, label, href }: { icon: typeof User; label: string; href: string }) {
+function SettingsRow({ icon: Icon, label, href }: { icon: typeof User | typeof CoinIcon; label: string; href: string }) {
   return (
     <Link href={href} className="flex items-center gap-3.5 px-4 py-3 hover:bg-white/5">
       <Icon size={19} className="text-muted-2 shrink-0" />

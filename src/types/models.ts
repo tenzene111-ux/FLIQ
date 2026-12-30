@@ -30,6 +30,9 @@ export interface VideoDTO {
   caption: string;
   postType: string;
   videoUrl: string | null;
+  hlsUrl?: string | null;
+  /** Shown in this feed slot as a paid promotion */
+  promoted?: boolean;
   photos: string[];
   thumbnailUrl: string;
   duration: number;
@@ -45,6 +48,8 @@ export interface VideoDTO {
   isPinned: boolean;
   location: string | null;
   status: string;
+  scheduledFor?: string | null;
+  playlist?: { id: string; name: string } | null;
   createdAt: string;
   user: UserBrief;
   sound: SoundDTO | null;
@@ -72,6 +77,8 @@ export interface CommentDTO {
   videoId: string;
   parentId: string | null;
   text: string;
+  photoUrl?: string | null;
+  sticker?: string | null;
   isDeleted: boolean;
   isPinned: boolean;
   createdAt: string;

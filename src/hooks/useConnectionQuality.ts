@@ -28,7 +28,9 @@ function readQuality(): ConnectionQuality {
  * going live, matching what the browser itself can see.
  */
 export function useConnectionQuality(): ConnectionQuality {
-  const [quality, setQuality] = useState<ConnectionQuality>(readQuality);
+  const [quality, setQuality] = useState<ConnectionQuality>("good");
+  // Start with the same value on server and client to avoid a hydration
+  // mismatch; the effect below reads the real value right after mount.
 
   useEffect(() => {
     const update = () => setQuality(readQuality());

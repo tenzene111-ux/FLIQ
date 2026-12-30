@@ -29,18 +29,27 @@ import { useAuthStore } from "@/store/auth";
 import { toast } from "@/store/toast";
 import { cn, formatCount } from "@/lib/utils";
 import type { VideoDTO } from "@/types/models";
-import { EyeOff, Flag, Info, Pin, PinOff } from "lucide-react";
+import { useAdaptiveSource } from "@/hooks/useAdaptiveSource";
+import { ChevronsDown, EyeOff, Flag, Info, ListVideo, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { EditPostSheet, type PostEdit } from "@/components/feed/EditPostSheet";
+import { PlaylistPickerSheet } from "@/components/playlists/PlaylistPickerSheet";
+import { useAutoScroll } from "@/store/auto-scroll";
+
+const PHOTO_SECONDS = 3; // how long auto scroll shows each photo
 
 export function VideoCard({
   video,
   isActive,
   preload,
   onNotInterested,
+  onFinished,
 }: {
   video: VideoDTO;
   isActive: boolean;
   preload?: boolean;
   onNotInterested?: (id: string) => void;
+  /** Auto scroll reached the end of this post. Returns false when there is no next one. */
+  onFinished?: () => boolean;
 }) {
   const router = useRouter();
   const currentUser = useAuthStore((s) => s.user);
@@ -77,6 +86,31 @@ export function VideoCard({
   const [moreOpen, setMoreOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [pinned, setPinned] = useState(video.isPinned);
+  const [editOpen, setEditOpen] = useState(false);
+  const [playlistOpen, setPlaylistOpen] = useState(false);
+  const [playlist, setPlaylist] = useState(video.playlist ?? null);
+  const [post, setPost] = useState<PostEdit>(video);
+
+  const autoScroll = useAutoScroll((s) => s.on) && Boolean(onFinished);
+  // Never move on while someone is reading comments or using a menu.
+  const busy = commentsOpen || shareOpen || moreOpen || reportOpen || editOpen || playlistOpen;
+
+  function handleEnded() {
+    if (!busy && isActive && onFinished?.()) return;
+    const el = videoRef.current;
+    if (!el) return;
+    el.currentTime = 0;
+    el.play().catch(() => {});
+  }
+
+  useEffect(() => {
+    if (!isPhoto || !isActive || !autoScroll || busy) return;
+    const timer = setTimeout(() => {
+      if (photoIndex < video.photos.length - 1) setPhotoIndex(photoIndex + 1);
+      else onFinished?.();
+    }, PHOTO_SECONDS * 1000);
+    return () => clearTimeout(timer);
+  }, [isPhoto, isActive, autoScroll, busy, photoIndex, video.photos.length, onFinished]);
 
   async function togglePin() {
     setMoreOpen(false);
@@ -90,21 +124,58 @@ export function VideoCard({
     }
   }
 
+  async function deleteOwn() {
+    setMoreOpen(false);
+    if (!confirm(`Delete this ${isPhoto ? "post" : "video"}? Its likes and comments go too. This can't be undone.`)) return;
+    const res = await fetch(`/api/videos/${video.id}`, { method: "DELETE" }).catch(() => null);
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => null);
+      toast("error", data?.error || "Couldn't delete it. Try again.");
+      return;
+    }
+    toast("success", "Deleted");
+    router.replace(`/profile/${video.user.username}`);
+  }
+
   const isOwn = currentUser?.id === video.user.id;
   const watchStartRef = useRef<number>(0);
   const maxWatchedRef = useRef<number>(0);
+  // Total seconds actually watched this time on screen, loops included, so
+  // rewatches count more than one pass (a strong "I like this" signal).
+  const totalWatchedRef = useRef<number>(0);
+  const lastTimeRef = useRef<number>(0);
 
   function recordView() {
-    const watched = maxWatchedRef.current;
-    if (watched < 1) return;
+    const furthest = maxWatchedRef.current;
+    const total = Math.max(totalWatchedRef.current, furthest);
+    // Only a card that was actually shown counts; a quick swipe-away is still
+    // recorded (it tells the feed what the viewer doesn't want).
+    if (!watchStartRef.current) return;
+    const onScreenSeconds = (Date.now() - watchStartRef.current) / 1000;
+    watchStartRef.current = 0;
+    if (onScreenSeconds < 0.3) return;
     fetch(`/api/videos/${video.id}/view`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ watchSeconds: Math.round(watched), completed: watched >= video.duration - 1 }),
+      body: JSON.stringify({
+        watchSeconds: Math.round(total * 10) / 10,
+        completed: furthest >= video.duration - 1 || total >= video.duration,
+      }),
       keepalive: true,
     }).catch(() => {});
     maxWatchedRef.current = 0;
+    totalWatchedRef.current = 0;
+    lastTimeRef.current = 0;
   }
+
+  // Load the adaptive stream (or original file) only for the card on screen
+  // and the next one up, so scrolling never competes for bandwidth.
+  useAdaptiveSource(videoRef, {
+    hlsUrl: isPhoto || errored ? null : video.hlsUrl,
+    fallbackUrl: video.videoUrl,
+    enabled: !isPhoto && !errored && (isActive || !!preload),
+    active: isActive,
+  });
 
   useEffect(() => {
     if (isPhoto) {
@@ -159,6 +230,9 @@ export function VideoCard({
     if (!el || !el.duration) return;
     setProgress((el.currentTime / el.duration) * 100);
     maxWatchedRef.current = Math.max(maxWatchedRef.current, el.currentTime);
+    const delta = el.currentTime - lastTimeRef.current;
+    if (delta > 0 && delta < 1.5) totalWatchedRef.current += delta; // ignores seeks and the jump back on loop
+    lastTimeRef.current = el.currentTime;
     if (video.captions?.length) {
       const seg = video.captions.find((s) => el.currentTime >= s.start && el.currentTime <= s.end);
       setActiveCaption(seg?.text ?? "");
@@ -289,15 +363,22 @@ export function VideoCard({
       ) : !errored ? (
         <video
           ref={videoRef}
-          src={video.videoUrl ?? undefined}
           poster={video.thumbnailUrl}
           className="absolute inset-0 w-full h-full object-cover"
-          loop
+          loop={!autoScroll}
+          onEnded={handleEnded}
           muted={muted}
           playsInline
-          preload={isActive || preload ? "auto" : "metadata"}
+          preload={isActive || preload ? "auto" : "none"}
           onTimeUpdate={handleTimeUpdate}
-          onError={() => setErrored(true)}
+          onPlaying={() => setPlaying(true)}
+          onError={(e) => {
+            const el = e.currentTarget;
+            // A failed adaptive stream switches to the original file instead.
+            if (el.dataset.failingOver) return void delete el.dataset.failingOver;
+            if (video.hlsUrl && el.getAttribute("src") === video.hlsUrl && video.videoUrl) return;
+            setErrored(true);
+          }}
           onClick={handleTap}
           onTouchEnd={handleTap}
         />
@@ -455,6 +536,9 @@ export function VideoCard({
           <Link href={`/profile/${video.user.username}`} className="font-semibold text-[15px] hover:underline" onClick={(e) => e.stopPropagation()}>
             @{video.user.username}
           </Link>
+          {video.promoted && (
+            <span className="text-[10px] font-semibold uppercase tracking-wide bg-white/20 px-1.5 py-0.5 rounded">Promoted</span>
+          )}
           {!isOwn && (
             <button
               onClick={(e) => {
@@ -471,7 +555,7 @@ export function VideoCard({
           )}
         </div>
         <p className="text-sm mt-1.5 leading-snug pointer-events-auto line-clamp-3">
-          <CaptionText text={video.caption} />
+          <CaptionText text={post.caption} />
         </p>
         {video.duetOf && (
           <Link
@@ -491,6 +575,16 @@ export function VideoCard({
           >
             <Scissors size={12} className="shrink-0" />
             Stitch with @{video.stitchOf.user.username}
+          </Link>
+        )}
+        {playlist && (
+          <Link
+            href={`/playlist/${playlist.id}`}
+            onClick={(e) => e.stopPropagation()}
+            className="pointer-events-auto flex items-center gap-1.5 mt-1 text-xs text-white/90"
+          >
+            <ListVideo size={12} className="shrink-0" />
+            Playlist · {playlist.name}
           </Link>
         )}
         {video.location && (
@@ -527,7 +621,7 @@ export function VideoCard({
         open={commentsOpen}
         onClose={() => setCommentsOpen(false)}
         isOwner={isOwn}
-        allowComments={video.allowComments}
+        allowComments={post.allowComments}
         onCountChange={(d) => setCommentCount((c) => c + d)}
       />
       <ShareSheet videoId={video.id} open={shareOpen} onClose={() => setShareOpen(false)} onShared={() => setShareCount((c) => c + 1)} />
@@ -555,16 +649,52 @@ export function VideoCard({
               }}
             />
           )}
-          <MoreItem
-            icon={EyeOff}
-            label="Not interested"
-            onClick={() => {
-              setMoreOpen(false);
-              fetch(`/api/videos/${video.id}/not-interested`, { method: "POST" }).catch(() => {});
-              onNotInterested?.(video.id);
-              toast("info", "We'll show you less content like this");
-            }}
-          />
+          {isOwn ? (
+            <>
+              {video.status === "published" && (
+                <>
+                  <MoreItem
+                    icon={Pencil}
+                    label="Edit post"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setEditOpen(true);
+                    }}
+                  />
+                  <MoreItem
+                    icon={ListVideo}
+                    label={playlist ? "Change playlist" : "Add to playlist"}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      setPlaylistOpen(true);
+                    }}
+                  />
+                </>
+              )}
+              <MoreItem icon={Trash2} label="Delete" danger onClick={deleteOwn} />
+            </>
+          ) : (
+            <MoreItem
+              icon={EyeOff}
+              label="Not interested"
+              onClick={() => {
+                setMoreOpen(false);
+                fetch(`/api/videos/${video.id}/not-interested`, { method: "POST" }).catch(() => {});
+                onNotInterested?.(video.id);
+                toast("info", "We'll show you less content like this");
+              }}
+            />
+          )}
+          {onFinished && (
+            <MoreItem
+              icon={ChevronsDown}
+              label={autoScroll ? "Turn off auto scroll" : "Auto scroll"}
+              onClick={() => {
+                setMoreOpen(false);
+                toast("success", useAutoScroll.getState().toggle() ? "Auto scroll is on. The next video plays by itself." : "Auto scroll is off");
+              }}
+            />
+          )}
           <MoreItem
             icon={Info}
             label="About this account"
@@ -589,6 +719,17 @@ export function VideoCard({
           )}
         </div>
       </Sheet>
+      {editOpen && <EditPostSheet videoId={video.id} post={post} onClose={() => setEditOpen(false)} onSaved={setPost} />}
+      {isOwn && (
+        <PlaylistPickerSheet
+          open={playlistOpen}
+          onClose={() => setPlaylistOpen(false)}
+          username={video.user.username}
+          videoId={video.id}
+          current={playlist}
+          onChange={setPlaylist}
+        />
+      )}
     </div>
   );
 }

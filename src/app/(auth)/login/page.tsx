@@ -6,8 +6,9 @@ import { Suspense, useEffect, useState } from "react";
 import { FliqLogo } from "@/components/ui/FliqLogo";
 import { Button } from "@/components/ui/Button";
 import { Input, Label } from "@/components/ui/Input";
+import { TwoStepLogin, type TwoStepAsk } from "@/components/auth/TwoStepLogin";
 import { OAuthButtons } from "@/components/auth/OAuthButtons";
-import { useAuthStore } from "@/store/auth";
+import { useAuthStore, type SessionUser } from "@/store/auth";
 import { toast } from "@/store/toast";
 import { Eye, EyeOff } from "lucide-react";
 
@@ -27,6 +28,7 @@ function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [twoStep, setTwoStep] = useState<TwoStepAsk | null>(null);
 
   useEffect(() => {
     const oauthError = searchParams.get("error");
@@ -37,6 +39,13 @@ function LoginForm() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
+  function signedIn(user: SessionUser) {
+    setUser(user);
+    toast("success", `Welcome back, ${user.displayName}!`);
+    router.push("/home");
+    router.refresh();
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -45,23 +54,26 @@ function LoginForm() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ identifier, password }),
+        body: JSON.stringify({ identifier, password, twoStep: true }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "Something went wrong");
         return;
       }
-      setUser(data.user);
-      toast("success", `Welcome back, ${data.user.displayName}!`);
-      router.push("/home");
-      router.refresh();
+      if (data.twoStep) {
+        setTwoStep(data.twoStep);
+        return;
+      }
+      signedIn(data.user);
     } catch {
       setError("Check your connection and try again.");
     } finally {
       setLoading(false);
     }
   }
+
+  if (twoStep) return <TwoStepLogin ask={twoStep} onDone={signedIn} onBack={() => setTwoStep(null)} />;
 
   return (
     <div className="flex-1 flex flex-col items-center justify-center px-6 py-10">

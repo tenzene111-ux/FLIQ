@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Bell, UserPlus } from "lucide-react";
+import { Bell, UserPlus, Users } from "lucide-react";
 import { FliqMark } from "@/components/ui/FliqLogo";
 import { VideoCard } from "@/components/feed/VideoCard";
 import { LiveFeedCard, type LiveFeedItem } from "@/components/feed/LiveFeedCard";
@@ -13,15 +13,18 @@ import { UserRow, type UserRowData } from "@/components/creator/UserRow";
 import { RightRail } from "@/components/layout/RightRail";
 import { useFeed } from "@/hooks/useFeed";
 import { useUnreadCounts } from "@/hooks/useUnreadCounts";
+import { useAutoScroll } from "@/store/auto-scroll";
 import { cn } from "@/lib/utils";
 import type { VideoDTO } from "@/types/models";
 
 const LIVE_INSERT_INTERVAL = 5; // one LIVE card per this many video posts
 
+const LIVE_CARD_SECONDS = 6;
+
 type FeedItem = { kind: "video"; video: VideoDTO } | { kind: "live"; stream: LiveFeedItem };
 
 export function FeedShell() {
-  const [tab, setTab] = useState<"foryou" | "following">("foryou");
+  const [tab, setTab] = useState<"foryou" | "following" | "friends">("foryou");
   const { videos, loading, error, empty, loadMore, reload, removeVideo } = useFeed(tab);
   const [activeIndex, setActiveIndex] = useState(0);
   const [liveStreams, setLiveStreams] = useState<LiveFeedItem[]>([]);
@@ -78,6 +81,29 @@ export function FeedShell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items.length]);
 
+  const autoScroll = useAutoScroll((s) => s.on);
+  useEffect(() => useAutoScroll.getState().load(), []);
+
+  const count = items.length;
+  const next = useCallback(() => {
+    const el = activeIndex + 1 < count ? itemRefs.current[activeIndex + 1] : null;
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return Boolean(el);
+  }, [activeIndex, count]);
+
+  // A LIVE card has no end, so auto scroll moves past it after a while.
+  const onLiveCard = items[activeIndex]?.kind === "live";
+  useEffect(() => {
+    if (!autoScroll || !onLiveCard) return;
+    const timer = setTimeout(next, LIVE_CARD_SECONDS * 1000);
+    return () => clearTimeout(timer);
+  }, [autoScroll, onLiveCard, next]);
+
+  function selectTab(to: typeof tab) {
+    setActiveIndex(0);
+    setTab(to);
+  }
+
   return (
     <div className="relative w-full h-[100dvh] bg-background overflow-hidden flex justify-center">
       <div className="relative h-full w-full xl:max-w-[480px] bg-black">
@@ -86,8 +112,9 @@ export function FeedShell() {
           <FliqMark size={26} />
         </Link>
         <div className="flex-1 flex items-center justify-center gap-5 pointer-events-auto">
-          <TabButton label="For You" active={tab === "foryou"} onClick={() => setTab("foryou")} />
-          <TabButton label="Following" active={tab === "following"} onClick={() => setTab("following")} />
+          <TabButton label="For You" active={tab === "foryou"} onClick={() => selectTab("foryou")} />
+          <TabButton label="Following" active={tab === "following"} onClick={() => selectTab("following")} />
+          <TabButton label="Friends" active={tab === "friends"} onClick={() => selectTab("friends")} />
         </div>
         <Link href="/activity" className="pointer-events-auto relative w-8 h-8 flex items-center justify-center text-white" aria-label="Activity">
           <Bell size={22} />
@@ -107,6 +134,10 @@ export function FeedShell() {
         </div>
       ) : empty && tab === "following" ? (
         <FollowingEmptyState onFollowed={reload} />
+      ) : empty && tab === "friends" ? (
+        <div className="h-full flex items-center justify-center px-6">
+          <EmptyState icon={Users} title="No friends' videos yet" description="Friends are people you follow who follow you back. Their videos show up here." />
+        </div>
       ) : videos.length === 0 ? (
         <div className="h-full flex items-center justify-center">
           <EmptyState icon={Bell} title="No videos yet" description="Check back soon for new content." />
@@ -128,6 +159,7 @@ export function FeedShell() {
                   isActive={i === activeIndex}
                   preload={i === activeIndex || i === activeIndex + 1}
                   onNotInterested={removeVideo}
+                  onFinished={next}
                 />
               ) : (
                 <LiveFeedCard stream={item.stream} />

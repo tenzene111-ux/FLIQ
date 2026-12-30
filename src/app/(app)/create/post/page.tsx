@@ -2,7 +2,8 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, MapPin, AtSign, Hash, RefreshCcw, Trash2, Repeat, Scissors } from "lucide-react";
+import { uploadPhotosDirect, uploadVideoDirect, waitForVideo } from "@/lib/direct-upload";
+import { ArrowLeft, MapPin, AtSign, Hash, RefreshCcw, Trash2, Repeat, Scissors, CalendarClock } from "lucide-react";
 import { useCreateDraftStore } from "@/store/create-draft";
 import { useAuthStore } from "@/store/auth";
 import { Textarea, Input } from "@/components/ui/Input";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Switch } from "@/components/ui/Switch";
 import { toast } from "@/store/toast";
 import { extractHashtags, extractMentions, cn } from "@/lib/utils";
+import { scheduleLimits, scheduleProblem, toLocalInput } from "@/lib/schedule-time";
 import { trackCreateEvent } from "@/lib/create-events";
 import type { VideoDTO } from "@/types/models";
 
@@ -36,6 +38,7 @@ function PostPageInner() {
   const [allowDownload, setAllowDownload] = useState(true);
   const [allowSoundReuse, setAllowSoundReuse] = useState(true);
   const [allowReuse, setAllowReuse] = useState(true);
+  const [scheduleAt, setScheduleAt] = useState<string | null>(null); // null: post now
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -81,6 +84,9 @@ function PostPageInner() {
   const mentions = extractMentions(caption);
 
   async function handlePost(saveAsDraft: boolean) {
+    const schedule = saveAsDraft ? null : scheduleAt;
+    const problem = schedule === null ? null : scheduleProblem(schedule);
+    if (problem) return setError(problem);
     if (!saveAsDraft) trackCreateEvent("POST_STARTED");
     setUploading(true);
     setError(null);
@@ -112,18 +118,28 @@ function PostPageInner() {
       }
 
       const form = new FormData();
+      // Phase 4: send the files straight to Cloudflare when the server has it
+      // set up (no size limit from the website); otherwise upload as before.
+      let streamUid: string | null = null;
       if (draft.photoFiles.length > 0) {
-        for (const f of draft.photoFiles) form.append("photos", f);
+        const urls = await uploadPhotosDirect(draft.photoFiles, (f) => setProgress(Math.round(f * 95)));
+        if (urls) for (const u of urls) form.append("photoUrls", u);
+        else for (const f of draft.photoFiles) form.append("photos", f);
         form.append("postType", "photo");
       } else {
         if (!draft.finalBlobUrl) return;
         const videoBlob = await fetch(draft.finalBlobUrl).then((r) => r.blob());
-        form.append("video", videoBlob, "video.webm");
+        // Captions are made from the file on the server, so small videos that
+        // want captions still take the old path.
+        const tryDirect = !draft.captionsRequested || videoBlob.size > 4 * 1024 * 1024;
+        streamUid = tryDirect ? await uploadVideoDirect(videoBlob, (f) => setProgress(Math.round(f * 95))) : null;
+        if (streamUid) form.append("streamUid", streamUid);
+        else form.append("video", videoBlob, "video.webm");
         form.append("duration", String(Math.round(draft.finalDuration || 15)));
         if (draft.coverDataUrl) form.append("cover", draft.coverDataUrl);
         if (draft.duetOfId) form.append("duetOfId", draft.duetOfId);
         if (draft.stitchOfId) form.append("stitchOfId", draft.stitchOfId);
-        if (draft.captionsRequested) form.append("generateCaptions", "true");
+        if (draft.captionsRequested && !streamUid) form.append("generateCaptions", "true");
       }
       form.append("caption", caption);
       form.append("location", location);
@@ -135,13 +151,15 @@ function PostPageInner() {
       form.append("allowSoundReuse", String(allowSoundReuse));
       form.append("allowReuse", String(allowReuse));
       form.append("status", saveAsDraft ? "draft" : "published");
+      if (schedule) form.append("scheduledFor", new Date(schedule).toISOString());
       if (draft.soundId) form.append("soundId", draft.soundId);
 
       await new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open("POST", "/api/videos");
         xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable) setProgress(Math.round((e.loaded / e.total) * 100));
+          // Only the old path sends the files here; direct uploads already showed progress.
+          if (e.lengthComputable && (form.has("video") || form.has("photos"))) setProgress(Math.round((e.loaded / e.total) * 100));
         };
         xhr.onload = () => {
           if (xhr.status >= 200 && xhr.status < 300) {
@@ -158,8 +176,21 @@ function PostPageInner() {
         xhr.send(form);
       });
 
+      if (streamUid) {
+        toast("success", "Uploaded! Finishing your video…");
+        const finalStatus = await waitForVideo(streamUid);
+        if (finalStatus === "failed") throw new Error("Cloudflare couldn't process this video. Try another file.");
+        if (finalStatus === "processing") {
+          toast("success", schedule ? "Scheduled. Your video is still processing." : "Still processing. Your post will appear on your profile in a few minutes.");
+          draft.reset();
+          router.push(`/profile/${user?.username}`);
+          return;
+        }
+      }
+      setProgress(100);
+
       if (!saveAsDraft) trackCreateEvent("POST_PUBLISHED");
-      toast("success", saveAsDraft ? "Saved to your drafts" : "Posted to Fliq!");
+      toast("success", saveAsDraft ? "Saved to your drafts" : schedule ? "Scheduled! It's on your profile under Scheduled." : "Posted to Fliq!");
       draft.reset();
       router.push(`/profile/${user?.username}`);
     } catch (err) {
@@ -339,6 +370,25 @@ function PostPageInner() {
         {!isPhotoPost && <ToggleRow label="Allow sound reuse" value={allowSoundReuse} onChange={setAllowSoundReuse} />}
       </div>
 
+      {!draftId && (
+        <div className="px-4 mt-6">
+          <ToggleRow label="Schedule post" value={scheduleAt !== null} onChange={(on) => setScheduleAt(on ? toLocalInput(new Date(Date.now() + 60 * 60_000)) : null)} />
+          {scheduleAt !== null && (
+            <label className="flex items-center gap-2.5 mt-3 text-sm text-white">
+              <CalendarClock size={17} className="text-muted-2" />
+              <span className="sr-only">Post time</span>
+              <input
+                type="datetime-local"
+                value={scheduleAt}
+                {...scheduleLimits()}
+                onChange={(e) => setScheduleAt(e.target.value)}
+                className="flex-1 bg-surface-2 border border-border rounded-xl px-4 py-2.5 text-sm text-white outline-none [color-scheme:dark]"
+              />
+            </label>
+          )}
+        </div>
+      )}
+
       {error && (
         <div className="px-4 mt-4">
           <p className="text-danger text-sm flex items-center gap-1.5">
@@ -354,7 +404,7 @@ function PostPageInner() {
           </div>
         )}
         <Button fullWidth size="lg" loading={uploading} onClick={() => handlePost(false)}>
-          {uploading ? `Posting... ${progress}%` : "Post to Fliq"}
+          {uploading ? `${scheduleAt === null ? "Posting" : "Uploading"}... ${progress}%` : scheduleAt === null ? "Post to Fliq" : "Schedule"}
         </Button>
         <Button fullWidth size="lg" variant="secondary" disabled={uploading} onClick={() => handlePost(true)}>
           Save draft

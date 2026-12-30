@@ -13,6 +13,7 @@ type HistoryItem =
       gift: { name: string; emoji: string };
       quantity: number;
       coinAmount: number;
+      diamondAmount: number;
       liveStream: { id: string; title: string; status: string } | null;
       createdAt: Date;
     }
@@ -59,6 +60,7 @@ export const GET = withAuth(async (req, { user }) => {
       gift: t.gift,
       quantity: t.quantity,
       coinAmount: t.coinAmount,
+      diamondAmount: t.diamondAmount,
       liveStream: t.liveStream,
       createdAt: t.createdAt,
     })),

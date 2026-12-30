@@ -26,7 +26,7 @@ export const POST = withAuth<{ id: string }>(async (req, { user, params }) => {
   if (activeCount >= stream.maxGuests) return jsonError(`This live already has the maximum of ${stream.maxGuests} guests`, 422);
 
   const updated = await prisma.liveParticipant.update({ where: { id: invite.id }, data: { status: "accepted", joinedAt: new Date() } });
-  pushLiveEvent(params.id, { type: "join", userId: user.id, username: user.username, avatarUrl: user.avatarUrl, text: "joined as a guest" });
+  await pushLiveEvent(params.id, { type: "join", userId: user.id, username: user.username, avatarUrl: user.avatarUrl, text: "joined as a guest" });
   await logLiveEvent(params.id, "LIVE_GUEST_JOINED", user.id);
 
   return jsonOk({ participant: updated });

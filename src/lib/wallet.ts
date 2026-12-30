@@ -1,17 +1,32 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { serializeGift } from "@/lib/gift-tiers";
+import { HEART_ME } from "@/lib/fan-club";
+import { move } from "@/lib/ledger";
+import { coinsForRecharge, CURRENCY } from "@/lib/money-rules";
 
-// Coins move via gifts (peer-to-peer), the one-time starter grant, or a real
-// Stripe purchase (CoinPurchase) — there's still no cash-out/withdrawal path.
+// Coins come from the one-time starter grant or a real purchase (Stripe on
+// the web; app stores on phones) and are spent on gifts. Gifts turn into
+// diamonds for the host, which creators in the program cash out — see
+// creator-money.ts. All changes go through the ledger (ledger.ts).
 export const STARTER_BALANCE = 500;
 
 export async function getOrCreateWallet(userId: string) {
   const existing = await prisma.userWallet.findUnique({ where: { userId } });
   if (existing) return existing;
-  return prisma.userWallet.upsert({
-    where: { userId },
-    create: { userId, balance: STARTER_BALANCE },
-    update: {},
-  });
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.userWallet.create({ data: { userId, balance: 0 } });
+      if (STARTER_BALANCE > 0) await move(tx, { userId, currency: "coins", amount: STARTER_BALANCE, kind: "starter", refId: userId });
+      return tx.userWallet.findUniqueOrThrow({ where: { userId } });
+    });
+  } catch (err) {
+    // Another request created it at the same moment.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+      return prisma.userWallet.findUniqueOrThrow({ where: { userId } });
+    }
+    throw err;
+  }
 }
 
 const DEFAULT_GIFTS: { name: string; emoji: string; coinCost: number }[] = [
@@ -21,22 +36,33 @@ const DEFAULT_GIFTS: { name: string; emoji: string; coinCost: number }[] = [
   { name: "Star", emoji: "🌟", coinCost: 100 },
   { name: "Crown", emoji: "👑", coinCost: 500 },
   { name: "Rocket", emoji: "🚀", coinCost: 1000 },
+  { name: "Fireworks", emoji: "🎆", coinCost: 4999 },
+  { name: "Thunder Dragon", emoji: "🐉", coinCost: 10000 },
 ];
 
+/** Gifts people can send now, cheapest first, as the apps get them. */
 export async function getGiftCatalog() {
-  const existing = await prisma.gift.findMany({ orderBy: { coinCost: "asc" } });
-  if (existing.length > 0) return existing;
-  await prisma.gift.createMany({ data: DEFAULT_GIFTS, skipDuplicates: true });
-  return prisma.gift.findMany({ orderBy: { coinCost: "asc" } });
+  let gifts = await prisma.gift.findMany({ where: { active: true }, orderBy: { coinCost: "asc" } });
+  if (gifts.length === 0 && (await prisma.gift.count()) === 0) {
+    await prisma.gift.createMany({ data: DEFAULT_GIFTS, skipDuplicates: true });
+    gifts = await prisma.gift.findMany({ where: { active: true }, orderBy: { coinCost: "asc" } });
+  }
+  if (!gifts.some((g) => g.id === HEART_ME.id)) {
+    // The gift that joins a Fan Club. Switched off in Admin, it stays off.
+    const { count } = await prisma.gift.createMany({ data: [HEART_ME], skipDuplicates: true });
+    if (count) gifts = await prisma.gift.findMany({ where: { active: true }, orderBy: { coinCost: "asc" } });
+  }
+  return gifts.map(serializeGift);
 }
 
-const DEFAULT_COIN_PACKAGES: { name: string; coinAmount: number; priceCents: number; sortOrder: number }[] = [
-  { name: "Starter", coinAmount: 100, priceCents: 99, sortOrder: 0 },
-  { name: "Popular", coinAmount: 550, priceCents: 499, sortOrder: 1 },
-  { name: "Value", coinAmount: 1200, priceCents: 999, sortOrder: 2 },
-  { name: "Plus", coinAmount: 2600, priceCents: 1999, sortOrder: 3 },
-  { name: "Mega", coinAmount: 7000, priceCents: 4999, sortOrder: 4 },
-];
+// Prices in chhertum (Nu. x 100). Every recharge gives coins at the same rate.
+const DEFAULT_COIN_PACKAGES = [
+  { name: "Starter", priceCents: 10_000 },
+  { name: "Popular", priceCents: 50_000 },
+  { name: "Value", priceCents: 100_000 },
+  { name: "Plus", priceCents: 250_000 },
+  { name: "Mega", priceCents: 500_000 },
+].map((p, sortOrder) => ({ ...p, sortOrder, coinAmount: coinsForRecharge(p.priceCents), currency: CURRENCY }));
 
 export async function getCoinPackages() {
   const existing = await prisma.coinPackage.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } });

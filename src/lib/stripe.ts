@@ -1,4 +1,5 @@
 import Stripe from "stripe";
+import { CURRENCY } from "@/lib/money-rules";
 
 let cached: Stripe | null = null;
 
@@ -11,6 +12,16 @@ export function getStripe(): Stripe {
   }
   cached = new Stripe(key);
   return cached;
+}
+
+/**
+ * Stripe can't charge or pay out ngultrum, so while FLIQ's money is in Nu.
+ * nothing is sold or cashed out through it, even with a key. Checking the
+ * currency here means a Nu. amount can never be charged as dollars.
+ */
+const NOT_ON_STRIPE = new Set(["btn"]);
+export function canUseStripe(currency: string = CURRENCY): boolean {
+  return isStripeConfigured() && !NOT_ON_STRIPE.has(currency.toLowerCase());
 }
 
 export function isStripeConfigured(): boolean {

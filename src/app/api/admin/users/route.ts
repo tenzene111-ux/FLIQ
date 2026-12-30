@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
 import { withAdmin, jsonOk } from "@/lib/api";
-import { isOnline } from "@/lib/presence";
+import { getLastSeenMany, isRecent } from "@/lib/presence";
 
 export const GET = withAdmin(async (req: NextRequest) => {
   const q = req.nextUrl.searchParams.get("q")?.trim() || "";
@@ -28,7 +28,8 @@ export const GET = withAdmin(async (req: NextRequest) => {
     take: 100,
   });
 
+  const lastSeen = await getLastSeenMany(users.map((u) => u.id));
   return jsonOk({
-    users: users.map((u) => ({ ...u, online: isOnline(u.id) })),
+    users: users.map((u) => ({ ...u, online: isRecent(lastSeen.get(u.id)) })),
   });
 });

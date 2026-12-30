@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, use as usePromise } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, use as usePromise } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { VideoCard } from "@/components/feed/VideoCard";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { FeedItemSkeleton } from "@/components/ui/Skeleton";
+import { useAutoScroll } from "@/store/auto-scroll";
 import type { VideoDTO } from "@/types/models";
 
 /**
@@ -49,6 +50,12 @@ async function resolveContextList(context: string | null, params: URLSearchParam
       const username = params.get("username");
       if (!username) return null;
       const r = await fetch(`/api/users/${username}/videos?tab=${params.get("tab") || "videos"}`);
+      if (!r.ok) return null;
+      list = (await r.json()).videos;
+    } else if (context === "playlist") {
+      const playlistId = params.get("playlistId");
+      if (!playlistId) return null;
+      const r = await fetch(`/api/playlists/${encodeURIComponent(playlistId)}`);
       if (!r.ok) return null;
       list = (await r.json()).videos;
     } else {
@@ -126,6 +133,14 @@ export default function VideoDetailPage({ params }: { params: Promise<{ id: stri
     return () => observer.disconnect();
   }, [videos]);
 
+  useEffect(() => useAutoScroll.getState().load(), []);
+  const count = videos?.length ?? 0;
+  const next = useCallback(() => {
+    const el = activeIndex + 1 < count ? itemRefs.current[activeIndex + 1] : null;
+    el?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return Boolean(el);
+  }, [activeIndex, count]);
+
   return (
     <div className="fixed inset-0 z-50 bg-black">
       <button
@@ -155,7 +170,7 @@ export default function VideoDetailPage({ params }: { params: Promise<{ id: stri
               data-index={i}
               className="h-[100dvh] w-full"
             >
-              <VideoCard video={video} isActive={i === activeIndex} preload={i === activeIndex + 1} />
+              <VideoCard video={video} isActive={i === activeIndex} preload={i === activeIndex + 1} onFinished={next} />
             </div>
           ))}
         </div>

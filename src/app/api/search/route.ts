@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
+import { familyRules } from "@/lib/family";
 import { getCurrentUser, PUBLIC_USER_SELECT } from "@/lib/auth";
-import { jsonOk, withErrorHandling } from "@/lib/api";
+import { jsonError, jsonOk, withErrorHandling } from "@/lib/api";
 import { videoInclude, serializeVideo, serializeSound } from "@/lib/serialize";
 import { getFollowingIdSet } from "@/lib/social";
 import { textRelevanceScore } from "@/lib/ranking";
@@ -15,6 +16,7 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
   if (!q) return jsonOk(EMPTY);
 
   const viewer = await getCurrentUser();
+  if (viewer && (await familyRules(viewer.id))?.searchOff) return jsonError("Your parent turned off search", 403);
   const followingIds = await getFollowingIdSet(viewer?.id);
   const isTop = type === "top";
   const cleanTag = q.replace(/^#/, "");

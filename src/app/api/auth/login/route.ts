@@ -1,16 +1,19 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { verifyPassword, createSession, PUBLIC_USER_SELECT } from "@/lib/auth";
+import { verifyPassword } from "@/lib/auth";
 import { jsonError, jsonOk, checkRateLimit, withErrorHandling } from "@/lib/api";
+import { finishSignIn, signInBlock } from "@/lib/sign-in";
+import { challenge } from "@/lib/two-step";
 
 const schema = z.object({
   identifier: z.string().min(1), // email or username
   password: z.string().min(1),
+  twoStep: z.boolean().optional(), // this app can ask for a 2-step code
 });
 
 export const POST = withErrorHandling(async (req: NextRequest) => {
-  if (!checkRateLimit(req, "login", 20, 60_000)) {
+  if (!(await checkRateLimit(req, "login", 20, 60_000))) {
     return jsonError("Too many attempts. Try again in a minute.", 429);
   }
 
@@ -26,8 +29,8 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
   });
 
   if (!user) return jsonError("Incorrect email/username or password", 401);
-  if (user.status === "banned") return jsonError("This account has been banned.", 403);
-  if (user.status === "suspended") return jsonError("This account is suspended.", 403);
+  const block = signInBlock(user);
+  if (block) return jsonError(block, 403);
 
   if (!user.passwordHash) {
     return jsonError("This account uses Google or Apple sign-in. Use that instead, or reset your password to add one.", 401);
@@ -36,16 +39,12 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
   const valid = await verifyPassword(password, user.passwordHash);
   if (!valid) return jsonError("Incorrect email/username or password", 401);
 
-  if (user.status === "deactivated") {
-    await prisma.user.update({ where: { id: user.id }, data: { status: "active" } });
+  const twoStep = await challenge(user);
+  if (twoStep) {
+    // App versions from before 2-step would take any answer for a sign-in.
+    if (!parsed.data.twoStep) return jsonError("This account uses 2-step verification. Update the FLIQ app to sign in.", 403);
+    return jsonOk({ twoStep });
   }
 
-  await createSession(user.id);
-
-  const safeUser = await prisma.user.findUnique({
-    where: { id: user.id },
-    select: { ...PUBLIC_USER_SELECT, email: true, emailVerified: true, interests: true, usernameChangedAt: true },
-  });
-
-  return jsonOk({ user: safeUser });
+  return finishSignIn(user, password);
 });

@@ -1,9 +1,14 @@
 import { prisma } from "@/lib/db";
+import { eventRoomBlock } from "@/lib/eventverse";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { pushLiveEvent } from "@/lib/live-chat";
+import { fanBadge } from "@/lib/fan-club";
 import { logLiveEvent } from "@/lib/live-events";
 
 export const POST = withAuth<{ id: string }>(async (_req, { user, params }) => {
+  const eventBlock = await eventRoomBlock(params.id, user.id);
+  if (eventBlock) return jsonError(eventBlock, 403);
+
   const stream = await prisma.liveStream
     .update({
       where: { id: params.id },
@@ -20,7 +25,7 @@ export const POST = withAuth<{ id: string }>(async (_req, { user, params }) => {
   }
 
   if (stream.userId !== user.id) {
-    pushLiveEvent(stream.id, { type: "join", userId: user.id, username: user.username, avatarUrl: user.avatarUrl });
+    await pushLiveEvent(stream.id, { type: "join", userId: user.id, username: user.username, avatarUrl: user.avatarUrl, ...(await fanBadge(stream.userId, user.id)) });
     logLiveEvent(stream.id, "LIVE_VIEWER_JOINED", user.id);
   }
 

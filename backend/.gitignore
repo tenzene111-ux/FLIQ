@@ -1,8 +1,7 @@
 node_modules
 dist
 *.tsbuildinfo
-
-# Keep environment variables out of version control
 .env
 
-/src/generated/prisma
+# Generated from ../prisma/schema.prisma by scripts/prisma-generate.mjs
+/prisma

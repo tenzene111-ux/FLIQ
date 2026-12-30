@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Music2 } from "lucide-react";
+import { ArrowLeft, Music2, Upload } from "lucide-react";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { Button } from "@/components/ui/Button";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ListRowSkeleton } from "@/components/ui/Skeleton";
 import { formatCount, formatDuration } from "@/lib/utils";
+import { UploadSoundModal } from "@/components/sounds/UploadSoundModal";
 
 interface SoundRow {
   id: string;
@@ -25,6 +26,7 @@ export default function TrendingSoundsPage() {
   const router = useRouter();
   const [sounds, setSounds] = useState<SoundRow[] | null>(null);
   const [error, setError] = useState(false);
+  const [uploading, setUploading] = useState(false);
 
   function load() {
     setError(false);
@@ -45,8 +47,17 @@ export default function TrendingSoundsPage() {
         <button onClick={() => router.back()} className="text-white" aria-label="Back">
           <ArrowLeft size={22} />
         </button>
-        <h1 className="text-white text-lg font-bold">Trending Sounds</h1>
+        <h1 className="text-white text-lg font-bold flex-1">Trending Sounds</h1>
+        <Button size="sm" variant="secondary" onClick={() => setUploading(true)}>
+          <Upload size={16} />
+          Upload sound
+        </Button>
       </div>
+      <UploadSoundModal
+        open={uploading}
+        onClose={() => setUploading(false)}
+        onUploaded={(s) => router.push(`/sounds/${s.id}`)}
+      />
 
       {error ? (
         <ErrorState onRetry={load} />

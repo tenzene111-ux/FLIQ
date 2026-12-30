@@ -40,6 +40,8 @@ interface PlainItem {
   othersCount: number;
   video: VideoBrief;
   liveStream: LiveBrief;
+  capsuleId?: string | null;
+  coProjectId?: string | null;
 }
 
 export const GET = withAuth(async (req: NextRequest, { user }) => {
@@ -101,6 +103,8 @@ export const GET = withAuth(async (req: NextRequest, { user }) => {
         othersCount: 0,
         video: n.video,
         liveStream: n.liveStream,
+        capsuleId: n.capsuleId,
+        coProjectId: n.coProjectId,
       });
     }
   }

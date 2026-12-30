@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Sheet } from "@/components/ui/Sheet";
-import { Coins } from "lucide-react";
+import { CoinIcon } from "@/components/ui/CoinIcon";
 import { toast } from "@/store/toast";
 import { cn } from "@/lib/utils";
 
@@ -10,6 +10,8 @@ interface GiftItem {
   id: string;
   name: string;
   emoji: string;
+  iconUrl?: string | null;
+  tier?: number;
   coinCost: number;
 }
 
@@ -51,7 +53,7 @@ export function GiftSheet({ open, onClose, liveId, onSent }: { open: boolean; on
   return (
     <Sheet open={open} onClose={onClose} title="Send a gift" heightClass="h-[60vh]">
       <div className="px-4 pb-3 flex items-center gap-1.5 text-warning text-sm font-semibold">
-        <Coins size={15} /> {balance ?? "…"} coins
+        <CoinIcon size={18} /> {balance ?? "…"} coins
       </div>
       {gifts === null ? (
         <div className="px-4 text-muted-2 text-sm">Loading...</div>
@@ -69,10 +71,15 @@ export function GiftSheet({ open, onClose, liveId, onSent }: { open: boolean; on
                   affordable ? "hover:bg-white/5" : "opacity-40"
                 )}
               >
-                <span className="text-3xl">{g.emoji}</span>
+                {g.iconUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={g.iconUrl} alt="" className="w-9 h-9 object-contain" />
+                ) : (
+                  <span className="text-3xl">{g.emoji}</span>
+                )}
                 <span className="text-white text-xs font-medium">{g.name}</span>
                 <span className="text-warning text-[11px] flex items-center gap-0.5">
-                  <Coins size={10} /> {g.coinCost}
+                  <CoinIcon size={13} /> {g.coinCost}
                 </span>
               </button>
             );

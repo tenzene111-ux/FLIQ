@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRealtime } from "@/hooks/useRealtime";
 import Link from "next/link";
 import { Bell, Heart, MessageCircle, UserPlus, Share2, AtSign, Sparkles, Radio, Users } from "lucide-react";
 import { PageContainer } from "@/components/layout/PageContainer";
@@ -53,6 +54,21 @@ export default function ActivityPage() {
   }
 
   useEffect(load, [tab]);
+
+  function refresh() {
+    fetch(`/api/notifications?tab=${tab}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setItems(d.notifications))
+      .catch(() => {});
+  }
+
+  // Phase 5: reload as soon as something new arrives.
+  useRealtime((e) => {
+    if (e.event === "notification") {
+      refresh();
+      fetch("/api/notifications/read-all", { method: "POST" }).catch(() => {});
+    }
+  });
 
   useEffect(() => {
     fetch("/api/notifications/read-all", { method: "POST" }).catch(() => {});
@@ -113,6 +129,8 @@ export default function ActivityPage() {
         return "shared your video.";
       case "mention":
         return `mentioned you: ${n.commentText ?? ""}`;
+      case "video_reply":
+        return "replied to your comment with a video.";
       case "live":
         return "is live now.";
       case "live_guest_invite":

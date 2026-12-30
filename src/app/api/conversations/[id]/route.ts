@@ -2,7 +2,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
 import { PUBLIC_USER_SELECT } from "@/lib/auth";
-import { canShowOnlineStatus, canShowReadReceipts } from "@/lib/messaging";
+import { activityStatus, canShowReadReceipts } from "@/lib/messaging";
+import { messageInclude, serializeMessage } from "@/lib/serialize";
 
 export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
   const participant = await prisma.conversationParticipant.findUnique({
@@ -16,16 +17,38 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
   });
   if (!conversation) return jsonError("Conversation not found", 404);
 
+  const pinned = conversation.pinnedMessageId
+    ? await prisma.message.findFirst({
+        where: { id: conversation.pinnedMessageId, isDeleted: false },
+        include: messageInclude(),
+      })
+    : null;
+  const shared = {
+    pinnedMessage: pinned ? serializeMessage(pinned) : null,
+    pinned: participant.pinnedAt != null,
+    archived: participant.archived,
+    autoDeleteSeconds: conversation.autoDeleteSeconds,
+  };
+
+  if (conversation.isSaved) {
+    return jsonOk({
+      conversation: { id: conversation.id, isGroup: false, isSaved: true, name: "Saved Messages", myMuted: participant.muted, isRequest: false, ...shared },
+    });
+  }
+
   if (conversation.isGroup) {
     return jsonOk({
       conversation: {
         id: conversation.id,
         isGroup: true,
+        isChannel: conversation.isChannel,
+        description: conversation.description,
         name: conversation.name,
         avatarUrl: conversation.avatarUrl,
         isRequest: false,
         myRole: participant.role,
         myMuted: participant.muted,
+        ...shared,
         members: conversation.participants.map((p) => ({ ...p.user, role: p.role, isMe: p.userId === user.id })),
       },
     });
@@ -34,18 +57,21 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
   const otherParticipant = conversation.participants.find((p) => p.userId !== user.id);
   const other = otherParticipant?.user;
 
-  const [online, readReceiptsOn] = other
-    ? await Promise.all([canShowOnlineStatus(other.id, user.id), canShowReadReceipts(user.id, other.id)])
-    : [false, false];
+  const [status, readReceiptsOn] = other
+    ? await Promise.all([activityStatus(other.id, user.id), canShowReadReceipts(user.id, other.id)])
+    : [{ online: false, lastSeenAt: null }, false];
 
   return jsonOk({
     conversation: {
       id: conversation.id,
       isGroup: false,
       user: other,
-      online,
+      online: status.online,
+      lastSeenAt: status.lastSeenAt,
+      myMuted: participant.muted,
       isRequest: participant.isRequest,
       otherLastReadAt: readReceiptsOn ? otherParticipant?.lastReadAt.toISOString() : null,
+      ...shared,
     },
   });
 });

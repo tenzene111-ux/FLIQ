@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { TwoStepSettings } from "@/components/settings/TwoStepSettings";
 import { SettingsSubpage } from "@/components/settings/SettingsSubpage";
 import { Input, Label } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
@@ -57,6 +58,7 @@ export default function SecuritySettingsPage() {
           Update password
         </Button>
       </form>
+      <TwoStepSettings />
     </SettingsSubpage>
   );
 }

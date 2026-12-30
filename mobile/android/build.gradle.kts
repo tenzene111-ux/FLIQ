@@ -1,3 +1,7 @@
+// Plugins that read rootProject.ext (agora_rtc_engine defaults to SDK 31,
+// too old for the AndroidX libraries it pulls in) build against this SDK.
+extra["compileSdkVersion"] = 37
+
 allprojects {
     repositories {
         google()

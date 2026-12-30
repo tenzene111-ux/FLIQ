@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRealtime } from "@/hooks/useRealtime";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SquarePen, MessageCircle, Users, Check, X as XIcon, ChevronLeft } from "lucide-react";
@@ -48,6 +49,18 @@ export default function InboxPage() {
   }
 
   useEffect(load, [tab]);
+
+  function refresh() {
+    fetch(`/api/conversations?tab=${tab}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => d && setConversations(d.conversations))
+      .catch(() => {});
+  }
+
+  // Phase 5: reload as soon as something new arrives.
+  useRealtime((e) => {
+    if (e.event === "message") refresh();
+  });
 
   async function acceptRequest(id: string) {
     await fetch(`/api/conversations/${id}/accept`, { method: "POST" }).catch(() => {});

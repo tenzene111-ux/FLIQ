@@ -230,3 +230,41 @@ input, textarea, select, button {
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* Live gift effects (GiftFx) */
+@keyframes gift-slide-in {
+  from { transform: translateX(-110%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes gift-combo-bump {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.6); }
+  100% { transform: scale(1); }
+}
+@keyframes gift-fly-in {
+  0% { transform: translateY(40vh) scale(0.2) rotate(-12deg); opacity: 0; }
+  30% { transform: translateY(0) scale(1.15) rotate(4deg); opacity: 1; }
+  45% { transform: translateY(0) scale(1) rotate(0); }
+  80% { transform: translateY(-2vh) scale(1.05); opacity: 1; }
+  100% { transform: translateY(-30vh) scale(0.6); opacity: 0; }
+}
+@keyframes gift-glow {
+  0%, 100% { opacity: 0; transform: scale(0.6); }
+  30%, 75% { opacity: 1; transform: scale(1.2); }
+}
+@keyframes gift-particle {
+  0% { transform: translate(0, 0) scale(1); opacity: 1; }
+  100% { transform: translate(var(--dx), var(--dy)) scale(0.3); opacity: 0; }
+}
+@keyframes gift-card-in {
+  0% { transform: translateY(-20px) scale(0.9); opacity: 0; }
+  15%, 85% { transform: translateY(0) scale(1); opacity: 1; }
+  100% { transform: translateY(-10px); opacity: 0; }
+}
+@keyframes gift-pop {
+  0% { transform: scale(0.3); opacity: 0; }
+  25% { transform: scale(1.2); opacity: 1; }
+  40% { transform: scale(1); }
+  85% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(0.8); opacity: 0; }
+}
