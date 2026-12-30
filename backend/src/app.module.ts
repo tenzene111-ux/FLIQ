@@ -6,7 +6,7 @@ import { AuthController } from './auth/auth.controller.js';
 import { FeedController } from './videos/feed.controller.js';
 import { VideosController } from './videos/videos.controller.js';
 import { UsersController } from './users/users.controller.js';
-import { LiveController } from './live/live.controller.js';
+import { LiveController, LiveSetupController } from './live/live.controller.js';
 import { WalletController } from './live/wallet.controller.js';
 import { LiveHostController } from './live/host.controller.js';
 import { PkController } from './live/pk.controller.js';
@@ -35,7 +35,7 @@ import { FanClubController } from './live/fan-club.controller.js';
 import { SoundsController } from './sounds/sounds.controller.js';
 
 @Module({
-  controllers: [HealthController, AuthController, FeedController, VideosController, UsersController, LiveController, LiveHostController, PkController, WalletController, AnalyticsController, InboxController, NotificationsController, RoomToolsController, CapsulesController, ChoicesController, DnaController, CoCreateController, ProofController, MemoryController,
+  controllers: [HealthController, AuthController, FeedController, VideosController, UsersController, LiveController, LiveSetupController, LiveHostController, PkController, WalletController, AnalyticsController, InboxController, NotificationsController, RoomToolsController, CapsulesController, ChoicesController, DnaController, CoCreateController, ProofController, MemoryController,
     AgentController, VoiceController,
     PortalsController, EventverseController, OpportunityController, DreamController, SpotController, MirrorController, RealmController, SoundsController, PlaylistsController, ScheduledPostsController, FanClubController],
   providers: [{ provide: APP_FILTER, useClass: ApiErrorFilter }],

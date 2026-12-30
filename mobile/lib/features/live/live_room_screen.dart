@@ -9,9 +9,11 @@ import '../../core/auth/auth_state.dart';
 import '../../core/auth/fliq_user.dart';
 import '../../core/data/fliq_api.dart';
 import '../../core/data/live_fans_api.dart';
+import '../../core/data/live_host_api.dart';
 import '../../core/data/eventverse_api.dart';
 import '../../core/models/event.dart';
 import '../../core/models/live.dart';
+import '../../core/models/live_host.dart';
 import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
 import '../events/event_interact_sheet.dart';
@@ -21,6 +23,8 @@ import 'gift_fx.dart';
 import 'gift_ranking.dart';
 import 'gift_cache.dart';
 import 'host_gifts.dart';
+import 'host_tools.dart';
+import 'live_camera.dart';
 import 'live_goal.dart';
 import 'screen_share.dart';
 import '../../core/ui/pip.dart';
@@ -40,10 +44,18 @@ import '../../core/ui/safety.dart';
 /// passes from the FLIQ server. Chat, gifts and who may be on stage go
 /// through the FLIQ server, which keeps every coin and diamond.
 class LiveRoomScreen extends StatefulWidget {
-  const LiveRoomScreen({super.key, required this.room, required this.isHost});
+  const LiveRoomScreen({
+    super.key,
+    required this.room,
+    required this.isHost,
+    this.camera,
+  });
 
   final LiveRoom room;
   final bool isHost;
+
+  /// The host's camera, already open from the setup screen.
+  final LiveCamera? camera;
 
   @override
   State<LiveRoomScreen> createState() => _LiveRoomScreenState();
@@ -61,7 +73,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   late final FliqApi _api = context.read<FliqApi>();
   late final AppLifecycleListener _lifecycle;
   late final String? _myUsername = context.read<AuthState>().user?.username;
-  RtcEngine? _engine;
+  RtcEngine? _engine; // once connected
+  LiveCamera? _cam;
   RoomPass? _pass;
   _VideoState _video = _VideoState.connecting;
   String? _videoError;
@@ -79,6 +92,19 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   bool _stageBusy = false;
   bool _micOn = true;
   bool _inviteShown = false;
+
+  /// The host stopped picture and sound for a moment.
+  bool _paused = false;
+
+  /// Who switched their camera or microphone off, by Agora id.
+  final Set<int> _camerasOff = {};
+  final Set<int> _micsOff = {};
+
+  /// How well my connection carries the LIVE (null until known).
+  QualityType? _signal;
+  DateTime? _warnedWeak;
+  LiveSummary? _summary; // host, once it's over
+  final Set<String> _removed = {}; // comments I took down
 
   // Sharing the phone's screen (host)
   bool _sharing = false;
@@ -114,6 +140,16 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 
   bool get _isAudio => widget.room.isAudio;
 
+  bool get _commentsOn => _stage?.commentsOn ?? widget.room.commentsOn;
+  bool get _giftsOn => _stage?.giftsEnabled ?? widget.room.giftsEnabled;
+  bool get _guestsOn => _stage?.guestsEnabled ?? widget.room.guestsEnabled;
+  bool get _weak => switch (_signal) {
+    QualityType.qualityBad ||
+    QualityType.qualityVbad ||
+    QualityType.qualityDown => true,
+    _ => false,
+  };
+
   /// Room the host's row under the header takes (gifts and tools).
   double get _rowSpace => _hostRow() == null ? 0 : 50;
 
@@ -122,6 +158,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     super.initState();
     _myUsername; // read now; dispose can't look it up
     _family;
+    Upright.hold();
+    _useCamera(widget.camera);
     Pip.instance.active.addListener(_onPip);
     Pip.instance.closed.addListener(_onPipClosed);
     _lifecycle = AppLifecycleListener(
@@ -152,6 +190,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       _video = _VideoState.unavailable;
       _videoError = 'This LIVE was started on the website. Watch it there; chat and gifts work here.';
     }
+  }
+
+  void _useCamera(LiveCamera? camera) {
+    _cam = camera;
+    camera?.addListener(_onPip);
   }
 
   void _onPip() {
@@ -195,10 +238,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     if (widget.isHost && !_ended && _family?.lock != null) {
       _api.endLive(widget.room.id).ignore();
     }
-    final engine = _engine;
-    if (engine != null) {
-      engine.leaveChannel().then((_) => engine.release()).ignore();
-    }
+    _cam?.removeListener(_onPip);
+    _cam?.close();
+    Upright.letGo();
     if (!widget.isHost && !_ended) {
       if (_stage?.myStatus == 'accepted') {
         _leaveStageOnServer().ignore();
@@ -232,7 +274,8 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 
   Future<void> _startVideo() async {
     try {
-      if (widget.isHost && !await _askPermissions()) {
+      // With a camera from the setup screen, they already said yes there.
+      if (widget.isHost && _cam == null && !await _askPermissions()) {
         throw _VideoProblem(
           _isAudio
               ? 'FLIQ needs your microphone to start an audio room.'
@@ -240,13 +283,17 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         );
       }
       final pass = await _api.roomPass(widget.room.id);
-      final engine = createAgoraRtcEngine();
-      await engine.initialize(
-        RtcEngineContext(
-          appId: pass.appId,
-          channelProfile: ChannelProfileType.channelProfileLiveBroadcasting,
-        ),
-      );
+      if (!mounted) return;
+      var cam = _cam;
+      if (cam == null) {
+        cam = await LiveCamera.open(pass.appId);
+        if (!mounted) {
+          await cam.close();
+          return;
+        }
+        _useCamera(cam);
+      }
+      final engine = cam.engine;
       engine.registerEventHandler(
         RtcEngineEventHandler(
           onJoinChannelSuccess: (_, _) {
@@ -265,8 +312,23 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             if (!mounted) return;
             setState(() {
               _online.remove(uid);
+              _camerasOff.remove(uid);
+              _micsOff.remove(uid);
               if (uid == pass.hostUid) _video = _VideoState.waitingForHost;
             });
+          },
+          onUserMuteVideo: (_, uid, muted) {
+            if (!mounted) return;
+            setState(
+              () => muted ? _camerasOff.add(uid) : _camerasOff.remove(uid),
+            );
+          },
+          onUserMuteAudio: (_, uid, muted) {
+            if (!mounted) return;
+            setState(() => muted ? _micsOff.add(uid) : _micsOff.remove(uid));
+          },
+          onNetworkQuality: (_, uid, sending, _) {
+            if (uid == 0 && _publishing) _onSignal(sending);
           },
           onAudioVolumeIndication: (_, speakers, _, _) {
             if (!mounted) return;
@@ -304,7 +366,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       );
       if (_isAudio) {
         await engine.disableVideo();
-      } else {
+      } else if (!cam.previewing) {
         await engine.enableVideo();
       }
       await engine.enableAudioVolumeIndication(
@@ -318,18 +380,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             ? ClientRoleType.clientRoleBroadcaster
             : ClientRoleType.clientRoleAudience,
       );
-      if (publish && !_isAudio) await engine.startPreview();
+      if (publish && !_isAudio && !cam.previewing) await cam.start();
       await engine.joinChannel(
         token: pass.token,
         channelId: pass.channel,
         uid: pass.uid,
         options: _options(publish),
       );
-      if (!mounted) {
-        await engine.leaveChannel();
-        await engine.release();
-        return;
-      }
+      if (!mounted) return;
       setState(() {
         _engine = engine;
         _pass = pass;
@@ -377,9 +435,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       );
       if (!_isAudio) {
         if (publish) {
-          await engine.startPreview();
+          await _cam?.start(guest: true);
         } else {
-          await engine.stopPreview();
+          await _cam?.stop();
         }
       }
       await engine.updateChannelMediaOptions(_options(publish));
@@ -403,8 +461,63 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       _toast('The host muted you.');
       return;
     }
+    if (_paused) return _setPaused(false);
     await engine.muteLocalAudioStream(_micOn);
     setState(() => _micOn = !_micOn);
+  }
+
+  // ---- The host's camera and connection ----
+
+  void _onSignal(QualityType quality) {
+    if (!mounted || quality == _signal) return;
+    setState(() => _signal = quality);
+    final last = _warnedWeak;
+    final now = DateTime.now();
+    if (_weak &&
+        (last == null || now.difference(last) > const Duration(minutes: 1))) {
+      _warnedWeak = now;
+      _toast('Your internet is weak, so your picture may look blurry.');
+    }
+  }
+
+  void _openEnhance() {
+    final cam = _cam;
+    if (cam == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF161616),
+      barrierColor: Colors.transparent, // so they can see what changes
+      builder: (_) => EnhanceSheet(camera: cam),
+    );
+  }
+
+  Future<void> _toggleTorch() async {
+    final cam = _cam;
+    if (cam == null) return;
+    if (!await cam.setTorch(!cam.torch)) {
+      _toast("This phone's flash isn't available.");
+    }
+  }
+
+  Future<void> _setCameraOff(bool off) async {
+    try {
+      await _cam?.setOff(off);
+    } catch (_) {
+      _toast("Couldn't change your camera. Try again.");
+    }
+  }
+
+  /// Stops picture and sound for a moment, or brings both back.
+  Future<void> _setPaused(bool paused) async {
+    final engine = _engine;
+    if (engine == null) return;
+    try {
+      if (!_isAudio) await _cam?.setOff(paused);
+      await engine.muteLocalAudioStream(paused || !_micOn);
+      if (mounted) setState(() => _paused = paused);
+    } catch (_) {
+      _toast("Couldn't change your LIVE. Try again.");
+    }
   }
 
   // ---- Sharing the screen (host) ----
@@ -425,7 +538,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       await ScreenShare.startMicService();
       await engine.startScreenCapture(ScreenShare.capture);
       await engine.updateChannelMediaOptions(_options(true));
-      await engine.stopPreview();
+      await _cam?.stop();
     } catch (_) {
       _shareBusy = false;
       await _stopSharing();
@@ -452,7 +565,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       // It had stopped by itself.
     }
     try {
-      await engine.startPreview();
+      await _cam?.resume();
       await engine.updateChannelMediaOptions(_options(true));
     } catch (_) {
       _toast("Couldn't turn your camera back on.");
@@ -888,7 +1001,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       setState(() {
         final seen = _chat.map((e) => e.id).toSet();
         _chat.addAll(
-          events.where((e) => !seen.contains(e.id) && e.type != 'reaction'),
+          events.where(
+            (e) => !seen.contains(e.id) && e.type != 'reaction' && !e.deleted,
+          ),
         );
         if (_chat.length > 200) _chat.removeRange(0, _chat.length - 200);
         _lastEventId = events.last.id;
@@ -955,9 +1070,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     GiftRankingSheet(
       api: _api,
       liveId: widget.room.id,
-      onSendGift: widget.isHost || !widget.room.giftsEnabled
-          ? null
-          : _openGifts,
+      onSendGift: widget.isHost || !_giftsOn ? null : _openGifts,
     ),
   );
 
@@ -965,7 +1078,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
     FanClubSheet(
       api: _api,
       username: widget.room.host.username,
-      liveId: widget.room.giftsEnabled ? widget.room.id : null,
+      liveId: _giftsOn ? widget.room.id : null,
       onChanged: () {
         _fetchStage();
         _fetchChat();
@@ -996,38 +1109,27 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       onPressed: onTap,
       icon: Icon(icon, size: 22, color: Colors.white),
     );
-    final pk = _stage?.pk;
     final tools = [
-      if (widget.isHost &&
-          !_isAudio &&
-          _engine != null &&
-          _stage != null &&
-          pk == null &&
-          !_sharing)
-        tool(
-          key: const Key('pk_button'),
-          tip: 'Start a PK battle',
-          icon: Icons.sports_mma,
-          onTap: _openChallenge,
-        ),
-      if (widget.isHost &&
-          _publishing &&
-          !_isAudio &&
-          ScreenShare.supported &&
-          !(pk?.isActive ?? false))
-        tool(
-          key: const Key('share_screen_button'),
-          tip: _sharing ? 'Stop sharing your screen' : 'Share your screen',
-          icon: _sharing
-              ? Icons.stop_screen_share_outlined
-              : Icons.screen_share_outlined,
-          onTap: _sharing ? _stopSharing : _startSharing,
+      if (_publishing && _signal != null)
+        Tooltip(
+          message: _weak ? 'Weak internet' : 'Good internet',
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Icon(
+              _weak
+                  ? Icons.signal_cellular_alt_1_bar
+                  : Icons.signal_cellular_alt,
+              key: const Key('signal'),
+              size: 20,
+              color: _weak ? FliqColors.warning : FliqColors.success,
+            ),
+          ),
         ),
       if (_publishing && !_isAudio && !_sharing)
         tool(
           tip: 'Flip camera',
           icon: Icons.cameraswitch,
-          onTap: () => _engine?.switchCamera(),
+          onTap: () => _cam?.flip().ignore(),
         ),
       if (_publishing)
         tool(
@@ -1129,7 +1231,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }
 
   /// Over the message box: Fan Club, joining the stage, Share and Report.
+  /// The host gets their own tools instead.
   Widget _actions() {
+    if (widget.isHost) return _hostBar();
     final club = _stage?.fanClub;
     return Glass(
       radius: 22,
@@ -1140,32 +1244,295 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (club != null &&
-                (widget.room.giftsEnabled || club.level != null))
-              FanClubPill(
-                club: club,
-                isHost: widget.isHost,
-                onTap: _openFanClub,
-              ),
+            if (club != null && (_giftsOn || club.level != null))
+              FanClubPill(club: club, isHost: false, onTap: _openFanClub),
             ?_stageAction(),
             _action('Share', 'Share this LIVE', _share, key: 'share_live'),
-            if (!widget.isHost)
-              _action(
-                'Report',
-                'Report this LIVE',
-                () => showReportSheet(
-                  context,
-                  targetType: 'live',
-                  targetId: widget.room.id,
-                  title: 'Report LIVE',
-                ),
-                key: 'report_live_button',
+            _action(
+              'Report',
+              'Report this LIVE',
+              () => showReportSheet(
+                context,
+                targetType: 'live',
+                targetId: widget.room.id,
+                title: 'Report LIVE',
               ),
+              key: 'report_live_button',
+            ),
           ],
         ),
       ),
     );
   }
+
+  bool get _canShareScreen =>
+      _publishing &&
+      !_isAudio &&
+      ScreenShare.supported &&
+      !(_stage?.pk?.isActive ?? false);
+
+  /// The host's tools, always in sight.
+  Widget _hostBar() {
+    final cam = _cam;
+    final onCamera = _publishing && !_isAudio && !_sharing && cam != null;
+    final tools = [
+      if (!_isAudio &&
+          _engine != null &&
+          _stage != null &&
+          _stage?.pk == null &&
+          !_sharing)
+        HostTool(
+          key: const Key('pk_button'),
+          icon: Icons.sports_mma,
+          label: 'PK',
+          onTap: _openChallenge,
+        ),
+      if (_guestsOn)
+        HostTool(
+          key: const Key('stage_requests_button'),
+          icon: Icons.group_add_outlined,
+          label: 'Guests',
+          badge: _stage?.requests.length ?? 0,
+          onTap: _openRequests,
+        ),
+      if (onCamera)
+        HostTool(
+          key: const Key('enhance_button'),
+          icon: Icons.auto_awesome_outlined,
+          label: 'Enhance',
+          on: cam.look.beauty || cam.look.lowLight,
+          onTap: _openEnhance,
+        ),
+      HostTool(
+        key: const Key('live_settings_button'),
+        icon: Icons.tune,
+        label: 'Settings',
+        onTap: _openSettings,
+      ),
+      HostTool(
+        key: const Key('share_live'),
+        icon: Icons.ios_share,
+        label: 'Share',
+        onTap: _share,
+      ),
+      HostTool(
+        key: const Key('host_tools_button'),
+        icon: Icons.more_horiz,
+        label: 'More',
+        onTap: _openTools,
+      ),
+    ];
+    return Glass(
+      radius: 24,
+      height: 60,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: Row(children: [for (final t in tools) Expanded(child: t)]),
+    );
+  }
+
+  void _openSettings() => _sheet(
+    LiveSettingsSheet(
+      api: _api,
+      liveId: widget.room.id,
+      onChanged: _fetchStage,
+    ),
+  );
+
+  void _openTools() {
+    final cam = _cam;
+    final onCamera = _publishing && !_isAudio && !_sharing && cam != null;
+    _sheet(
+      HostToolsSheet(
+        tools: [
+          if (_publishing && !_sharing)
+            HostTool(
+              key: const Key('pause_live'),
+              icon: _paused ? Icons.play_arrow : Icons.pause,
+              label: _paused ? 'Resume' : 'Pause',
+              on: _paused,
+              onTap: () => _setPaused(!_paused),
+            ),
+          if (onCamera && !_paused)
+            HostTool(
+              key: const Key('camera_off'),
+              icon: cam.off
+                  ? Icons.videocam_off_outlined
+                  : Icons.videocam_outlined,
+              label: cam.off ? 'Camera on' : 'Camera off',
+              on: cam.off,
+              onTap: () => _setCameraOff(!cam.off),
+            ),
+          if (onCamera && cam.front)
+            HostTool(
+              key: const Key('mirror_camera'),
+              icon: Icons.flip,
+              label: 'Mirror',
+              on: cam.look.mirror,
+              onTap: () {
+                final mirror = !cam.look.mirror;
+                cam.setLook(cam.look.copyWith(mirror: mirror));
+                _toast(
+                  mirror
+                      ? 'Viewers now see you the way you see yourself.'
+                      : 'Viewers now see you the right way round.',
+                );
+              },
+            ),
+          if (onCamera && !cam.front)
+            HostTool(
+              key: const Key('flash'),
+              icon: cam.torch ? Icons.flash_on : Icons.flash_off,
+              label: 'Flash',
+              on: cam.torch,
+              onTap: _toggleTorch,
+            ),
+          if (_canShareScreen)
+            HostTool(
+              key: const Key('share_screen_button'),
+              icon: _sharing
+                  ? Icons.stop_screen_share_outlined
+                  : Icons.screen_share_outlined,
+              label: _sharing ? 'Stop sharing' : 'Share screen',
+              on: _sharing,
+              onTap: _sharing ? _stopSharing : _startSharing,
+            ),
+          HostTool(
+            key: const Key('moderators_button'),
+            icon: Icons.shield_outlined,
+            label: 'Moderators',
+            onTap: () =>
+                _sheet(ModeratorsSheet(api: _api, liveId: widget.room.id)),
+          ),
+          HostTool(
+            key: const Key('gift_ranking_button'),
+            icon: Icons.leaderboard_outlined,
+            label: 'Top gifters',
+            onTap: _openRanking,
+          ),
+          if (_stage?.fanClub != null)
+            HostTool(
+              key: const Key('host_fan_club'),
+              icon: Icons.favorite_border,
+              label: 'Fan Club',
+              onTap: _openFanClub,
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ---- Looking after the chat ----
+
+  bool get _canModerate => widget.isHost || (_stage?.canModerate ?? false);
+
+  Future<void> _chatChange(Future<void> Function() change, String done) async {
+    try {
+      await change();
+      _toast(done);
+      _fetchStage();
+    } on ApiException catch (e) {
+      _toast(e.message);
+    }
+  }
+
+  /// Long press on a comment: what the host and moderators can do with it.
+  Future<void> _commentMenu(LiveChatEvent e) async {
+    if (!_canModerate || e.type != 'chat') return;
+    final id = widget.room.id;
+    final mine = e.username == _myUsername;
+    Widget row(String action, IconData icon, String title) => ListTile(
+      key: Key('comment_$action'),
+      leading: Icon(icon),
+      title: Text(title),
+      onTap: () => Navigator.pop(context, action),
+    );
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFF161616),
+      builder: (_) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text('@${e.username}'),
+              subtitle: Text(
+                e.text ?? '',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            row('pin', Icons.push_pin_outlined, 'Pin for everyone'),
+            row('remove', Icons.delete_outline, 'Remove'),
+            if (widget.isHost && !mine) ...[
+              row('moderator', Icons.shield_outlined, 'Make a moderator'),
+              row('block', Icons.block, 'Block this person'),
+            ],
+          ],
+        ),
+      ),
+    );
+    switch (action) {
+      case 'pin':
+        await _chatChange(() => _api.pinLiveComment(id, e.id), 'Pinned.');
+      case 'remove':
+        await _chatChange(() async {
+          await _api.removeLiveComment(id, e.id);
+          if (mounted) setState(() => _removed.add(e.id));
+        }, 'Comment removed.');
+      case 'moderator':
+        await _chatChange(
+          () => _api.addLiveModerator(id, e.username),
+          '@${e.username} is now a moderator.',
+        );
+      case 'block':
+        await _chatChange(
+          () => _api.block(e.username),
+          'Blocked. @${e.username} can\'t comment on your LIVE.',
+        );
+    }
+  }
+
+  Widget _pinned(PinnedComment pinned) => Padding(
+    padding: const EdgeInsets.only(top: 8),
+    child: Glass(
+      key: const Key('pinned_comment'),
+      radius: 18,
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      child: Row(
+        children: [
+          const Icon(Icons.push_pin, size: 15, color: FliqColors.warning),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: '${pinned.username}  ',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  TextSpan(text: pinned.text),
+                ],
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (_canModerate)
+            InkWell(
+              key: const Key('unpin_comment'),
+              onTap: () => _chatChange(
+                () => _api.unpinLiveComment(widget.room.id),
+                'Unpinned.',
+              ),
+              child: const Padding(
+                padding: EdgeInsets.all(4),
+                child: Icon(Icons.close, size: 16),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
 
   Widget _action(
     String text,
@@ -1234,12 +1601,38 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
         ),
       );
       if (end != true) return;
+      LiveSummary? summary;
       try {
-        await _api.endLive(widget.room.id);
+        summary = await _api.finishLive(widget.room.id);
       } catch (_) {}
       _ended = true;
+      if (!mounted) return;
+      if (summary != null) {
+        _finish(summary);
+        return;
+      }
     }
     if (mounted) Navigator.of(context).pop();
+  }
+
+  /// Everything stops, and the host sees how it went.
+  void _finish(LiveSummary summary) {
+    _chatPoll?.cancel();
+    _stagePoll?.cancel();
+    _receivedPoll?.cancel();
+    _presence?.cancel();
+    _tick?.cancel();
+    if (_sharing) ScreenShare.stopMicService();
+    final cam = _cam;
+    cam?.removeListener(_onPip);
+    setState(() {
+      _summary = summary;
+      _sharing = false;
+      _publishing = false;
+      _engine = null;
+      _cam = null;
+    });
+    cam?.close();
   }
 
   void _toast(String message) {
@@ -1376,16 +1769,27 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }) {
     final engine = _engine;
     final pass = _pass;
-    if (engine != null && pass != null) {
-      if (isMe && _sharing) return SharingCover(onStop: _stopSharing);
-      if (isMe && _publishing) {
-        return AgoraVideoView(
-          controller: VideoViewController(
-            rtcEngine: engine,
-            canvas: const VideoCanvas(uid: 0),
-          ),
+    final cam = _cam;
+    if (isMe && _sharing) return SharingCover(onStop: _stopSharing);
+    if (isMe && cam != null && cam.previewing) {
+      if (cam.off) {
+        return _offCover(
+          user,
+          _paused ? 'Your LIVE is paused' : 'Your camera is off',
+          onBack: () => _paused ? _setPaused(false) : _setCameraOff(false),
         );
       }
+      return CameraGestures(camera: cam, child: cam.view());
+    }
+    if (!isMe && _camerasOff.contains(uid) && _online.contains(uid)) {
+      return _offCover(
+        user,
+        _micsOff.contains(uid) && user.id == widget.room.host.id
+            ? 'Paused. Back soon!'
+            : 'Camera off',
+      );
+    }
+    if (engine != null && pass != null) {
       if (!isMe && _online.contains(uid)) {
         // A shared screen shows whole; a camera fills the space.
         final whole = showsWhole(_shapes[uid]);
@@ -1411,6 +1815,36 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       ),
     );
   }
+
+  /// Someone's picture while their camera is off.
+  Widget _offCover(FliqUser user, String text, {VoidCallback? onBack}) =>
+      DecoratedBox(
+        decoration: const BoxDecoration(gradient: _brandGradient),
+        child: Center(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Avatar(url: user.avatarUrl, name: user.displayName, size: 64),
+                  const SizedBox(height: 10),
+                  Text(text),
+                  if (onBack != null) ...[
+                    const SizedBox(height: 10),
+                    FilledButton(
+                      key: const Key('camera_back_on'),
+                      onPressed: onBack,
+                      child: const Text('Turn back on'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
 
   Widget _statusCover() {
     final label = switch (_video) {
@@ -1449,6 +1883,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   Widget _videoStage() {
     final pass = _pass;
     if (pass == null || (_video != _VideoState.playing && !_publishing)) {
+      // The host already sees themselves while it connects.
+      if (widget.isHost &&
+          _video != _VideoState.unavailable &&
+          (_cam?.previewing ?? false)) {
+        return _camera(uid: 0, user: widget.room.host, isMe: true);
+      }
       return _statusCover();
     }
     final pk = _stage?.pk;
@@ -1471,30 +1911,73 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       isMe: widget.isHost,
     );
     if (seats.isEmpty) return host;
-    final tiles = <Widget>[
-      _tile(child: host, user: widget.room.host, label: 'Host'),
-      for (final s in seats)
-        GestureDetector(
-          onTap: () => _seatMenu(s),
-          child: _tile(
-            child: _camera(uid: s.uid, user: s.user, isMe: s.uid == myUid),
-            user: s.user,
-            muted: s.mutedByHost,
-          ),
-        ),
-    ];
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.only(top: 56),
-        child: GridView.count(
-          crossAxisCount: 2,
-          childAspectRatio: 3 / 4,
-          mainAxisSpacing: 2,
-          crossAxisSpacing: 2,
-          physics: const NeverScrollableScrollPhysics(),
-          children: tiles,
-        ),
-      ),
+    // The host stays big; guests stand in a column beside them.
+    final small = Pip.instance.active.value;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth;
+        final top = small
+            ? 0.0
+            : MediaQuery.paddingOf(context).top + 62 + _rowSpace;
+        final height = (width * 1.18).clamp(0.0, box.maxHeight - top);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            const DecoratedBox(
+              decoration: BoxDecoration(gradient: _brandGradient),
+            ),
+            Positioned(
+              top: top,
+              left: 0,
+              width: width,
+              height: height,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: ClipRect(
+                      child: _tile(
+                        child: host,
+                        user: widget.room.host,
+                        label: 'Host',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        for (final s in seats)
+                          SizedBox(
+                            height: height / 3,
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 2),
+                              child: GestureDetector(
+                                onTap: () => _seatMenu(s),
+                                child: ClipRect(
+                                  child: _tile(
+                                    child: _camera(
+                                      uid: s.uid,
+                                      user: s.user,
+                                      isMe: s.uid == myUid,
+                                    ),
+                                    user: s.user,
+                                    muted: s.mutedByHost,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -1573,7 +2056,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                       )
                     else
                       _EmptySeat(
-                        onTap: widget.isHost || !widget.room.guestsEnabled
+                        onTap: widget.isHost || !_guestsOn
                             ? null
                             : (_stage?.myStatus == 'none'
                                   ? _stageButton
@@ -1597,17 +2080,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   }
 
   Widget? _stageAction() {
-    if (widget.isHost) {
-      if (!widget.room.guestsEnabled) return null;
-      return _action(
-        'Requests',
-        'Requests to join',
-        _openRequests,
-        key: 'stage_requests_button',
-        badge: _stage?.requests.length ?? 0,
-      );
-    }
-    if (!widget.room.guestsEnabled || !widget.room.playsInApp) return null;
+    if (!_guestsOn || !widget.room.playsInApp) return null;
     final (String text, String tip) = switch (_stage?.myStatus ?? 'none') {
       'accepted' => ('Leave stage', 'Leave the stage'),
       'requested' => ('Waiting...', 'Waiting for the host. Tap to cancel'),
@@ -1620,10 +2093,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
   /// What people say, with the goal filling up beside it.
   Widget _chatAndGoal() {
     final stage = _stage;
+    final chat = [
+      for (final e in _chat)
+        if (!_removed.contains(e.id) &&
+            !(stage?.removed.contains(e.id) ?? false))
+          e,
+    ];
     final goal =
-        stage != null &&
-            widget.room.giftsEnabled &&
-            (stage.goal != null || widget.isHost)
+        stage != null && _giftsOn && (stage.goal != null || widget.isHost)
         ? LiveGoalTube(goal: stage.goal, onTap: _openGoal)
         : null;
     return LayoutBuilder(
@@ -1636,8 +2113,13 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
               child: ListView.builder(
                 controller: _chatScroll,
                 padding: EdgeInsets.zero,
-                itemCount: _chat.length,
-                itemBuilder: (_, i) => _ChatLine(event: _chat[i]),
+                itemCount: chat.length,
+                itemBuilder: (_, i) => GestureDetector(
+                  onLongPress: _canModerate && chat[i].type == 'chat'
+                      ? () => _commentMenu(chat[i])
+                      : null,
+                  child: _ChatLine(event: chat[i]),
+                ),
               ),
             ),
           ),
@@ -1647,7 +2129,14 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             if (stage?.goal == null)
               goal
             else
-              SizedBox(height: box.maxHeight.clamp(0, 250), child: goal),
+              SizedBox(
+                // Shorter beside guests, so it doesn't hide them.
+                height: box.maxHeight.clamp(
+                  0,
+                  (stage?.seats ?? const []).isEmpty ? 250 : 130,
+                ),
+                child: goal,
+              ),
           ],
         ],
       ),
@@ -1673,11 +2162,11 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                 onSubmitted: (_) => _sendMessage(),
                 decoration: InputDecoration(
                   counterText: '',
-                  hintText: room.commentsOn
+                  hintText: _commentsOn
                       ? 'Say something...'
                       : 'Comments are off',
                   hintStyle: const TextStyle(color: Color(0xCCFFFFFF)),
-                  enabled: room.commentsOn || widget.isHost,
+                  enabled: _commentsOn || widget.isHost,
                   filled: false,
                   isDense: true,
                   contentPadding: EdgeInsets.zero,
@@ -1699,7 +2188,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             child: const FliqIcon(FliqGlyph.heart, size: 24),
           ),
         ],
-        if (!widget.isHost && room.giftsEnabled) ...[
+        if (!widget.isHost && _giftsOn) ...[
           const SizedBox(width: 9),
           Tooltip(
             message: 'Send a gift',
@@ -1741,7 +2230,19 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final summary = _summary;
+    if (summary != null) {
+      return Scaffold(
+        backgroundColor: FliqColors.background,
+        body: LiveEndView(
+          summary: summary,
+          onDone: () => Navigator.of(context).pop(),
+        ),
+      );
+    }
     final hostRow = _hostRow();
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final pinned = _stage?.pinned;
     _syncPip();
     // In the small window only the video shows.
     final small = Pip.instance.active.value;
@@ -1752,7 +2253,9 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        resizeToAvoidBottomInset: true,
+        // The picture stays where it is; only the controls make way for the
+        // keyboard.
+        resizeToAvoidBottomInset: false,
         body: Stack(
           fit: StackFit.expand,
           children: [
@@ -1760,7 +2263,7 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
             if (!small) GiftFxLayer(controller: _gifts),
             if (!small)
               SafeArea(
-                minimum: const EdgeInsets.only(bottom: 10),
+                minimum: EdgeInsets.only(bottom: 10 + keyboard),
                 child: BackdropGroup(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -1777,8 +2280,12 @@ class _LiveRoomScreenState extends State<LiveRoomScreen> {
                         if (_event != null) _eventBar(_event!),
                         if (_stage?.pk != null) _pkBar(_stage!.pk!),
                         Expanded(child: _chatAndGoal()),
-                        const SizedBox(height: 10),
-                        _actions(),
+                        if (keyboard == 0) ...[
+                          if (pinned != null && !_removed.contains(pinned.id))
+                            _pinned(pinned),
+                          const SizedBox(height: 10),
+                          _actions(),
+                        ],
                         const SizedBox(height: 10),
                         _inputRow(),
                       ],

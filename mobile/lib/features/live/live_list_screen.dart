@@ -5,6 +5,7 @@ import '../../core/data/fliq_api.dart';
 import '../../core/models/live.dart';
 import '../../core/networking/api_exception.dart';
 import '../feed/format.dart';
+import 'go_live_screen.dart';
 import 'live_room_screen.dart';
 import '../events/events_screen.dart';
 import '../../core/ui/fliq_widgets.dart';
@@ -50,35 +51,25 @@ class _LiveListScreenState extends State<LiveListScreen> {
     }
   }
 
-  Future<void> _open(LiveRoom room, {bool asHost = false}) async {
+  Future<void> _open(LiveRoom room) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => LiveRoomScreen(room: room, isHost: asHost),
+        builder: (_) => LiveRoomScreen(room: room, isHost: false),
       ),
     );
     _load();
   }
 
-  Future<void> _goLive() async {
-    final choice = await showDialog<_GoLiveChoice>(
-      context: context,
-      builder: (_) => const _GoLiveDialog(),
+  void _goLive() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => GoLiveScreen(
+          onEnded: () {
+            if (mounted) _load();
+          },
+        ),
+      ),
     );
-    if (choice == null || !mounted) return;
-    try {
-      final room = await context.read<FliqApi>().startLive(
-        title: choice.title,
-        audioOnly: choice.audioOnly,
-        guestsEnabled: choice.guests,
-        maxGuests: choice.audioOnly ? 8 : 3,
-      );
-      if (mounted) await _open(room, asHost: true);
-    } on ApiException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(e.message)));
-      }
-    }
   }
 
   @override
@@ -251,96 +242,6 @@ class _RoomCard extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-typedef _GoLiveChoice = ({String title, bool audioOnly, bool guests});
-
-class _GoLiveDialog extends StatefulWidget {
-  const _GoLiveDialog();
-
-  @override
-  State<_GoLiveDialog> createState() => _GoLiveDialogState();
-}
-
-class _GoLiveDialogState extends State<_GoLiveDialog> {
-  final _title = TextEditingController();
-  bool _audioOnly = false;
-  bool _guests = true;
-
-  @override
-  void dispose() {
-    _title.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Go LIVE'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SegmentedButton<bool>(
-            key: const Key('room_type_toggle'),
-            segments: const [
-              ButtonSegment(
-                value: false,
-                icon: Icon(Icons.videocam),
-                label: Text('Video'),
-              ),
-              ButtonSegment(
-                value: true,
-                icon: Icon(Icons.mic),
-                label: Text('Audio room'),
-              ),
-            ],
-            selected: {_audioOnly},
-            onSelectionChanged: (v) => setState(() => _audioOnly = v.first),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            key: const Key('live_title_field'),
-            controller: _title,
-            autofocus: true,
-            maxLength: 100,
-            decoration: const InputDecoration(
-              hintText: 'What is your LIVE about?',
-            ),
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            value: _guests,
-            onChanged: (v) => setState(() => _guests = v),
-            title: Text(
-              _audioOnly
-                  ? 'Let listeners ask for a seat (up to 8)'
-                  : 'Let viewers ask to join (up to 3)',
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          key: const Key('start_live_button'),
-          onPressed: () {
-            final t = _title.text.trim();
-            if (t.isNotEmpty) {
-              Navigator.pop<_GoLiveChoice>(context, (
-                title: t,
-                audioOnly: _audioOnly,
-                guests: _guests,
-              ));
-            }
-          },
-          child: const Text('Start'),
-        ),
-      ],
     );
   }
 }

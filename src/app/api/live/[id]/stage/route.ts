@@ -16,7 +16,7 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
 
   const stream = await prisma.liveStream.findUnique({
     where: { id: params.id },
-    select: { id: true, userId: true, status: true, roomType: true, guestsEnabled: true, maxGuests: true, viewerCount: true },
+    select: { id: true, userId: true, status: true, roomType: true, commentsOn: true, giftsEnabled: true, guestsEnabled: true, maxGuests: true, viewerCount: true },
   });
   if (!stream) return jsonError("Live stream not found", 404);
   const isHost = stream.userId === user.id;
@@ -32,6 +32,8 @@ export const GET = withAuth<{ id: string }>(async (_req, { user, params }) => {
   return jsonOk({
     status: stream.status,
     roomType: stream.roomType,
+    commentsOn: stream.commentsOn,
+    giftsEnabled: stream.giftsEnabled,
     guestsEnabled: stream.guestsEnabled,
     maxGuests: stream.maxGuests,
     viewerCount: stream.viewerCount,

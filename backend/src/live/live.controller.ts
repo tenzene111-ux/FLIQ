@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -28,6 +28,7 @@ import { coinsToDiamonds } from '../core/money-rules.js';
 import { giftEventFields } from '../core/gift-tiers.js';
 import { announceFan, commentToFanClub, fanBadge, giftToFanClub } from '../core/fan-club.js';
 import { checkGoal, forgetRoom, liveGoal, roomExtras } from '../core/live-goals.js';
+import { liveSettings } from '../core/live-settings.js';
 import { send } from '../future/reply.js';
 
 // Phase 6: ports of the website's LIVE routes that apps call most often (the
@@ -42,6 +43,17 @@ const giftSchema = z.object({
   quantity: z.number().int().min(1).max(99).default(1),
   requestId: z.string().min(8).max(64).optional(),
 });
+
+// What the phone app needs to show the host their own camera before the LIVE starts.
+@Controller('live-setup')
+export class LiveSetupController {
+  @Get()
+  async setup(@Req() req: Request) {
+    await requireUser(req);
+    if (!isAgoraConfigured()) apiError("Live rooms aren't set up yet", 503);
+    return { appId: process.env.AGORA_APP_ID };
+  }
+}
 
 @Controller('live')
 export class LiveController {
@@ -259,7 +271,7 @@ export class LiveController {
     if (block) apiError(block, 403);
     const stream = await prisma.liveStream.findUnique({
       where: { id },
-      select: { id: true, userId: true, status: true, roomType: true, guestsEnabled: true, maxGuests: true, viewerCount: true },
+      select: { id: true, userId: true, status: true, roomType: true, commentsOn: true, giftsEnabled: true, guestsEnabled: true, maxGuests: true, viewerCount: true },
     });
     if (!stream) apiError('Live stream not found', 404);
     const isHost = stream.userId === user.id;
@@ -275,6 +287,8 @@ export class LiveController {
     return {
       status: stream.status,
       roomType: stream.roomType,
+      commentsOn: stream.commentsOn,
+      giftsEnabled: stream.giftsEnabled,
       guestsEnabled: stream.guestsEnabled,
       maxGuests: stream.maxGuests,
       viewerCount: stream.viewerCount,
@@ -312,6 +326,19 @@ export class LiveController {
   async clearGoal(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Param('id') id: string) {
     const user = await requireUser(req);
     return send(res, await liveGoal('DELETE', id, user.id, null));
+  }
+
+  // The host's LIVE settings: comments, slow mode, blocked words, gifts, guests.
+  @Get(':id/settings')
+  async settings(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Param('id') id: string) {
+    const user = await requireUser(req);
+    return send(res, await liveSettings('GET', id, user.id, null));
+  }
+
+  @Patch(':id/settings')
+  async changeSettings(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Param('id') id: string, @Body() body: unknown) {
+    const user = await requireUser(req);
+    return send(res, await liveSettings('PATCH', id, user.id, body));
   }
 
   // The host's own view of what this LIVE has earned: totals, top gifters and

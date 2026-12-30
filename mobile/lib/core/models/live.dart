@@ -1,5 +1,6 @@
 import '../auth/fliq_user.dart';
 import 'live_fans.dart';
+import 'live_host.dart';
 
 /// A LIVE room as the server describes it.
 class LiveRoom {
@@ -80,6 +81,12 @@ class StageState {
     this.goal,
     this.topGifters = const [],
     this.fanClub,
+    this.commentsOn,
+    this.giftsEnabled,
+    this.guestsEnabled,
+    this.pinned,
+    this.removed = const {},
+    this.canModerate = false,
   });
 
   factory StageState.fromJson(Map<String, dynamic> j) => StageState(
@@ -105,6 +112,12 @@ class StageState {
     goal: LiveGoal.fromJson(j['goal']),
     topGifters: giversFromJson(j['topGifters']),
     fanClub: RoomFanClub.fromJson(j['fanClub']),
+    commentsOn: j['commentsOn'] as bool?,
+    giftsEnabled: j['giftsEnabled'] as bool?,
+    guestsEnabled: j['guestsEnabled'] as bool?,
+    pinned: pinnedFromJson(j['pinned']),
+    removed: {...((j['removed'] as List?) ?? const []).cast<String>()},
+    canModerate: (j['canModerate'] as bool?) ?? false,
   );
 
   final String status; // live | ended
@@ -126,6 +139,18 @@ class StageState {
   final LiveGoal? goal;
   final List<GiverRow> topGifters;
   final RoomFanClub? fanClub;
+
+  /// What the host allows right now (null from an older server).
+  final bool? commentsOn;
+  final bool? giftsEnabled;
+  final bool? guestsEnabled;
+
+  /// The comment kept over the chat, and the ones that were taken down.
+  final PinnedComment? pinned;
+  final Set<String> removed;
+
+  /// I'm the host or one of their moderators.
+  final bool canModerate;
 }
 
 /// One side of a PK battle.
@@ -284,6 +309,7 @@ class LiveChatEvent {
     this.fanLevel,
     this.fanClub,
     this.createdAt,
+    this.deleted = false,
   });
 
   factory LiveChatEvent.fromJson(Map<String, dynamic> j) => LiveChatEvent(
@@ -308,6 +334,7 @@ class LiveChatEvent {
     createdAt: j['createdAt'] is num
         ? DateTime.fromMillisecondsSinceEpoch((j['createdAt'] as num).toInt())
         : null,
+    deleted: (j['deleted'] as bool?) ?? false,
   );
 
   final String id;
@@ -335,6 +362,9 @@ class LiveChatEvent {
   final int? fanLevel;
   final String? fanClub;
   final DateTime? createdAt;
+
+  /// Taken down by the host or a moderator.
+  final bool deleted;
 }
 
 /// One gift the host received in a LIVE.
