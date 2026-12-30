@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
-import { getStripe, isStripeConfigured } from "@/lib/stripe";
-import { PROMOTE_PACKAGES } from "@/lib/creator-money";
+import { getStripe, canUseStripe } from "@/lib/stripe";
+import { CURRENCY, PROMOTE_PACKAGES } from "@/lib/creator-money";
 
 export const GET = withAuth(async (_req, { user }) => {
   const [promotions, videos] = await Promise.all([
@@ -19,14 +19,14 @@ export const GET = withAuth(async (_req, { user }) => {
       select: { id: true, caption: true, thumbnailUrl: true },
     }),
   ]);
-  return jsonOk({ available: isStripeConfigured(), packages: PROMOTE_PACKAGES, promotions, videos });
+  return jsonOk({ available: canUseStripe(), packages: PROMOTE_PACKAGES, promotions, videos });
 });
 
 const schema = z.object({ videoId: z.string().min(1), packageId: z.string().min(1) });
 
 // Starts a card checkout for a promotion; the Stripe webhook switches it on.
 export const POST = withAuth(async (req, { user }) => {
-  if (!isStripeConfigured()) return jsonError("Promotions aren't set up yet", 503);
+  if (!canUseStripe()) return jsonError("Promotions aren't set up yet", 503);
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return jsonError("Pick a video and a budget", 422);
   const pkg = PROMOTE_PACKAGES.find((p) => p.id === parsed.data.packageId);
@@ -44,7 +44,7 @@ export const POST = withAuth(async (req, { user }) => {
       {
         quantity: 1,
         price_data: {
-          currency: "usd",
+          currency: CURRENCY,
           unit_amount: pkg.budgetCents,
           product_data: { name: `Promote video — about ${pkg.targetViews.toLocaleString()} extra views` },
         },
@@ -61,6 +61,7 @@ export const POST = withAuth(async (req, { user }) => {
       userId: user.id,
       videoId: video.id,
       budgetCents: pkg.budgetCents,
+      currency: CURRENCY,
       targetViews: pkg.targetViews,
       stripeCheckoutSessionId: session.id,
     },

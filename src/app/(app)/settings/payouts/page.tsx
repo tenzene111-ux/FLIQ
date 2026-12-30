@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ListRowSkeleton } from "@/components/ui/Skeleton";
 import { ErrorState } from "@/components/ui/ErrorState";
-import { useMonetization, formatUsd } from "@/components/settings/useMonetization";
+import { useMonetization } from "@/components/settings/useMonetization";
+import { formatMoney } from "@/lib/money-rules";
 import { toast } from "@/store/toast";
 import { formatTimeAgo, cn } from "@/lib/utils";
 
@@ -43,7 +44,7 @@ function PayoutsInner() {
   async function withdraw() {
     const { ok, d } = await post("/api/creator/payouts/withdraw");
     if (ok) {
-      toast("success", `${formatUsd(d.amountCents)} is on its way to your bank`);
+      toast("success", `${formatMoney(d.amountCents)} is on its way to your bank`);
       reload();
     } else toast("error", d?.error || "Couldn't cash out");
   }
@@ -73,7 +74,7 @@ function PayoutsInner() {
     <div className="px-4 flex flex-col gap-4 pb-10">
       <div className="rounded-2xl border border-border p-4">
         <p className="text-muted text-xs">Available to cash out</p>
-        <p className="text-white text-3xl font-bold">{formatUsd(data.earnings.cashableCents)}</p>
+        <p className="text-white text-3xl font-bold">{formatMoney(data.earnings.cashableCents)}</p>
         {!data.payouts.enabled ? (
           <>
             <p className="text-muted text-sm mt-2">Add your bank details with Stripe, our payments partner. Fliq never sees your bank details.</p>
@@ -87,7 +88,7 @@ function PayoutsInner() {
               {busy ? "Sending..." : "Cash out"}
             </Button>
             {!canWithdraw && (
-              <p className="text-muted text-xs mt-2">You can cash out once you have at least {formatUsd(data.payouts.minCents)}.</p>
+              <p className="text-muted text-xs mt-2">You can cash out once you have at least {formatMoney(data.payouts.minCents)}.</p>
             )}
             <button className="text-fliq-magenta text-xs mt-3" onClick={connect} disabled={busy}>
               Update bank details
@@ -102,7 +103,7 @@ function PayoutsInner() {
         <ul className="flex flex-col divide-y divide-border">
           {data.payouts.history.map((p) => (
             <li key={p.id} className="flex items-center justify-between py-3 text-sm">
-              <span className="text-white">{formatUsd(p.amountCents)}</span>
+              <span className="text-white">{formatMoney(p.amountCents, p.currency)}</span>
               <span className={cn("text-xs", p.status === "paid" ? "text-success" : p.status === "failed" ? "text-danger" : "text-muted")}>
                 {p.status === "paid" ? "Sent" : p.status === "failed" ? "Failed, coins returned" : "Processing"} · {formatTimeAgo(p.createdAt)}
               </span>

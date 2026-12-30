@@ -7,6 +7,7 @@ import '../../core/data/fliq_api.dart';
 import '../../core/models/creator.dart';
 import '../../core/models/live.dart';
 import '../../core/networking/api_exception.dart';
+import '../../core/ui/coin.dart';
 
 /// Creator tools: wallet, earnings and analytics, in three tabs.
 class CreatorScreen extends StatelessWidget {
@@ -48,8 +49,6 @@ Future<void> openOnWebsite(BuildContext context, String path) async {
     ).showSnackBar(SnackBar(content: Text('Open $base$path in your browser')));
   }
 }
-
-String money(int cents) => '\$${(cents / 100).toStringAsFixed(2)}';
 
 String shortDate(DateTime d) {
   const months = [
@@ -162,7 +161,7 @@ class _WalletTabState extends State<_WalletTab> {
             child: Row(
               children: [
                 Expanded(
-                  child: _Tile(label: 'Coins', value: '🪙 ${b.coins}'),
+                  child: _Tile(label: 'Coins', value: '${b.coins}', coin: true),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -191,15 +190,21 @@ class _WalletTabState extends State<_WalletTab> {
               key: Key('wallet_row_${r.id}'),
               title: Text(r.title),
               subtitle: Text(shortDate(r.createdAt)),
-              trailing: Text(
-                r.kind == 'gift' && r.incoming
-                    ? '+${r.diamonds} 💎'
-                    : '${r.incoming ? '+' : '−'}${r.coins} 🪙',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: r.incoming ? Colors.green : null,
-                ),
-              ),
+              trailing: r.kind == 'gift' && r.incoming
+                  ? Text(
+                      '+${r.diamonds} 💎',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: Colors.green,
+                      ),
+                    )
+                  : CoinText(
+                      '${r.incoming ? '+' : '−'}${r.coins}',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: r.incoming ? Colors.green : null,
+                      ),
+                    ),
             ),
           if (_next != null)
             TextButton(
@@ -307,7 +312,8 @@ class _EarningsTabState extends State<_EarningsTab> {
           Text(
             '💎 ${e.cashableDiamonds} diamonds now · '
             '${e.last30DaysDiamonds} in the last 30 days. '
-            'You keep ${e.sharePercent}% of every gift.',
+            'You keep ${e.sharePercent}% of every gift, '
+            'and 1 diamond is worth Nu. 1.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 20),
@@ -469,9 +475,12 @@ class _Bars extends StatelessWidget {
 }
 
 class _Tile extends StatelessWidget {
-  const _Tile({required this.label, required this.value});
+  const _Tile({required this.label, required this.value, this.coin = false});
   final String label;
   final String value;
+  final bool coin;
+
+  static const _big = TextStyle(fontSize: 18, fontWeight: FontWeight.w700);
 
   @override
   Widget build(BuildContext context) => Container(
@@ -486,10 +495,7 @@ class _Tile extends StatelessWidget {
       children: [
         Text(label, style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 4),
-        Text(
-          value,
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-        ),
+        coin ? CoinText(value, style: _big) : Text(value, style: _big),
       ],
     ),
   );

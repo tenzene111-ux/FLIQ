@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
-import { getStripe, isStripeConfigured } from "@/lib/stripe";
+import { getStripe, canUseStripe } from "@/lib/stripe";
 
 const schema = z.object({ packageId: z.string().min(1) });
 
 export const POST = withAuth(async (req, { user }) => {
-  if (!isStripeConfigured()) return jsonError("Coin purchases aren't set up yet", 503);
+  if (!canUseStripe()) return jsonError("Coin purchases aren't set up yet", 503);
 
   const body = await req.json().catch(() => null);
   const parsed = schema.safeParse(body);
@@ -14,6 +14,7 @@ export const POST = withAuth(async (req, { user }) => {
 
   const pkg = await prisma.coinPackage.findUnique({ where: { id: parsed.data.packageId } });
   if (!pkg || !pkg.active) return jsonError("This coin package isn't available", 404);
+  if (!canUseStripe(pkg.currency)) return jsonError("Coin purchases aren't set up yet", 503);
 
   const origin = req.nextUrl.origin;
   const stripe = getStripe();

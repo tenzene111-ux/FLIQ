@@ -12,12 +12,8 @@ export interface MonetizationData {
     connected: boolean;
     enabled: boolean;
     minCents: number;
-    history: { id: string; amountCents: number; status: string; createdAt: string }[];
+    history: { id: string; amountCents: number; currency: string; status: string; createdAt: string }[];
   };
-}
-
-export function formatUsd(cents: number) {
-  return new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(cents / 100);
 }
 
 export function useMonetization() {

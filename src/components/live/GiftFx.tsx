@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Coins } from "lucide-react";
+import { CoinIcon } from "@/components/ui/CoinIcon";
 import { GIFT_TIERS, type GiftTier } from "@/lib/gift-tiers";
 import { GIFT_VIDEO_LIMIT_MS, isGiftVideo } from "@/lib/gift-video";
 import { GiftVideo } from "./GiftVideo";
@@ -142,7 +142,7 @@ export function useGiftFx(onVideoFail?: () => void) {
 export function CoinAmount({ coins, className = "" }: { coins: number; className?: string }) {
   return (
     <span className={`inline-flex items-center gap-1 font-bold text-amber-300 ${className}`}>
-      <Coins size="1em" aria-label="coins" /> {coins.toLocaleString("en-US")}
+      <CoinIcon /> {coins.toLocaleString("en-US")}
     </span>
   );
 }

@@ -115,7 +115,7 @@ export function TermsText() {
       <Section title="4. Coins, gifts and diamonds">
         <p>
           Coins are bought to send gifts in LIVE rooms and can&apos;t be exchanged for money. Creators receive diamonds
-          from gifts and, once they meet the creator requirements, can cash out their share through Stripe. Coins and
+          from gifts and, once they meet the creator requirements, can cash out their share in Bhutanese ngultrum (Nu.). Coins and
           diamonds have no value outside FLIQ.
         </p>
       </Section>

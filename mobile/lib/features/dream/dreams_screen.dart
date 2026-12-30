@@ -8,6 +8,7 @@ import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_theme.dart';
 import 'dream_screen.dart';
 import 'new_dream_screen.dart';
+import '../../core/ui/coin.dart';
 
 /// FLIQ DREAM: your AI stories, and ones other people shared publicly.
 class DreamsScreen extends StatefulWidget {
@@ -208,7 +209,7 @@ class _PriceNote extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.toll_outlined, size: 18, color: FliqColors.muted),
+          const CoinIcon(size: 20),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

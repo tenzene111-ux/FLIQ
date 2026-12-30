@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { serializeGift } from "@/lib/gift-tiers";
 import { HEART_ME } from "@/lib/fan-club";
 import { move } from "@/lib/ledger";
+import { CURRENCY } from "@/lib/money-rules";
 
 // Coins come from the one-time starter grant or a real purchase (Stripe on
 // the web; app stores on phones) and are spent on gifts. Gifts turn into
@@ -54,17 +55,19 @@ export async function getGiftCatalog() {
   return gifts.map(serializeGift);
 }
 
+// In chhertum (Nu. x 100). Bigger packs give up to 10% more coins; see
+// money-rules.ts before making them any cheaper.
 const DEFAULT_COIN_PACKAGES: { name: string; coinAmount: number; priceCents: number; sortOrder: number }[] = [
-  { name: "Starter", coinAmount: 100, priceCents: 99, sortOrder: 0 },
-  { name: "Popular", coinAmount: 550, priceCents: 499, sortOrder: 1 },
-  { name: "Value", coinAmount: 1200, priceCents: 999, sortOrder: 2 },
-  { name: "Plus", coinAmount: 2600, priceCents: 1999, sortOrder: 3 },
-  { name: "Mega", coinAmount: 7000, priceCents: 4999, sortOrder: 4 },
+  { name: "Starter", coinAmount: 100, priceCents: 10_000, sortOrder: 0 },
+  { name: "Popular", coinAmount: 515, priceCents: 50_000, sortOrder: 1 },
+  { name: "Value", coinAmount: 1050, priceCents: 100_000, sortOrder: 2 },
+  { name: "Plus", coinAmount: 2700, priceCents: 250_000, sortOrder: 3 },
+  { name: "Mega", coinAmount: 5500, priceCents: 500_000, sortOrder: 4 },
 ];
 
 export async function getCoinPackages() {
   const existing = await prisma.coinPackage.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } });
   if (existing.length > 0) return existing;
-  await prisma.coinPackage.createMany({ data: DEFAULT_COIN_PACKAGES });
+  await prisma.coinPackage.createMany({ data: DEFAULT_COIN_PACKAGES.map((p) => ({ ...p, currency: CURRENCY })) });
   return prisma.coinPackage.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } });
 }

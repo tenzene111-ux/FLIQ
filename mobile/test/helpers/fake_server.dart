@@ -1258,16 +1258,16 @@ class FakeFliqServer {
         'creatorSharePercent': 50,
         'earnings': {
           'cashableDiamonds': 50,
-          'cashableCents': 50,
+          'cashableCents': 5000,
           'last30DaysDiamonds': 50,
           'lifetimeDiamonds': 50,
-          'lifetimeCents': 50,
+          'lifetimeCents': 5000,
         },
         'payouts': {
           'available': true,
           'connected': false,
           'enabled': false,
-          'minCents': 1000,
+          'minCents': 100000,
           'history': [],
         },
       });

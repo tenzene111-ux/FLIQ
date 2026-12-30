@@ -986,7 +986,7 @@ model CoinPackage {
   name       String
   coinAmount Int
   priceCents Int
-  currency   String   @default("usd")
+  currency   String   @default("btn")
   active     Boolean  @default(true)
   sortOrder  Int      @default(0)
   createdAt  DateTime @default(now())
@@ -1142,7 +1142,7 @@ model Payout {
   coins            Int      @default(0) // legacy: payouts before diamonds existed
   diamonds         Int      @default(0)
   amountCents      Int
-  currency         String   @default("usd")
+  currency         String   @default("btn")
   status           String   @default("pending") // pending | paid | failed
   stripeTransferId String?
   failureReason    String?
@@ -1158,7 +1158,7 @@ model Promotion {
   userId                  String
   videoId                 String
   budgetCents             Int
-  currency                String    @default("usd")
+  currency                String    @default("btn")
   targetViews             Int
   deliveredViews          Int       @default(0)
   status                  String    @default("pending") // pending | active | completed | failed

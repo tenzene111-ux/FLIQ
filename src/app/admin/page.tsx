@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Users, UserCheck, Video, Eye, Flag, DollarSign } from "lucide-react";
+import { Users, UserCheck, Video, Eye, Flag, Banknote } from "lucide-react";
 import { StatTile } from "@/components/analytics/StatTile";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ErrorState } from "@/components/ui/ErrorState";
@@ -53,7 +53,7 @@ export default function AdminOverviewPage() {
           <StatTile icon={Video} label="Videos" value={stats.videos} accent="#8b5cf6" />
           <StatTile icon={Eye} label="Total Views" value={stats.views} accent="#3b82f6" />
           <StatTile icon={Flag} label="Reports (pending)" value={stats.pendingReports} accent="#f43f5e" />
-          <StatTile icon={DollarSign} label="Revenue" value={stats.revenue} accent="#f59e0b" />
+          <StatTile icon={Banknote} label="Revenue" value={stats.revenue} accent="#f59e0b" />
         </div>
       )}
     </div>

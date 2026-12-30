@@ -27,6 +27,7 @@ import '../dream/dreams_screen.dart';
 import '../spot/spot_screen.dart';
 import '../mirror/mirror_editor_screen.dart';
 import '../opportunity/marketplace_screen.dart';
+import '../../core/ui/coin.dart';
 
 /// Settings: legal pages, sign out and account deletion (app stores require
 /// that people can delete their account from inside the app).
@@ -124,7 +125,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onTap: () => _push(const NotificationSettingsScreen()),
           ),
           _Row(
-            icon: Icons.monetization_on_outlined,
+            coin: true,
             label: 'Coin Wallet',
             onTap: () => _push(const CreatorScreen()),
           ),
@@ -374,18 +375,20 @@ class _Group extends StatelessWidget {
 class _Row extends StatelessWidget {
   const _Row({
     super.key,
-    required this.icon,
+    this.icon,
+    this.coin = false,
     required this.label,
     required this.onTap,
   });
 
-  final IconData icon;
+  final IconData? icon;
+  final bool coin;
   final String label;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) => ListTile(
-    leading: Icon(icon, color: Colors.white),
+    leading: coin ? const CoinIcon(size: 24) : Icon(icon, color: Colors.white),
     title: Text(label, style: const TextStyle(fontSize: 15)),
     trailing: const Icon(Icons.chevron_right, color: FliqColors.muted2),
     onTap: onTap,

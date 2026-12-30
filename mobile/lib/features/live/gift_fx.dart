@@ -8,6 +8,7 @@ import 'package:video_player/video_player.dart';
 import '../../core/models/live.dart';
 import '../feed/format.dart';
 import 'gift_video.dart';
+import '../../core/ui/coin.dart';
 
 /// TikTok-style gift effects for a LIVE room, the same as the website's:
 ///  - every gift slides in at the left with the sender's photo, and repeats
@@ -150,7 +151,7 @@ class GiftLane {
   Timer? timer;
 }
 
-/// A gold coin and an exact number of coins.
+/// The FLIQ coin and an exact number of coins.
 class CoinAmount extends StatelessWidget {
   const CoinAmount(this.coins, {super.key, this.size = 13});
 
@@ -162,11 +163,7 @@ class CoinAmount extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(
-          Icons.monetization_on,
-          size: size + 2,
-          color: const Color(0xFFFFD54F),
-        ),
+        CoinIcon(size: size + 4),
         const SizedBox(width: 3),
         Text(
           formatCoins(coins),

@@ -37,6 +37,7 @@ import '../../core/ui/fliq_widgets.dart';
 import '../../core/ui/fliq_theme.dart';
 import '../../core/ui/glass.dart';
 import '../../core/ui/safety.dart';
+import '../../core/ui/coin.dart';
 
 /// One LIVE room. The host sends their camera (or only their voice in an
 /// audio room); guests the host lets on stage join them; everyone else
@@ -2651,12 +2652,8 @@ class _GiftSheetState extends State<_GiftSheet> {
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                 ),
                 const Spacer(),
-                const Icon(
-                  Icons.monetization_on,
-                  size: 16,
-                  color: Color(0xFFFFD54F),
-                ),
-                const SizedBox(width: 4),
+                const CoinIcon(size: 20),
+                const SizedBox(width: 5),
                 Text(_coins == null ? '...' : formatCount(_coins!)),
               ],
             ),
