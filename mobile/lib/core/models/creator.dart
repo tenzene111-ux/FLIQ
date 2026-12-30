@@ -81,6 +81,9 @@ class CreatorEarnings {
     required this.payoutsAvailable,
     required this.payoutsEnabled,
     required this.minPayoutCents,
+    this.bankFeeCents = 0,
+    this.taxCents = 0,
+    this.netCents = 0,
   });
 
   /// GET /api/creator/monetization.
@@ -112,6 +115,9 @@ class CreatorEarnings {
       payoutsAvailable: pay['available'] == true,
       payoutsEnabled: pay['enabled'] == true,
       minPayoutCents: n(pay['minCents']),
+      bankFeeCents: n((pay['breakdown'] as Map?)?['bankFeeCents']),
+      taxCents: n((pay['breakdown'] as Map?)?['taxCents']),
+      netCents: n((pay['breakdown'] as Map?)?['netCents']),
     );
   }
 
@@ -126,6 +132,11 @@ class CreatorEarnings {
   final bool payoutsAvailable;
   final bool payoutsEnabled;
   final int minPayoutCents;
+
+  /// What a cash-out now would lose to the bank and tax, and what is left.
+  final int bankFeeCents;
+  final int taxCents;
+  final int netCents;
 }
 
 class DayPoint {

@@ -122,7 +122,7 @@ async function main() {
       check("a repeated gift tap is not charged twice", again.status === 200 && again.data?.duplicate === true, `status ${again.status}`);
       const after = { viewer: (await call(viewer, "/api/wallet")).data, host: (await call(demo, "/api/wallet")).data };
       check("viewer pays coins once", before.viewer.balance - after.viewer.balance === rose.coinCost, `${before.viewer.balance} → ${after.viewer.balance}`);
-      check("host earns diamonds", after.host.diamonds - before.host.diamonds === Math.floor(rose.coinCost / 2), `${before.host.diamonds} → ${after.host.diamonds}`);
+      check("host earns diamonds", after.host.diamonds - before.host.diamonds === Math.floor((rose.coinCost * 80) / 100), `${before.host.diamonds} → ${after.host.diamonds}`);
     } else check("gift catalog loads", false, "no affordable gift");
     await call(demo, `/api/live/${roomId}/end`, { body: {} });
   }

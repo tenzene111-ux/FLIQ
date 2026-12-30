@@ -12,6 +12,7 @@ import 'applications_screen.dart';
 import 'listing_editor_screen.dart';
 import 'matches_screen.dart';
 import 'opportunity_widgets.dart';
+import '../../core/ui/coin.dart';
 
 class ListingScreen extends StatefulWidget {
   const ListingScreen({super.key, required this.code});
@@ -179,7 +180,7 @@ class _ListingScreenState extends State<ListingScreen> {
                     ),
                   const SizedBox(height: 12),
                   _Fact(
-                    icon: Icons.toll_outlined,
+                    coin: true,
                     text: l.isService
                         ? 'Price: from ${coins(l.budgetCoins)}'
                         : 'Budget: ${coins(l.budgetCoins)}',
@@ -357,8 +358,9 @@ class _ListingScreenState extends State<ListingScreen> {
 }
 
 class _Fact extends StatelessWidget {
-  const _Fact({required this.icon, required this.text});
-  final IconData icon;
+  const _Fact({this.icon, this.coin = false, required this.text});
+  final IconData? icon;
+  final bool coin;
   final String text;
 
   @override
@@ -367,7 +369,9 @@ class _Fact extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, size: 18, color: FliqColors.muted),
+        coin
+            ? const CoinIcon(size: 18)
+            : Icon(icon, size: 18, color: FliqColors.muted),
         const SizedBox(width: 8),
         Expanded(child: Text(text)),
       ],

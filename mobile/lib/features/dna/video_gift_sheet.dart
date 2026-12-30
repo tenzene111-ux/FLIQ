@@ -6,6 +6,7 @@ import '../../core/data/fliq_api.dart';
 import '../../core/models/live.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/coin.dart';
 
 /// Send a gift to a video. Its diamonds are split by the video's agreed
 /// shares (creator, credited people, the original's creator).
@@ -100,8 +101,8 @@ class _VideoGiftSheetState extends State<_VideoGiftSheet> {
                   ),
                 ),
                 if (_coins != null)
-                  Text(
-                    '🪙 $_coins',
+                  CoinText(
+                    '$_coins',
                     key: const Key('gift_coins'),
                     style: const TextStyle(color: FliqColors.warning),
                   ),

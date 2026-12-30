@@ -1,11 +1,11 @@
 import { prisma } from "@/lib/db";
 import { withAuth, jsonError, jsonOk } from "@/lib/api";
-import { getStripe, isStripeConfigured } from "@/lib/stripe";
+import { getStripe, canUseStripe } from "@/lib/stripe";
 
 // Sends the creator to Stripe's hosted onboarding to add their bank details
 // and identity — Fliq never sees or stores bank details.
 export const POST = withAuth(async (req, { user }) => {
-  if (!isStripeConfigured()) return jsonError("Payouts aren't set up yet", 503);
+  if (!canUseStripe()) return jsonError("Payouts aren't set up yet", 503);
   const account = await prisma.creatorAccount.findUnique({ where: { userId: user.id } });
   if (!account || account.status !== "active") return jsonError("Join monetization first", 403);
 

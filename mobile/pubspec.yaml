@@ -99,6 +99,7 @@ flutter:
   # Comment stickers (the same pictures as the website's public/stickers).
   assets:
     - assets/stickers/
+    - assets/coin/
 
   # FLIQ's brand font (same as the website), SIL Open Font License (assets/fonts/OFL.txt).
   fonts:

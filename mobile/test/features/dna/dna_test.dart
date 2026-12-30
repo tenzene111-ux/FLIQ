@@ -501,14 +501,14 @@ void main() {
     await _settle(tester);
     await tester.tap(find.byKey(const Key('dna_gift')));
     await _settle(tester);
-    expect(find.text('🪙 500'), findsOneWidget);
+    expect(find.text('500'), findsOneWidget);
     await tester.tap(find.byKey(const Key('video_gift_g1')));
     await _settle(tester);
     final body = server.body('POST', '/videos/v2/dna/gift');
     expect(body['giftId'], 'g1');
     expect(body['quantity'], 1);
     expect((body['requestId'] as String).length, greaterThanOrEqualTo(8));
-    expect(find.text('🪙 490'), findsOneWidget);
+    expect(find.text('490'), findsOneWidget);
   });
 
   testWidgets('Settings: credits waiting for an answer are listed', (

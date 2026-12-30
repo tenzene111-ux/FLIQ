@@ -7,10 +7,12 @@ import { SettingsSubpage } from "@/components/settings/SettingsSubpage";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ListRowSkeleton } from "@/components/ui/Skeleton";
 import { Button } from "@/components/ui/Button";
-import { Coins, Gem, ArrowDownLeft, ArrowUpRight, Gift as GiftIcon, Info, Plus } from "lucide-react";
+import { Gem, ArrowDownLeft, ArrowUpRight, Gift as GiftIcon, Info, Plus } from "lucide-react";
 import { formatCount, formatTimeAgo } from "@/lib/utils";
 import { toast } from "@/store/toast";
 import { cn } from "@/lib/utils";
+import { CoinIcon } from "@/components/ui/CoinIcon";
+import { BANK_FEE_PERCENT, coinsForRecharge, CREATOR_SHARE, DIAMOND_VALUE_CENTS, formatMoney, RECHARGE_FEE_PERCENT } from "@/lib/money-rules";
 
 interface PersonBrief {
   id: string;
@@ -49,10 +51,6 @@ interface CoinPackage {
   coinAmount: number;
   priceCents: number;
   currency: string;
-}
-
-function formatPrice(cents: number, currency: string) {
-  return new Intl.NumberFormat(undefined, { style: "currency", currency: currency.toUpperCase() }).format(cents / 100);
 }
 
 function WalletPageInner() {
@@ -147,7 +145,7 @@ function WalletPageInner() {
       <div className="px-4">
         <div className="rounded-2xl bg-gradient-brand-diag p-5 flex flex-col items-center text-center">
           <span className="flex items-center gap-2 text-white/80 text-xs font-medium uppercase tracking-wide">
-            <Coins size={14} /> Your balance
+            <CoinIcon size={18} /> Your balance
           </span>
           <p className="text-white text-4xl font-bold mt-2">{balance === null ? "…" : formatCount(balance)}</p>
           <p className="text-white/70 text-xs mt-1">Fliq Coins</p>
@@ -169,17 +167,21 @@ function WalletPageInner() {
         <div className="flex items-start gap-2 mt-4 rounded-xl bg-surface-2 border border-border px-3 py-3">
           <Info size={14} className="text-muted-2 shrink-0 mt-0.5" />
           <p className="text-muted-2 text-[11px] leading-snug">
-            Fliq Coins are bought below and spent sending gifts during LIVEs. Gifts you receive turn into diamonds, which
-            creators in the program can cash out. Coins themselves can&apos;t be withdrawn or exchanged back into cash.
+            Recharge {formatMoney(10_000)} and you get {coinsForRecharge(10_000)} coins, after the bank&apos;s{" "}
+            {BANK_FEE_PERCENT}% fee and FLIQ&apos;s {RECHARGE_FEE_PERCENT}%. When someone sends you a gift, you get{" "}
+            {Math.round(CREATOR_SHARE * 100)}% of its coins as diamonds, and 1 diamond is worth{" "}
+            {formatMoney(DIAMOND_VALUE_CENTS)}. Creators in the program can cash diamonds out. Coins can&apos;t be turned
+            back into money.
           </p>
         </div>
       </div>
 
       <div className="mt-5">
         <p className="px-4 text-xs font-semibold text-muted-2 uppercase tracking-wide mb-1.5">Buy Coins</p>
-        {!purchasesEnabled ? (
-          <p className="px-4 text-muted-2 text-xs">Coin purchases aren&apos;t set up yet.</p>
-        ) : packages === null ? (
+        {!purchasesEnabled && (
+          <p className="px-4 pb-2 text-muted-2 text-xs">Buying coins isn&apos;t open yet. These are the prices it will start with.</p>
+        )}
+        {packages === null ? (
           <div className="grid grid-cols-2 gap-3 px-4">
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="h-24 rounded-xl bg-surface-2 animate-pulse" />
@@ -191,18 +193,19 @@ function WalletPageInner() {
               <button
                 key={pkg.id}
                 onClick={() => buy(pkg)}
-                disabled={buying !== null}
+                disabled={buying !== null || !purchasesEnabled}
                 className={cn(
-                  "flex flex-col items-center gap-1 rounded-xl border border-border py-4 hover:bg-white/5 disabled:opacity-50"
+                  "flex flex-col items-center gap-1 rounded-xl border border-border py-4 enabled:hover:bg-white/5",
+                  buying !== null && "opacity-50"
                 )}
               >
                 <span className="flex items-center gap-1 text-white font-bold text-lg">
-                  <Coins size={16} className="text-warning" /> {formatCount(pkg.coinAmount)}
+                  <CoinIcon size={22} /> {pkg.coinAmount.toLocaleString("en-US")}
                 </span>
                 <span className="text-muted-2 text-[11px]">{pkg.name}</span>
                 <span className="mt-1 text-xs font-semibold text-fliq-cyan flex items-center gap-1">
-                  {buying === pkg.id ? "..." : formatPrice(pkg.priceCents, pkg.currency)}
-                  {buying !== pkg.id && <Plus size={11} />}
+                  {buying === pkg.id ? "..." : formatMoney(pkg.priceCents, pkg.currency)}
+                  {purchasesEnabled && buying !== pkg.id && <Plus size={11} />}
                 </span>
               </button>
             ))}
@@ -247,13 +250,13 @@ function HistoryRow({ t }: { t: HistoryItem }) {
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-white text-sm">
-            Bought {t.packageName} <span className="text-muted-2">({formatPrice(t.priceCents, t.currency)})</span>
+            Bought {t.packageName} <span className="text-muted-2">({formatMoney(t.priceCents, t.currency)})</span>
           </p>
           <p className="text-muted-2 text-xs mt-0.5">{formatTimeAgo(t.createdAt)}</p>
         </div>
         <span className="text-sm font-bold shrink-0 flex items-center gap-1 text-success">
           +{formatCount(t.coinAmount)}
-          <Coins size={13} />
+          <CoinIcon size={16} />
         </span>
       </div>
     );
@@ -277,7 +280,7 @@ function HistoryRow({ t }: { t: HistoryItem }) {
       <span className={cn("text-sm font-bold shrink-0 flex items-center gap-1", sent ? "text-danger" : "text-success")}>
         {sent ? "-" : "+"}
         {sent ? formatCount(t.coinAmount) : formatCount(t.diamondAmount)}
-        {sent ? <Coins size={13} /> : <Gem size={13} />}
+        {sent ? <CoinIcon size={16} /> : <Gem size={13} />}
       </span>
     </div>
   );

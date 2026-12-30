@@ -7,7 +7,7 @@ import { SettingsSubpage } from "@/components/settings/SettingsSubpage";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ListRowSkeleton } from "@/components/ui/Skeleton";
-import { formatUsd } from "@/components/settings/useMonetization";
+import { formatMoney } from "@/lib/money-rules";
 import { toast } from "@/store/toast";
 import { formatCount, cn } from "@/lib/utils";
 
@@ -19,7 +19,7 @@ interface VideoBrief {
 interface PromoteData {
   available: boolean;
   packages: { id: string; budgetCents: number; targetViews: number }[];
-  promotions: { id: string; status: string; budgetCents: number; targetViews: number; deliveredViews: number; video: VideoBrief }[];
+  promotions: { id: string; status: string; budgetCents: number; currency: string; targetViews: number; deliveredViews: number; video: VideoBrief }[];
   videos: VideoBrief[];
 }
 
@@ -103,7 +103,7 @@ function PromoteInner() {
               onClick={() => setPackageId(p.id)}
               className={cn("rounded-xl border p-3 text-left", packageId === p.id ? "border-fliq-magenta bg-white/5" : "border-border")}
             >
-              <p className="text-white font-semibold">{formatUsd(p.budgetCents)}</p>
+              <p className="text-white font-semibold">{formatMoney(p.budgetCents)}</p>
               <p className="text-muted text-xs">~{formatCount(p.targetViews)} extra views</p>
             </button>
           ))}
@@ -130,7 +130,7 @@ function PromoteInner() {
                       <div className="h-full bg-fliq-magenta" style={{ width: `${pct}%` }} />
                     </div>
                     <p className="text-muted text-[11px] mt-1">
-                      {formatCount(p.deliveredViews)} / {formatCount(p.targetViews)} views · {formatUsd(p.budgetCents)} ·{" "}
+                      {formatCount(p.deliveredViews)} / {formatCount(p.targetViews)} views · {formatMoney(p.budgetCents, p.currency)} ·{" "}
                       {p.status === "active" ? "Running" : p.status === "completed" ? "Finished" : "Payment failed"}
                     </p>
                   </div>

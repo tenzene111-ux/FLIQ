@@ -2,23 +2,25 @@ import { prisma } from "@/lib/db";
 import { getStripe, isStripeConfigured } from "@/lib/stripe";
 
 export {
+  CURRENCY,
+  formatMoney,
   COIN_VALUE_CENTS,
-  DIAMONDS_PER_COIN,
   DIAMOND_VALUE_CENTS,
   CREATOR_SHARE,
   MIN_PAYOUT_CENTS,
   ELIGIBILITY,
   coinsToDiamonds,
   diamondsToCents,
+  payoutBreakdown,
 } from "@/lib/money-rules";
 import { ELIGIBILITY } from "@/lib/money-rules";
 
-/** Paid promotion packages: price → estimated extra views delivered in For You. */
+/** Paid promotion packages: price (chhertum) → estimated extra views delivered in For You. */
 export const PROMOTE_PACKAGES = [
-  { id: "p5", budgetCents: 500, targetViews: 500 },
-  { id: "p10", budgetCents: 1000, targetViews: 1100 },
-  { id: "p25", budgetCents: 2500, targetViews: 3000 },
-  { id: "p50", budgetCents: 5000, targetViews: 6500 },
+  { id: "p5", budgetCents: 50_000, targetViews: 500 },
+  { id: "p10", budgetCents: 100_000, targetViews: 1100 },
+  { id: "p25", budgetCents: 250_000, targetViews: 3000 },
+  { id: "p50", budgetCents: 500_000, targetViews: 6500 },
 ] as const;
 
 export async function getEligibility(userId: string) {

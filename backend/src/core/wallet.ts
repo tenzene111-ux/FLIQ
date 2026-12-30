@@ -3,6 +3,7 @@ import { prisma } from "../prisma/client.js";
 import { serializeGift } from "./gift-tiers.js";
 import { HEART_ME } from "./fan-club.js";
 import { move } from "./ledger.js";
+import { coinsForRecharge, CURRENCY } from "./money-rules.js";
 
 // Coins come from the one-time starter grant or a real purchase (Stripe on
 // the web; app stores on phones) and are spent on gifts. Gifts turn into
@@ -54,13 +55,14 @@ export async function getGiftCatalog() {
   return gifts.map(serializeGift);
 }
 
-const DEFAULT_COIN_PACKAGES: { name: string; coinAmount: number; priceCents: number; sortOrder: number }[] = [
-  { name: "Starter", coinAmount: 100, priceCents: 99, sortOrder: 0 },
-  { name: "Popular", coinAmount: 550, priceCents: 499, sortOrder: 1 },
-  { name: "Value", coinAmount: 1200, priceCents: 999, sortOrder: 2 },
-  { name: "Plus", coinAmount: 2600, priceCents: 1999, sortOrder: 3 },
-  { name: "Mega", coinAmount: 7000, priceCents: 4999, sortOrder: 4 },
-];
+// Prices in chhertum (Nu. x 100). Every recharge gives coins at the same rate.
+const DEFAULT_COIN_PACKAGES = [
+  { name: "Starter", priceCents: 10_000 },
+  { name: "Popular", priceCents: 50_000 },
+  { name: "Value", priceCents: 100_000 },
+  { name: "Plus", priceCents: 250_000 },
+  { name: "Mega", priceCents: 500_000 },
+].map((p, sortOrder) => ({ ...p, sortOrder, coinAmount: coinsForRecharge(p.priceCents), currency: CURRENCY }));
 
 export async function getCoinPackages() {
   const existing = await prisma.coinPackage.findMany({ where: { active: true }, orderBy: { sortOrder: "asc" } });

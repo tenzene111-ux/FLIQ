@@ -112,6 +112,7 @@ export const SERVICES: ServiceDef[] = [
     required: ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
     setupUrl: "https://dashboard.stripe.com/apikeys",
     steps: [
+      "FLIQ's money is in ngultrum (Nu.), which Stripe can't charge or pay out. Even with these keys, coins and cash-outs stay closed until a Bhutanese payment service is connected.",
       "Stripe dashboard → Developers → API keys → copy the Secret key → STRIPE_SECRET_KEY (start with a test key, sk_test_...).",
       "Developers → Webhooks → Add endpoint: <your site>/api/webhooks/stripe, events checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.expired, checkout.session.async_payment_failed → copy the Signing secret → STRIPE_WEBHOOK_SECRET.",
       "For creator payouts: Stripe dashboard → Connect → get started (choose Express accounts). Payouts are paid from your Stripe balance, so coin sales fund them.",

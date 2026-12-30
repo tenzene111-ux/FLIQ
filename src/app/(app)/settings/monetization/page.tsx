@@ -7,7 +7,9 @@ import { SettingsSubpage } from "@/components/settings/SettingsSubpage";
 import { Button } from "@/components/ui/Button";
 import { ListRowSkeleton } from "@/components/ui/Skeleton";
 import { ErrorState } from "@/components/ui/ErrorState";
-import { useMonetization, formatUsd } from "@/components/settings/useMonetization";
+import { PayoutBreakdown } from "@/components/settings/PayoutBreakdown";
+import { useMonetization } from "@/components/settings/useMonetization";
+import { formatMoney } from "@/lib/money-rules";
 import { toast } from "@/store/toast";
 import { formatCount, cn } from "@/lib/utils";
 
@@ -40,7 +42,7 @@ export default function MonetizationPage() {
           <>
             <div className="rounded-2xl bg-gradient-brand-diag p-5">
               <p className="text-white/80 text-xs uppercase tracking-wide font-medium">Gift earnings you can cash out</p>
-              <p className="text-white text-3xl font-bold mt-1">{formatUsd(data.earnings.cashableCents)}</p>
+              <p className="text-white text-3xl font-bold mt-1">{formatMoney(data.earnings.cashableCents)}</p>
               <p className="text-white/80 text-xs mt-1 flex items-center gap-1">
                 <Gem size={12} /> {formatCount(data.earnings.cashableDiamonds)} diamonds · you keep {data.creatorSharePercent}% of every gift
               </p>
@@ -51,10 +53,12 @@ export default function MonetizationPage() {
                 </div>
                 <div>
                   <p className="text-white/70 text-[11px]">All time</p>
-                  <p className="font-semibold">{formatUsd(data.earnings.lifetimeCents)}</p>
+                  <p className="font-semibold">{formatMoney(data.earnings.lifetimeCents)}</p>
                 </div>
               </div>
             </div>
+
+            <PayoutBreakdown data={data.payouts.breakdown} />
 
             {data.joined ? (
               <div className="flex flex-col rounded-2xl border border-border overflow-hidden">

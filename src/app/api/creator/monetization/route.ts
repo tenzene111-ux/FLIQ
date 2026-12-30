@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { withAuth, jsonOk } from "@/lib/api";
-import { isStripeConfigured } from "@/lib/stripe";
+import { canUseStripe } from "@/lib/stripe";
 import {
   getEligibility,
   refreshPayoutStatus,
@@ -8,6 +8,7 @@ import {
   diamondsToCents,
   CREATOR_SHARE,
   MIN_PAYOUT_CENTS,
+  payoutBreakdown,
 } from "@/lib/creator-money";
 
 // Everything the Monetization and Payouts screens show.
@@ -34,11 +35,12 @@ export const GET = withAuth(async (_req, { user }) => {
       lifetimeCents: diamondsToCents(giftsAll._sum.diamondAmount ?? 0),
     },
     payouts: {
-      available: isStripeConfigured(),
+      available: canUseStripe(),
       connected: Boolean(account?.stripeAccountId),
       enabled: Boolean(account?.payoutsEnabled),
       minCents: MIN_PAYOUT_CENTS,
-      history: payouts.map((p) => ({ id: p.id, amountCents: p.amountCents, status: p.status, createdAt: p.createdAt })),
+      breakdown: payoutBreakdown(diamondsToCents(cashable)),
+      history: payouts.map((p) => ({ id: p.id, amountCents: p.amountCents, currency: p.currency, bankFeeCents: p.bankFeeCents, taxCents: p.taxCents, status: p.status, createdAt: p.createdAt })),
     },
   });
 });

@@ -361,7 +361,7 @@ class _EventEditorScreenState extends State<EventEditorScreen> {
               padding: EdgeInsets.only(top: 6),
               child: Text(
                 'Tickets are paid in FLIQ coins. People can give a ticket back '
-                'for a refund until the event starts. You receive half of each '
+                'for a refund until the event starts. You receive 80% of each '
                 'ticket as diamonds once the event ends, the same as gifts.',
                 style: TextStyle(color: FliqColors.muted, fontSize: 12),
               ),

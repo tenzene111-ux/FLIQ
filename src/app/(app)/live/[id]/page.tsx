@@ -19,7 +19,6 @@ import {
   Pin,
   Shield,
   Gift,
-  Coins,
   UserPlus2,
   Flag,
   VolumeX,
@@ -37,6 +36,7 @@ import { ReportSheet } from "@/components/moderation/ReportSheet";
 import { GuestInviteSheet } from "@/components/live/GuestInviteSheet";
 import { ModerationSheet } from "@/components/live/ModerationSheet";
 import { GiftSheet } from "@/components/live/GiftSheet";
+import { CoinIcon } from "@/components/ui/CoinIcon";
 import { CoinAmount, useGiftFx } from "@/components/live/GiftFx";
 import { FanBadge, LiveFans } from "@/components/live/LiveFans";
 import { HostGiftsSheet, type LiveGiftSummary } from "@/components/live/HostGiftsSheet";
@@ -373,7 +373,7 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
             <SummaryStat icon={Users} label="Unique viewers" value={formatCount(summary.uniqueViewers)} />
             <SummaryStat icon={MessageCircle} label="Chat + reactions" value={formatCount(summary.chatCount + summary.reactionCount)} />
             <SummaryStat icon={UserPlus2} label="New followers" value={`+${formatCount(summary.newFollowers)}`} />
-            {summary.coinsEarned > 0 && <SummaryStat icon={Coins} label="Coins earned" value={formatCount(summary.coinsEarned)} />}
+            {summary.coinsEarned > 0 && <SummaryStat icon={CoinIcon} label="Coins earned" value={formatCount(summary.coinsEarned)} />}
           </div>
         )}
 
@@ -707,7 +707,7 @@ export default function LiveViewPage({ params }: { params: Promise<{ id: string 
   );
 }
 
-function SummaryStat({ icon: Icon, label, value }: { icon: typeof Users; label: string; value: string }) {
+function SummaryStat({ icon: Icon, label, value }: { icon: typeof Users | typeof CoinIcon; label: string; value: string }) {
   return (
     <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-3 flex flex-col items-center gap-1">
       <Icon size={16} className="text-muted-2" />
