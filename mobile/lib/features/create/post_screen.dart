@@ -334,7 +334,7 @@ class _PostScreenState extends State<PostScreen> {
                         ),
                       ),
                 value: _scheduledFor != null,
-                activeThumbColor: Colors.white,
+                activeThumbColor: Colors.black,
                 activeTrackColor: FliqColors.magenta,
                 onChanged: (on) =>
                     on ? _schedule() : setState(() => _scheduledFor = null),
@@ -493,7 +493,7 @@ class _PostScreenState extends State<PostScreen> {
     secondary: Icon(icon),
     title: Text(label),
     value: value,
-    activeThumbColor: Colors.white,
+    activeThumbColor: Colors.black,
     activeTrackColor: FliqColors.magenta,
     onChanged: onChanged,
   );

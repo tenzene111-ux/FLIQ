@@ -222,7 +222,7 @@ class UnreadDot extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
     decoration: BoxDecoration(
-      color: muted ? FliqColors.muted2 : FliqColors.magenta,
+      color: muted ? FliqColors.muted2 : FliqColors.danger,
       borderRadius: BorderRadius.circular(10),
     ),
     child: Text(

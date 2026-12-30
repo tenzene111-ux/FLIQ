@@ -197,7 +197,7 @@ class _TwoStepScreenState extends State<TwoStepScreen> {
         title: Text(_name(m)),
         subtitle: Text(subtitle),
         value: _status!.methods.contains(m),
-        activeThumbColor: Colors.white,
+        activeThumbColor: Colors.black,
         activeTrackColor: FliqColors.magenta,
         onChanged: _busy ? null : (on) => _toggle(m, on),
       );

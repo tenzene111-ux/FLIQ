@@ -73,9 +73,8 @@ class _FamilyCodeScreenState extends State<FamilyCodeScreen> {
       final added = (await _teens()).difference(before);
       if (added.isEmpty || !mounted) return;
       _poll?.cancel();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Paired with @${added.first}')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Paired with @${added.first}')));
       Navigator.of(context).pop();
     } catch (_) {
       // The next check catches up.

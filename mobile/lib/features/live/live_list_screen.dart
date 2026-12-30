@@ -187,7 +187,7 @@ class _RoomCard extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
           gradient: const LinearGradient(
-            colors: [FliqColors.magenta, Color(0xFF7C3AED)],
+            colors: [FliqColors.fill, Color(0xFF262B30)],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),

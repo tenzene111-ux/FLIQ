@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../core/models/video.dart';
-import '../../core/ui/fliq_theme.dart';
 import 'format.dart';
 
 /// A post's cover, or a colour card with its caption when there's no cover.
@@ -89,12 +88,16 @@ class VideoThumb extends StatelessWidget {
                 key: Key('pinned_${v.id}'),
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
-                  color: FliqColors.pink,
+                  color: Colors.white,
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: const Text(
                   'Pinned',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    color: Colors.black,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ),

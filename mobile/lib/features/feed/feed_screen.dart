@@ -6,15 +6,15 @@ import '../../core/data/fliq_api.dart';
 import '../../core/models/video.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_icons.dart';
-import '../../core/ui/fliq_widgets.dart';
 import '../discover/search_screen.dart';
 import '../live/live_list_screen.dart';
+import 'cinema.dart';
 import 'suggested_accounts.dart';
 import 'video_page.dart';
 import 'video_preloader.dart';
 
-/// Full-screen vertical feed with Following / For You / Friends tabs.
-/// Top right: Search, and below it a LIVE button you can tap or swipe left.
+/// The home feed in the Cinema look, with Following / For You / Friends
+/// tabs. LIVE is top left (tap it, or swipe it left) and Search top right.
 /// Notifications live in Inbox → Activity.
 class FeedScreen extends StatefulWidget {
   const FeedScreen({super.key, required this.isVisible});
@@ -28,25 +28,24 @@ class FeedScreen extends StatefulWidget {
 
 class _FeedScreenState extends State<FeedScreen> {
   String _tab = 'foryou';
-  final _controller = PageController();
+  final _controller = PageController(viewportFraction: cinemaFraction);
+  final _refresh = GlobalKey<RefreshIndicatorState>();
   final List<FliqVideo> _videos = [];
   int _index = 0;
   int? _nextOffset = 0;
   bool _loading = false;
   String? _error;
 
-  /// Gets the next two videos ready so swiping feels instant.
+  /// Gets videos ready so swiping feels instant. The next one already stands
+  /// at the side and loads itself, so this starts with the one after it.
   final _preloader = VideoPreloader<VideoPlayerController>(
     open: openPlayer,
     close: (p) => p.dispose(),
   );
-  static const _preloadAhead = 2;
 
   void _warmUpcoming() {
-    final from = _index + 1;
-    if (from >= _videos.length) return _preloader.warm(const []);
-    final to = (from + _preloadAhead).clamp(0, _videos.length);
-    _preloader.warm(_videos.sublist(from, to));
+    final after = _index + 2;
+    _preloader.warm([if (after < _videos.length) _videos[after]]);
   }
 
   @override
@@ -144,26 +143,20 @@ class _FeedScreenState extends State<FeedScreen> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // Header: logo, Following / For You / Friends, Search; LIVE below.
+              // Header: LIVE, Following / For You / Friends, Search.
               Positioned(
                 top: 0,
                 left: 0,
                 right: 0,
-                child: DecoratedBox(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Color(0x99000000), Colors.transparent],
-                    ),
-                  ),
-                  child: SafeArea(
+                child: Builder(
+                  builder: (context) => SafeArea(
                     bottom: false,
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
+                      padding: const EdgeInsets.fromLTRB(16, 4, 6, 0),
                       child: Row(
                         children: [
-                          const FliqLogo(size: 24, showName: false),
+                          _LiveHandle(onOpen: _openLive),
+                          const SizedBox(width: 12),
                           Expanded(
                             // Shrinks the labels a little on narrow phones.
                             child: FittedBox(
@@ -199,23 +192,13 @@ class _FeedScreenState extends State<FeedScreen> {
                             key: const Key('feed_search'),
                             tooltip: 'Search',
                             onPressed: _openSearch,
-                            icon: const FliqIcon(
-                              FliqGlyph.search,
-                              size: 24,
-                              shadow: true,
-                            ),
+                            icon: const FliqIcon(FliqGlyph.search, size: 24),
                           ),
                         ],
                       ),
                     ),
                   ),
                 ),
-              ),
-              // LIVE, just below Search: tap it or swipe it right-to-left.
-              Positioned(
-                right: 0,
-                top: MediaQuery.paddingOf(context).top + 58,
-                child: _LiveHandle(onOpen: _openLive),
               ),
             ],
           ),
@@ -245,10 +228,15 @@ class _FeedScreenState extends State<FeedScreen> {
       );
     }
     return RefreshIndicator(
+      key: _refresh,
+      color: Colors.black,
+      backgroundColor: Colors.white,
+      edgeOffset: MediaQuery.paddingOf(context).top + 40,
       onRefresh: () => _load(reset: true),
-      child: PageView.builder(
+      child: CinemaPager(
         controller: _controller,
-        scrollDirection: Axis.vertical,
+        topInset: 56,
+        onRefresh: () => _refresh.currentState?.show(),
         itemCount: _videos.length,
         onPageChanged: (i) {
           setState(() => _index = i);
@@ -259,7 +247,8 @@ class _FeedScreenState extends State<FeedScreen> {
           key: ValueKey(_videos[i].id),
           video: _videos[i],
           isActive: widget.isVisible && i == _index,
-          preload: i == _index + 1,
+          preload: widget.isVisible && i == _index + 1,
+          passed: i < _index,
           preloader: _preloader,
           onFinished: _next,
         ),
@@ -268,7 +257,7 @@ class _FeedScreenState extends State<FeedScreen> {
   }
 }
 
-/// The LIVE button under Search. A right-to-left swipe (or a tap) opens
+/// The LIVE button. A right-to-left swipe (or a tap) opens
 /// LIVE; it follows your finger a little while you drag.
 class _LiveHandle extends StatefulWidget {
   const _LiveHandle({required this.onOpen});
@@ -298,35 +287,24 @@ class _LiveHandleState extends State<_LiveHandle> {
       onHorizontalDragEnd: _end,
       onHorizontalDragCancel: () => setState(() => _drag = 0),
       child: Padding(
-        // A wide touch area so the swipe is easy to start.
-        padding: const EdgeInsets.fromLTRB(28, 6, 10, 6),
+        // A tall touch area so it's easy to hit.
+        padding: const EdgeInsets.symmetric(vertical: 10),
         child: AnimatedSlide(
           duration: Duration(milliseconds: _drag == 0 ? 180 : 0),
-          offset: Offset(_drag / 70, 0),
+          offset: Offset(_drag / 160, 0),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
             decoration: BoxDecoration(
-              gradient: fliqGlassGradient,
               borderRadius: BorderRadius.circular(20),
-              boxShadow: const [
-                BoxShadow(blurRadius: 10, color: Color(0x66000000)),
-              ],
+              border: Border.all(color: Colors.white70, width: 1.2),
             ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.chevron_left_rounded, size: 16, color: Colors.white),
-                SizedBox(width: 2),
-                Text(
-                  'LIVE',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.6,
-                    color: Colors.white,
-                  ),
-                ),
-              ],
+            child: const Text(
+              'LIVE',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
             ),
           ),
         ),
@@ -350,29 +328,16 @@ class _TabLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              color: selected ? Colors.white : Colors.white60,
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              shadows: const [Shadow(blurRadius: 4, color: Colors.black54)],
-            ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? Colors.white : const Color(0xFFA6ACB2),
+            fontSize: 17,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
           ),
-          const SizedBox(height: 4),
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            height: 2.5,
-            width: selected ? 18 : 0,
-            decoration: BoxDecoration(
-              gradient: fliqGlassGradient,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

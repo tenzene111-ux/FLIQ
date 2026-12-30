@@ -224,7 +224,7 @@ class _CapsuleScreenState extends State<CapsuleScreen> {
           ? FloatingActionButton.extended(
               key: const Key('capsule_add'),
               onPressed: _busy ? null : _add,
-              backgroundColor: FliqColors.pink,
+              backgroundColor: Colors.white,
               icon: const Icon(Icons.add_rounded),
               label: Text(_busy ? 'Adding…' : 'Add to it'),
             )
@@ -281,7 +281,7 @@ class _CapsuleScreenState extends State<CapsuleScreen> {
                 gradient: FliqColors.brandGradient,
                 boxShadow: [
                   BoxShadow(
-                    color: FliqColors.magenta.withValues(alpha: 0.45),
+                    color: FliqColors.magenta.withValues(alpha: 0.18),
                     blurRadius: 40,
                   ),
                 ],

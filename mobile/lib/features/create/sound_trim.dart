@@ -288,7 +288,7 @@ class _SoundTrimState extends State<_SoundTrim> {
           const SizedBox(height: 12),
           FilledButton(
             key: const Key('sound_trim_done'),
-            style: FilledButton.styleFrom(backgroundColor: FliqColors.magenta),
+
             onPressed: () =>
                 Navigator.of(context).pop(SoundCut(_start, _length)),
             child: const Text('Done'),

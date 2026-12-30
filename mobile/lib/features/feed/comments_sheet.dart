@@ -420,7 +420,7 @@ class _CommentsSheetState extends State<CommentsSheet> {
               Icon(
                 c.isLiked ? Icons.favorite : Icons.favorite_border,
                 size: 18,
-                color: c.isLiked ? FliqColors.pink : Colors.white54,
+                color: c.isLiked ? FliqColors.like : Colors.white54,
               ),
               if (c.likeCount > 0)
                 Text(

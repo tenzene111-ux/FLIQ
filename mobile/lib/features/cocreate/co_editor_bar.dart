@@ -57,7 +57,7 @@ class CoEditorBar extends StatelessWidget {
                     child: CircleAvatar(
                       key: Key('co_here_${u.id}'),
                       radius: 10,
-                      backgroundColor: FliqColors.cyan,
+                      backgroundColor: FliqColors.fill,
                       backgroundImage: u.avatarUrl == null
                           ? null
                           : NetworkImage(u.avatarUrl!),

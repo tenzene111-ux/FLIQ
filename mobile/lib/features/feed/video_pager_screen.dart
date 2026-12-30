@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/models/video.dart';
+import 'cinema.dart';
 import 'video_page.dart';
 
 /// Opens a full-screen, swipeable player starting at [initial].
@@ -22,7 +23,7 @@ Future<void> openVideoPager(
   ),
 );
 
-/// Swipe up and down through [videos], starting at [initial].
+/// Swipe through [videos], starting at [initial].
 class VideoPager extends StatefulWidget {
   const VideoPager({super.key, required this.videos, required this.initial});
   final List<FliqVideo> videos;
@@ -33,7 +34,10 @@ class VideoPager extends StatefulWidget {
 }
 
 class _VideoPagerState extends State<VideoPager> {
-  late final _controller = PageController(initialPage: widget.initial);
+  late final _controller = PageController(
+    initialPage: widget.initial,
+    viewportFraction: cinemaFraction,
+  );
   late int _index = widget.initial;
 
   @override
@@ -55,15 +59,15 @@ class _VideoPagerState extends State<VideoPager> {
   }
 
   @override
-  Widget build(BuildContext context) => PageView.builder(
+  Widget build(BuildContext context) => CinemaPager(
     controller: _controller,
-    scrollDirection: Axis.vertical,
     itemCount: widget.videos.length,
     onPageChanged: (i) => setState(() => _index = i),
     itemBuilder: (_, i) => VideoPage(
       video: widget.videos[i],
       isActive: i == _index,
       preload: i == _index + 1,
+      passed: i < _index,
       onFinished: _next,
     ),
   );

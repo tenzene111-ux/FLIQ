@@ -717,7 +717,7 @@ class _CoProjectScreenState extends State<CoProjectScreen> {
         ListTile(
           key: Key('co_version_${v.version}'),
           leading: CircleAvatar(
-            backgroundColor: v.current ? FliqColors.pink : FliqColors.surface3,
+            backgroundColor: v.current ? FliqColors.fill : FliqColors.surface3,
             child: Text('${v.version}', style: const TextStyle(fontSize: 12)),
           ),
           title: Text(v.summary),

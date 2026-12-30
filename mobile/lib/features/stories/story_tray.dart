@@ -166,9 +166,7 @@ class _Bubble extends StatelessWidget {
                   padding: const EdgeInsets.all(2.5),
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    gradient: ring == _Ring.fresh
-                        ? FliqColors.brandDiagonal
-                        : null,
+                    gradient: ring == _Ring.fresh ? FliqColors.ring : null,
                     border: ring == _Ring.seen
                         ? Border.all(color: Colors.white24, width: 2)
                         : null,
@@ -194,7 +192,7 @@ class _Bubble extends StatelessWidget {
                         height: 22,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          gradient: FliqColors.brandGradient,
+                          color: Colors.white,
                           border: Border.all(
                             color: FliqColors.background,
                             width: 2,
@@ -203,7 +201,7 @@ class _Bubble extends StatelessWidget {
                         child: const Icon(
                           Icons.add,
                           size: 13,
-                          color: Colors.white,
+                          color: Colors.black,
                         ),
                       ),
                     ),

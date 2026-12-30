@@ -1472,7 +1472,7 @@ class _ProgressBar extends StatelessWidget {
               Container(
                 width: x(at + recordingSeconds),
                 decoration: BoxDecoration(
-                  gradient: FliqColors.brandGradient,
+                  color: FliqColors.like,
                   borderRadius: BorderRadius.circular(99),
                 ),
               ),

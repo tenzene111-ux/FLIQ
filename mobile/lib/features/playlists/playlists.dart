@@ -296,7 +296,7 @@ class _PickPlaylistVideosScreenState extends State<PickPlaylistVideosScreen> {
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: at < 0 ? Colors.black38 : FliqColors.magenta,
+                            color: at < 0 ? Colors.black38 : FliqColors.fill,
                             border: Border.all(color: Colors.white, width: 1.5),
                           ),
                           child: at < 0

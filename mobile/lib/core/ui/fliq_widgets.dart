@@ -21,7 +21,7 @@ class FliqLogo extends StatelessWidget {
           height: box,
           padding: const EdgeInsets.all(1.6),
           decoration: BoxDecoration(
-            gradient: FliqColors.brandDiagonal,
+            gradient: FliqColors.ring,
             borderRadius: BorderRadius.circular(box * 0.28),
           ),
           child: Container(
@@ -60,7 +60,7 @@ class FliqLogo extends StatelessWidget {
   }
 }
 
-/// Text filled with the brand gradient.
+/// Text filled with silver.
 class GradientText extends StatelessWidget {
   const GradientText(this.text, {super.key, this.style, this.gradient})
     : iconData = null,
@@ -86,7 +86,7 @@ class GradientText extends StatelessWidget {
     return ShaderMask(
       blendMode: BlendMode.srcIn,
       shaderCallback: (rect) =>
-          (gradient ?? FliqColors.brandGradient).createShader(rect),
+          (gradient ?? FliqColors.ring).createShader(rect),
       child: iconData != null
           ? Icon(iconData, size: size, color: Colors.white)
           : Text(text, style: style),
@@ -94,7 +94,7 @@ class GradientText extends StatelessWidget {
   }
 }
 
-/// The main call-to-action button, filled with the brand gradient.
+/// The main call-to-action button: a white pill with black text.
 class GradientButton extends StatelessWidget {
   const GradientButton({
     super.key,
@@ -119,15 +119,8 @@ class GradientButton extends StatelessWidget {
       opacity: enabled || loading ? 1 : 0.5,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          gradient: FliqColors.brandGradient,
+          color: Colors.white,
           borderRadius: BorderRadius.circular(FliqSizes.pill),
-          boxShadow: [
-            BoxShadow(
-              color: FliqColors.magenta.withValues(alpha: 0.4),
-              blurRadius: 24,
-              offset: const Offset(0, 6),
-            ),
-          ],
         ),
         child: Material(
           color: Colors.transparent,
@@ -144,20 +137,20 @@ class GradientButton extends StatelessWidget {
                         height: 22,
                         child: CircularProgressIndicator(
                           strokeWidth: 2.4,
-                          color: Colors.white,
+                          color: Colors.black,
                         ),
                       )
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           if (icon != null) ...[
-                            Icon(icon, color: Colors.white, size: 20),
+                            Icon(icon, color: Colors.black, size: 20),
                             const SizedBox(width: 8),
                           ],
                           Text(
                             label,
                             style: const TextStyle(
-                              color: Colors.white,
+                              color: Colors.black,
                               fontSize: 16,
                               fontWeight: FontWeight.w600,
                             ),

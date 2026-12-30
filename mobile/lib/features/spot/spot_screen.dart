@@ -396,7 +396,7 @@ class _SpotTile extends StatelessWidget {
       onTap: onTap,
       leading: CircleAvatar(
         backgroundColor: s.canOpen && !s.isOpen
-            ? FliqColors.purple
+            ? FliqColors.fill
             : FliqColors.surface3,
         child: Icon(
           s.isOpen
