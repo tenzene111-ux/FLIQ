@@ -109,7 +109,7 @@ void main() {
     final storage = InMemoryTokenStorage('tok-1');
     await tester.pumpWidget(_app(server, storage));
     await _settle(tester);
-    await tester.tap(find.text('@bob'));
+    await tester.tap(find.text('@bob').first);
     await _settle(tester);
     await tester.tap(find.byKey(const Key('message_button')));
     await _settle(tester);

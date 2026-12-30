@@ -1,55 +1,55 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
-/// FLIQ's colours, the same as the website's (src/app/globals.css).
+/// FLIQ's colours in the Liquid Glass look: black, white and silver, so the only
+/// colour on screen comes from people's videos.
 abstract final class FliqColors {
-  static const purple = Color(0xFF8B5CF6);
-  static const magenta = Color(0xFFD946EF);
-  static const pink = Color(0xFFEC4899);
-  static const blue = Color(0xFF3B82F6);
-  static const cyan = Color(0xFF22D3EE);
+  /// Silvers for icons, lines and text. The names are from the older look.
+  static const purple = Color(0xFFA9B2BB);
+  static const magenta = Color(0xFFF4F6F8);
+  static const pink = Color(0xFFE6E9EC);
+  static const blue = Color(0xFF8E98A3);
+  static const cyan = Color(0xFFCBD2D9);
 
-  static const background = Color(0xFF050509);
-  static const surface = Color(0xFF0B0B12);
-  static const surface2 = Color(0xFF121218);
-  static const surface3 = Color(0xFF191922);
+  /// Graphite, for shapes that hold white text or icons.
+  static const fill = Color(0xFF4F575F);
+
+  /// The ticks of a message that was read.
+  static const seen = Color(0xFF7CC4FF);
+
+  static const background = Color(0xFF07080A);
+  static const surface = Color(0xFF0E1012);
+  static const surface2 = Color(0xFF15181B);
+  static const surface3 = Color(0xFF1E2226);
   static const border = Color(0x14FFFFFF);
   static const borderStrong = Color(0x24FFFFFF);
-  static const muted = Color(0xFFA3A3AF);
-  static const muted2 = Color(0xFF6B6B78);
+  static const muted = Color(0xFFA6ACB2);
+  static const muted2 = Color(0xFF727A82);
   static const like = Color(0xFFFF2D55);
   static const success = Color(0xFF34D399);
   static const warning = Color(0xFFFBBF24);
   static const danger = Color(0xFFF43F5E);
 
-  /// The website's main gradient (left to right): buttons, the "+" and tabs.
+  /// Graphite fades for covers and round marks with white on them.
   static const brandGradient = LinearGradient(
-    colors: [
-      Color(0xFF6D28D9),
-      Color(0xFFC026D3),
-      Color(0xFFEC4899),
-      Color(0xFF3B82F6),
-      Color(0xFF22D3EE),
-    ],
-    stops: [0, 0.35, 0.6, 0.85, 1],
+    colors: [Color(0xFF5A636C), Color(0xFF2B3036)],
+  );
+  static const brandDiagonal = LinearGradient(
+    colors: [Color(0xFF636C75), Color(0xFF23282D)],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
   );
 
-  /// The website's diagonal gradient: banners, avatars and the logo frame.
-  static const brandDiagonal = LinearGradient(
-    colors: [
-      Color(0xFF7C3AED),
-      Color(0xFFD946EF),
-      Color(0xFFEC4899),
-      Color(0xFF22D3EE),
-    ],
-    stops: [0, 0.45, 0.7, 1],
+  /// A new story's ring.
+  static const ring = LinearGradient(
+    colors: [Colors.white, Color(0xFFB9C1C9)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
 
   /// A faint version for tiles (the "#" boxes on Discover).
   static const brandSoft = LinearGradient(
-    colors: [Color(0x408B5CF6), Color(0x40EC4899)],
+    colors: [Color(0x33FFFFFF), Color(0x14FFFFFF)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -70,12 +70,17 @@ abstract final class FliqTheme {
   static ThemeData dark() {
     final scheme =
         ColorScheme.fromSeed(
-          seedColor: FliqColors.magenta,
+          seedColor: FliqColors.fill,
           brightness: Brightness.dark,
+          dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
         ).copyWith(
           primary: FliqColors.magenta,
-          onPrimary: Colors.white,
+          onPrimary: Colors.black,
+          primaryContainer: Colors.white,
+          onPrimaryContainer: Colors.black,
           secondary: FliqColors.purple,
+          secondaryContainer: FliqColors.fill,
+          onSecondaryContainer: Colors.white,
           tertiary: FliqColors.cyan,
           surface: FliqColors.surface,
           onSurface: Colors.white,
@@ -117,8 +122,8 @@ abstract final class FliqTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: FliqColors.magenta,
-          foregroundColor: Colors.white,
+          backgroundColor: Colors.white,
+          foregroundColor: Colors.black,
           minimumSize: const Size(64, 48),
           shape: rounded,
           textStyle: const TextStyle(
@@ -201,6 +206,7 @@ abstract final class FliqTheme {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: FliqColors.surface3,
+        actionTextColor: Colors.white,
         contentTextStyle: const TextStyle(
           fontFamily: fontFamily,
           color: Colors.white,
@@ -217,6 +223,23 @@ abstract final class FliqTheme {
         labelStyle: TextStyle(
           fontFamily: fontFamily,
           fontWeight: FontWeight.w700,
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected)
+              ? Colors.black
+              : FliqColors.muted,
+        ),
+        trackColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected)
+              ? Colors.white
+              : FliqColors.surface3,
+        ),
+        trackOutlineColor: WidgetStateProperty.resolveWith(
+          (s) => s.contains(WidgetState.selected)
+              ? Colors.white
+              : FliqColors.muted2,
         ),
       ),
       dividerTheme: const DividerThemeData(color: FliqColors.border, space: 1),

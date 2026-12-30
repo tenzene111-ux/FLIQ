@@ -227,7 +227,7 @@ class _ShareSheetState extends State<_ShareSheet> {
                   _Target(
                     key: const Key('share_copy'),
                     icon: Icons.link_rounded,
-                    color: FliqColors.purple,
+                    color: FliqColors.fill,
                     label: 'Copy link',
                     onTap: _copyLink,
                   ),
@@ -277,7 +277,7 @@ class _ShareSheetState extends State<_ShareSheet> {
                   _Target(
                     key: const Key('share_repost'),
                     icon: Icons.repeat_rounded,
-                    color: v.isReposted ? FliqColors.cyan : Colors.white12,
+                    color: v.isReposted ? FliqColors.fill : Colors.white12,
                     label: v.isReposted ? 'Remove repost' : 'Repost',
                     onTap: () {
                       Navigator.of(context).pop();
@@ -371,7 +371,7 @@ class _FriendButton extends StatelessWidget {
                       width: 20,
                       height: 20,
                       decoration: const BoxDecoration(
-                        color: FliqColors.pink,
+                        color: FliqColors.fill,
                         shape: BoxShape.circle,
                       ),
                       child: sending

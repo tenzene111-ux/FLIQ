@@ -45,7 +45,10 @@ class _ScheduledPostsScreenState extends State<ScheduledPostsScreen> {
   }
 
   /// Runs [change], says [done] (or what went wrong), then reloads the list.
-  Future<void> _run(Future<void> Function(FliqApi api) change, String done) async {
+  Future<void> _run(
+    Future<void> Function(FliqApi api) change,
+    String done,
+  ) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
       await change(context.read<FliqApi>());
@@ -106,8 +109,7 @@ class _ScheduledPostsScreenState extends State<ScheduledPostsScreen> {
           ? const EmptyState(
               icon: Icons.schedule_rounded,
               title: 'Nothing scheduled',
-              message:
-                  'Turn on "Schedule post" on the last step of posting to pick when a post goes out.',
+              message: 'Turn on "Schedule post" on the last step of posting to pick when a post goes out.',
             )
           : RefreshIndicator(
               onRefresh: _load,

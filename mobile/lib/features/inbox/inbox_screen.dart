@@ -482,7 +482,7 @@ class _InboxScreenState extends State<InboxScreen>
             leading: n.isDna && actor == null
                 ? const CircleAvatar(
                     radius: 24,
-                    backgroundColor: FliqColors.purple,
+                    backgroundColor: FliqColors.fill,
                     child: Icon(
                       Icons.account_tree_rounded,
                       color: Colors.white,
@@ -491,7 +491,7 @@ class _InboxScreenState extends State<InboxScreen>
                 : n.isProof && actor == null
                 ? const CircleAvatar(
                     radius: 24,
-                    backgroundColor: FliqColors.purple,
+                    backgroundColor: FliqColors.fill,
                     child: Icon(
                       Icons.workspace_premium_rounded,
                       color: Colors.white,
@@ -500,7 +500,7 @@ class _InboxScreenState extends State<InboxScreen>
                 : n.capsuleId != null && actor == null
                 ? const CircleAvatar(
                     radius: 24,
-                    backgroundColor: FliqColors.purple,
+                    backgroundColor: FliqColors.fill,
                     child: Icon(Icons.lock_open_rounded, color: Colors.white),
                   )
                 : Avatar(

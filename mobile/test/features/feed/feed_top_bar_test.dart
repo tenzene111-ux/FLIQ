@@ -42,12 +42,14 @@ void main() {
     expect(feeds.first, 'foryou');
   });
 
-  testWidgets('search on the feed finds people and sounds', (tester) async {
+  testWidgets('search in the tab bar finds people and sounds', (tester) async {
     final server = FakeFliqServer();
     await tester.pumpWidget(_app(server, InMemoryTokenStorage('tok-1')));
     await _settle(tester);
 
-    await tester.tap(find.byKey(const Key('feed_search')));
+    await tester.tap(find.byKey(const Key('discover_tab')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('discover_search')));
     await _settle(tester);
     await tester.enterText(find.byKey(const Key('search_field')), 'song');
     await tester.pump(const Duration(milliseconds: 600));

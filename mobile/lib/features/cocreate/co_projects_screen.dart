@@ -74,7 +74,7 @@ class _CoProjectsScreenState extends State<CoProjectsScreen> {
       floatingActionButton: FloatingActionButton.extended(
         key: const Key('co_new'),
         onPressed: _create,
-        backgroundColor: FliqColors.pink,
+        backgroundColor: Colors.white,
         icon: const Icon(Icons.group_add_outlined),
         label: const Text('New project'),
       ),
@@ -151,7 +151,7 @@ class _ProjectCard extends StatelessWidget {
         key: Key('co_project_${p.id}'),
         onTap: onTap,
         leading: const CircleAvatar(
-          backgroundColor: FliqColors.purple,
+          backgroundColor: FliqColors.fill,
           child: Icon(Icons.movie_edit, color: Colors.white),
         ),
         title: Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis),

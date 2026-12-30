@@ -653,7 +653,7 @@ class _EditorScreenState extends State<EditorScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Fade in'),
                     value: d.soundFadeIn,
-                    activeThumbColor: FliqColors.magenta,
+                    activeThumbColor: Colors.black,
                     onChanged: (v) => change(() => d.soundFadeIn = v),
                   ),
                   SwitchListTile(
@@ -661,7 +661,7 @@ class _EditorScreenState extends State<EditorScreen> {
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Fade out'),
                     value: d.soundFadeOut,
-                    activeThumbColor: FliqColors.magenta,
+                    activeThumbColor: Colors.black,
                     onChanged: (v) => change(() => d.soundFadeOut = v),
                   ),
                   Wrap(

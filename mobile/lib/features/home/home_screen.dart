@@ -3,7 +3,6 @@ import '../cocreate/co_project_screen.dart';
 import '../dna/lineage_screen.dart';
 
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -28,11 +27,10 @@ import '../feed/video_page.dart' show feedClean;
 import '../inbox/chat_screen.dart';
 import '../inbox/inbox_screen.dart';
 import '../discover/discover_screen.dart';
-import '../feed/format.dart';
 import '../profile/profile_screen.dart';
 import '../../core/ui/fliq_icons.dart';
 import '../../core/ui/fliq_theme.dart';
-import '../../core/ui/fliq_widgets.dart';
+import '../../core/ui/glass.dart';
 
 /// Signed-in shell, laid out like the website on a phone: Home (the feed),
 /// Discover, a "+" button to post, Inbox and Profile along the bottom. Also keeps live updates (badges, new messages)
@@ -300,23 +298,17 @@ class _HomeShellState extends State<_HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final me = context.select<AuthState, FliqUserLite?>(
-      (a) => a.user == null
-          ? null
-          : FliqUserLite(
-              a.user!.username,
-              a.user!.displayName,
-              a.user!.avatarUrl,
-            ),
+    final username = context.select<AuthState, String?>(
+      (a) => a.user?.username,
     );
-    final username = me?.username;
     final unread = context.select<LiveUpdates, int>((l) => l.counts.messages);
     final notifications = context.select<LiveUpdates, int>(
       (l) => l.counts.notifications,
     );
     return Scaffold(
-      backgroundColor: Colors.black,
-      extendBody: _tab == 0,
+      backgroundColor: FliqColors.background,
+      // Pages show through the glass tab bar.
+      extendBody: true,
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -343,7 +335,7 @@ class _HomeShellState extends State<_HomeShell> {
           // Posts going up in the background, top left like TikTok's.
           Positioned(
             left: 12,
-            top: MediaQuery.paddingOf(context).top + 58,
+            top: MediaQuery.paddingOf(context).top + 60,
             child: const PostProgressChips(),
           ),
         ],
@@ -353,7 +345,6 @@ class _HomeShellState extends State<_HomeShell> {
         builder: (context, clean, bar) =>
             clean && _tab == 0 ? const SizedBox.shrink() : bar!,
         child: _BottomBar(
-          me: me,
           selected: _tab,
           unread: unread + notifications,
           onTab: (t) {
@@ -367,36 +358,15 @@ class _HomeShellState extends State<_HomeShell> {
   }
 }
 
-/// Just what the bottom bar needs about the signed-in person.
-class FliqUserLite {
-  const FliqUserLite(this.username, this.displayName, this.avatarUrl);
-  final String username;
-  final String displayName;
-  final String? avatarUrl;
-
-  @override
-  bool operator ==(Object other) =>
-      other is FliqUserLite &&
-      other.username == username &&
-      other.displayName == displayName &&
-      other.avatarUrl == avatarUrl;
-
-  @override
-  int get hashCode => Object.hash(username, displayName, avatarUrl);
-}
-
-/// The "Glass" bottom bar: a floating frosted pill with Home, Discover, the
-/// gradient "+", Inbox and your picture. The open tab glows.
+/// The tab bar: a glass pill with the four pages, and a round "+" beside it.
 class _BottomBar extends StatelessWidget {
   const _BottomBar({
-    required this.me,
     required this.selected,
     required this.unread,
     required this.onTab,
     required this.onCreate,
   });
 
-  final FliqUserLite? me;
   final int selected;
   final int unread;
   final ValueChanged<int> onTab;
@@ -407,113 +377,56 @@ class _BottomBar extends StatelessWidget {
     final bottom = MediaQuery.paddingOf(context).bottom;
     return Padding(
       padding: EdgeInsets.fromLTRB(14, 0, 14, bottom > 0 ? bottom : 12),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(32),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x66000000),
-              blurRadius: 30,
-              offset: Offset(0, 10),
+      child: BackdropGroup(
+        child: Row(
+          children: [
+            Expanded(
+              child: Glass(
+                height: 62,
+                padding: const EdgeInsets.all(8),
+                child: Row(
+                  children: [
+                    _NavItem(
+                      label: 'Home',
+                      glyph: FliqGlyph.home,
+                      active: selected == 0,
+                      onTap: () => onTab(0),
+                    ),
+                    _NavItem(
+                      key: const Key('discover_tab'),
+                      label: 'Search and discover',
+                      glyph: FliqGlyph.search,
+                      active: selected == 1,
+                      onTap: () => onTab(1),
+                    ),
+                    _NavItem(
+                      key: const Key('inbox_tab'),
+                      label: 'Inbox',
+                      glyph: FliqGlyph.chat,
+                      active: selected == 2,
+                      badge: unread,
+                      onTap: () => onTab(2),
+                    ),
+                    _NavItem(
+                      key: const Key('profile_tab'),
+                      label: 'Profile',
+                      glyph: FliqGlyph.user,
+                      active: selected == 3,
+                      onTap: () => onTab(3),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            GlassButton(
+              key: const Key('create_button'),
+              label: 'Create',
+              size: 62,
+              onTap: onCreate,
+              child: const FliqIcon(FliqGlyph.plus, size: 26),
             ),
           ],
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(32),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-            child: Container(
-              height: 64,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(
-                color: const Color(0x9916161E),
-                borderRadius: BorderRadius.circular(32),
-                border: Border.all(color: const Color(0x21FFFFFF)),
-              ),
-              child: Row(
-                children: [
-                  _NavItem(
-                    label: 'Home',
-                    glyph: FliqGlyph.home,
-                    active: selected == 0,
-                    onTap: () => onTab(0),
-                  ),
-                  _NavItem(
-                    key: const Key('discover_tab'),
-                    label: 'Discover',
-                    glyph: FliqGlyph.discover,
-                    active: selected == 1,
-                    onTap: () => onTab(1),
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: PressScale(
-                        key: const Key('create_button'),
-                        onTap: onCreate,
-                        child: Semantics(
-                          button: true,
-                          label: 'Create',
-                          child: Container(
-                            width: 48,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: [
-                                  Color(0xFF7C3AED),
-                                  FliqColors.magenta,
-                                  FliqColors.cyan,
-                                ],
-                              ),
-                              borderRadius: BorderRadius.circular(14),
-                              boxShadow: [
-                                BoxShadow(
-                                  color: FliqColors.magenta.withValues(
-                                    alpha: 0.45,
-                                  ),
-                                  blurRadius: 18,
-                                  offset: const Offset(0, 6),
-                                ),
-                              ],
-                            ),
-                            alignment: Alignment.center,
-                            child: const FliqIcon(
-                              FliqGlyph.plus,
-                              size: 22,
-                              strokeWidth: 2.6,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  _NavItem(
-                    key: const Key('inbox_tab'),
-                    label: 'Inbox',
-                    glyph: FliqGlyph.chat,
-                    active: selected == 2,
-                    badge: unread,
-                    onTap: () => onTab(2),
-                  ),
-                  _NavItem(
-                    key: const Key('profile_tab'),
-                    label: 'Profile',
-                    glyph: FliqGlyph.user,
-                    active: selected == 3,
-                    avatar: me == null
-                        ? null
-                        : Avatar(
-                            url: me!.avatarUrl,
-                            name: me!.displayName,
-                            size: 24,
-                          ),
-                    onTap: () => onTab(3),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ),
       ),
     );
@@ -528,7 +441,6 @@ class _NavItem extends StatelessWidget {
     required this.active,
     required this.onTap,
     this.badge = 0,
-    this.avatar,
   });
 
   final String label;
@@ -536,33 +448,10 @@ class _NavItem extends StatelessWidget {
   final bool active;
   final VoidCallback onTap;
   final int badge;
-  final Widget? avatar;
 
   @override
   Widget build(BuildContext context) {
-    Widget mark;
-    if (avatar != null) {
-      // Your picture, with a thin glowing ring when Profile is open.
-      mark = Container(
-        padding: const EdgeInsets.all(1.5),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: active ? fliqGlassGradient : null,
-          color: active ? null : const Color(0x80FFFFFF),
-        ),
-        child: Opacity(opacity: active ? 1 : 0.8, child: avatar),
-      );
-    } else {
-      // Active: filled with the brand gradient; inactive: muted outline.
-      mark = active
-          ? FliqIcon(
-              glyph,
-              size: 24,
-              gradient: fliqGlassGradient,
-              filled: glyph != FliqGlyph.discover,
-            )
-          : FliqIcon(glyph, size: 24, color: const Color(0xB3FFFFFF));
-    }
+    Widget mark = FliqIcon(glyph, size: 24, color: Colors.white);
     if (badge > 0) {
       mark = Badge(
         backgroundColor: FliqColors.danger,
@@ -575,42 +464,24 @@ class _NavItem extends StatelessWidget {
       child: Semantics(
         button: true,
         selected: active,
-        label: label,
+        label: badge > 0 ? '$label, $badge new' : label,
         excludeSemantics: true,
-        child: InkResponse(
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: onTap,
-          radius: 28,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const SizedBox(height: 7),
-              AnimatedScale(
-                scale: active ? 1.06 : 1,
-                duration: const Duration(milliseconds: 180),
-                child: SizedBox(height: 30, child: Center(child: mark)),
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              height: 46,
+              constraints: const BoxConstraints(maxWidth: 58),
+              decoration: BoxDecoration(
+                color: active ? glassChosen : Colors.white.withValues(alpha: 0),
+                borderRadius: BorderRadius.circular(23),
               ),
-              const SizedBox(height: 4),
-              // The glowing dot under the open tab.
-              AnimatedOpacity(
-                opacity: active ? 1 : 0,
-                duration: const Duration(milliseconds: 180),
-                child: Container(
-                  width: 5,
-                  height: 5,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: FliqColors.pink,
-                    boxShadow: [
-                      BoxShadow(
-                        color: FliqColors.pink.withValues(alpha: 0.75),
-                        blurRadius: 8,
-                        spreadRadius: 1.5,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+              alignment: Alignment.center,
+              child: mark,
+            ),
           ),
         ),
       ),

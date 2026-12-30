@@ -86,7 +86,13 @@ void main() {
     await tester.tap(find.bySemanticsLabel(RegExp(r'^Save')).first);
     await _settle(tester);
     expect(server.hits('POST', '/videos/v1/save'), hasLength(1));
-    await tester.tap(find.bySemanticsLabel(RegExp(r'^Repost')).first);
+    // The "Saved" note sits over the buttons for a moment.
+    await tester.pump(const Duration(seconds: 5));
+    await _settle(tester);
+    await tester.tap(find.bySemanticsLabel(RegExp(r'^More')).first);
+    await _settle(tester);
+    await tester.ensureVisible(find.byKey(const Key('more_repost')));
+    await tester.tap(find.byKey(const Key('more_repost')));
     await _settle(tester);
     expect(server.hits('POST', '/videos/v1/repost'), hasLength(1));
   });

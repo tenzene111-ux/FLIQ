@@ -4,9 +4,11 @@ import 'package:fliq_mobile/core/auth/auth_repository.dart';
 import 'package:fliq_mobile/core/auth/auth_state.dart';
 import 'package:fliq_mobile/core/data/fliq_api.dart';
 import 'package:fliq_mobile/core/models/live.dart';
+import 'package:fliq_mobile/core/models/live_fans.dart';
 import 'package:fliq_mobile/core/networking/api_client.dart';
 import 'package:fliq_mobile/core/ui/fliq_theme.dart';
 import 'package:fliq_mobile/features/live/fan_club.dart';
+import 'package:fliq_mobile/features/live/gift_ranking.dart';
 import 'package:fliq_mobile/features/live/live_room_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -136,7 +138,11 @@ void main() {
         'fanClub': {'name': 'Dragons', 'me': null},
       };
     await _open(tester, server);
-    expect(find.text('🌹 5/20'), findsOneWidget);
+    // The tube: the target at the top, what's been sent in the fill.
+    final tube = find.byKey(const Key('live_goal_pill'));
+    for (final t in ['20', '🌹', '5']) {
+      expect(find.descendant(of: tube, matching: find.text(t)), findsOne);
+    }
 
     await tester.tap(find.byKey(const Key('live_goal_pill')));
     await _settle(tester);
@@ -184,6 +190,21 @@ void main() {
     await _close(tester);
   });
 
+  testWidgets('a top gifter sees their own place', (tester) async {
+    final top = giversFromJson([
+      for (final name in ['maya', 'alice'])
+        {'user': userJson(id: name, username: name), 'coins': 40},
+    ]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: TopGiftersPill(top: top, me: 'alice', onTap: () {}),
+        ),
+      ),
+    );
+    expect(find.text('#2 gifter'), findsOneWidget);
+  });
+
   testWidgets('viewers open the gift ranking and see their place', (
     tester,
   ) async {
@@ -221,7 +242,7 @@ void main() {
       }
       ..fanClubPage = _page();
     await _open(tester, server);
-    await tester.tap(find.text('Join club'));
+    await tester.tap(find.text('Fan Club'));
     await _settle(tester);
     server.fanClubPage = _page(me: _member, follow: 'accepted');
     await tester.tap(find.text('Follow and join · 1 coin'));

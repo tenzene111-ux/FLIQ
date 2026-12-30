@@ -147,7 +147,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               title: const Text('Picture-in-picture'),
               subtitle: const Text('Keep watching in a small window'),
               value: on,
-              activeThumbColor: Colors.white,
+              activeThumbColor: Colors.black,
               activeTrackColor: FliqColors.magenta,
               onChanged: Pip.instance.setEnabled,
             ),

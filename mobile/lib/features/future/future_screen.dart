@@ -94,7 +94,7 @@ class _FutureScreenState extends State<FutureScreen> {
         floatingActionButton: FloatingActionButton.extended(
           key: const Key('future_new'),
           onPressed: _create,
-          backgroundColor: FliqColors.pink,
+          backgroundColor: Colors.white,
           icon: const Icon(Icons.hourglass_top_rounded),
           label: const Text('New capsule'),
         ),

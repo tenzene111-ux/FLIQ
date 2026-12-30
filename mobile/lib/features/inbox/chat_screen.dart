@@ -1501,7 +1501,7 @@ class _RoundButton extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFF7C3AED), FliqColors.magenta, FliqColors.pink],
+          colors: [FliqColors.fill, Color(0xFF33393F)],
         ),
       ),
       alignment: Alignment.center,

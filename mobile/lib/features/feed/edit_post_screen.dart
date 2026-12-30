@@ -78,7 +78,7 @@ class _EditPostScreenState extends State<EditPostScreen> {
     secondary: Icon(icon),
     title: Text(label),
     value: value,
-    activeThumbColor: Colors.white,
+    activeThumbColor: Colors.black,
     activeTrackColor: FliqColors.magenta,
     onChanged: (on) => setState(() => onChanged(on)),
   );

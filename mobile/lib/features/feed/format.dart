@@ -16,10 +16,8 @@ String formatCount(int n) {
 }
 
 /// 12500 → "12,500": coins are money, so they're never rounded.
-String formatCoins(int n) => '$n'.replaceAllMapped(
-  RegExp(r'(?<=\d)(?=(\d{3})+$)'),
-  (_) => ',',
-);
+String formatCoins(int n) =>
+    '$n'.replaceAllMapped(RegExp(r'(?<=\d)(?=(\d{3})+$)'), (_) => ',');
 
 String timeAgo(DateTime t) {
   final d = DateTime.now().difference(t);
@@ -30,20 +28,20 @@ String timeAgo(DateTime t) {
   return '${t.month}/${t.day}';
 }
 
-/// The website's avatar colours: a person without a photo gets two of
-/// these as a gradient, picked from their name (src/lib/placeholders.ts).
+/// Avatar colours: a person without a photo gets one of these soft colours,
+/// picked from their name.
 const _palettes = <List<Color>>[
-  [Color(0xFF7C3AED), Color(0xFFD946EF)],
-  [Color(0xFFEC4899), Color(0xFF8B5CF6)],
-  [Color(0xFFF97316), Color(0xFFD946EF)],
-  [Color(0xFF22D3EE), Color(0xFF3B82F6)],
-  [Color(0xFFD946EF), Color(0xFFEC4899)],
-  [Color(0xFF6366F1), Color(0xFF22D3EE)],
-  [Color(0xFFF43F5E), Color(0xFF8B5CF6)],
-  [Color(0xFF14B8A6), Color(0xFF3B82F6)],
+  [Color(0xFFFFB26B), Color(0xFFFFA24D)],
+  [Color(0xFFF28B6D), Color(0xFFEC7A5A)],
+  [Color(0xFF8FD0E8), Color(0xFF7AC2DE)],
+  [Color(0xFFF2B632), Color(0xFFE8A81F)],
+  [Color(0xFFC6A2EE), Color(0xFFB78EE6)],
+  [Color(0xFFF3A6BE), Color(0xFFEC90AD)],
+  [Color(0xFF8FD6A8), Color(0xFF78C894)],
+  [Color(0xFFB9C4F2), Color(0xFFA4B2EC)],
 ];
 
-/// Same hash as the website, so a person has the same colours on both.
+/// Always the same colours for the same name.
 List<Color> paletteFor(String seed) {
   var h = 0;
   for (final c in seed.codeUnits) {
@@ -91,7 +89,7 @@ class Avatar extends StatelessWidget {
         child: Text(
           initialsOf(name),
           style: TextStyle(
-            color: Colors.white,
+            color: const Color(0xFF16181B),
             fontWeight: FontWeight.w600,
             fontSize: size * 0.36,
           ),
@@ -120,7 +118,7 @@ class Avatar extends StatelessWidget {
         padding: const EdgeInsets.all(2.5),
         decoration: const BoxDecoration(
           shape: BoxShape.circle,
-          gradient: FliqColors.brandDiagonal,
+          gradient: FliqColors.ring,
         ),
         child: Container(
           padding: const EdgeInsets.all(2),

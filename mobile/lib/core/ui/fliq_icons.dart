@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-import 'fliq_theme.dart';
-
 /// FLIQ's own thin line icons (the "Glass" look). Drawn on a 24 x 24 grid.
 enum FliqGlyph {
   home(
@@ -26,6 +24,9 @@ enum FliqGlyph {
   ),
   share(
     '<path d="M13.5 4.5 21 11l-7.5 6.5v-3.7c-5.2 0-8.3 1.7-10.5 5.2.5-6.2 3.7-10 10.5-10.8z"/>',
+  ),
+  gift(
+    '<path d="M4.5 11.5h15v8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1z"/><path d="M3.5 7.5h17v4h-17zM12 7.5v13"/><path d="M12 7.5S10.8 3.2 8.3 3.2a2.15 2.15 0 0 0 0 4.3zM12 7.5s1.2-4.3 3.7-4.3a2.15 2.15 0 0 1 0 4.3z"/>',
   ),
   bookmark(
     '<path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4.2-6.5 4.2v-16a1 1 0 0 1 1-1z"/>',
@@ -122,11 +123,3 @@ class FliqIcon extends StatelessWidget {
     return ExcludeSemantics(child: icon);
   }
 }
-
-/// The Glass look's accent gradient for icons and glows.
-const fliqGlassGradient = LinearGradient(
-  begin: Alignment.topLeft,
-  end: Alignment.bottomRight,
-  colors: [Color(0xFFA855F7), FliqColors.pink, FliqColors.cyan],
-  stops: [0, 0.55, 1],
-);

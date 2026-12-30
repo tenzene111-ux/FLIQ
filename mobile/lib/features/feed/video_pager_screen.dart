@@ -22,7 +22,7 @@ Future<void> openVideoPager(
   ),
 );
 
-/// Swipe up and down through [videos], starting at [initial].
+/// Swipe through [videos], starting at [initial].
 class VideoPager extends StatefulWidget {
   const VideoPager({super.key, required this.videos, required this.initial});
   final List<FliqVideo> videos;

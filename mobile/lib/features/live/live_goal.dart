@@ -7,19 +7,24 @@ import '../../core/models/live.dart';
 import '../../core/models/live_fans.dart';
 import '../../core/networking/api_exception.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/glass.dart';
 import '../../core/ui/fliq_widgets.dart';
+import '../feed/format.dart';
 import 'gift_fx.dart';
 
 const _maxGifts = 3;
 const _gold = Color(0xFFFFD54F);
 
-/// The goal's gifts and how many have come, always in sight. The host sees
-/// "Set a goal" until there is one.
-class LiveGoalPill extends StatelessWidget {
-  const LiveGoalPill({super.key, required this.goal, required this.onTap});
+/// The goal as a glass tube that fills up as its gifts come in: the target
+/// at the top, what's been sent in the fill. The host sees "Set a goal"
+/// until there is one.
+class LiveGoalTube extends StatelessWidget {
+  const LiveGoalTube({super.key, required this.goal, required this.onTap});
 
   final LiveGoal? goal;
   final VoidCallback onTap;
+
+  static const _number = TextStyle(fontSize: 13, fontWeight: FontWeight.w700);
 
   @override
   Widget build(BuildContext context) {
@@ -30,63 +35,112 @@ class LiveGoalPill extends StatelessWidget {
           ? 'Set a LIVE goal'
           : 'LIVE goal, ${(g.progress * 100).floor()} percent',
       excludeSemantics: true,
-      child: Material(
-        color: Colors.black54,
-        borderRadius: BorderRadius.circular(20),
-        clipBehavior: Clip.antiAlias,
+      child: Glass(
+        radius: 29,
+        width: 58,
         child: InkWell(
           key: const Key('live_goal_pill'),
           onTap: onTap,
-          child: Stack(
+          child: g == null ? _empty() : _tube(g),
+        ),
+      ),
+    );
+  }
+
+  Widget _empty() => const Padding(
+    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.flag_rounded, size: 20, color: _gold),
+        SizedBox(height: 4),
+        Text(
+          'Set a goal',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.15,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ],
+    ),
+  );
+
+  Widget _tube(LiveGoal g) {
+    final sent = g.items.fold(0, (n, i) => n + i.count);
+    final target = g.items.fold(0, (n, i) => n + i.target);
+    return Padding(
+      padding: const EdgeInsets.all(5),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // Never less than its round end, so the count always fits in it.
+          final fill = 48 + (box.maxHeight - 48) * g.progress.clamp(0, 1);
+          return Stack(
+            alignment: Alignment.topCenter,
             children: [
-              if (g != null)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: LinearProgressIndicator(
-                    value: g.progress,
-                    minHeight: 3,
-                    color: g.reached ? _gold : FliqColors.pink,
-                    backgroundColor: Colors.white12,
+              if (!g.reached)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(formatCount(target), style: _number),
+                      const SizedBox(height: 2),
+                      Text(
+                        g.items.map((i) => i.gift.emoji).join(),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
                   ),
                 ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      g?.reached ?? false ? Icons.celebration : Icons.flag,
-                      size: 16,
-                      color: _gold,
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 600),
+                  curve: Curves.easeOutCubic,
+                  height: fill,
+                  width: 48,
+                  alignment: Alignment.bottomCenter,
+                  padding: const EdgeInsets.fromLTRB(2, 0, 2, 15),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFFFFD35C), Color(0xFFFF7A3D)],
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      g == null
-                          ? 'Set a goal'
-                          : g.reached
-                          ? 'Goal reached!'
-                          : g.items
-                                .map(
-                                  (i) =>
-                                      '${i.gift.emoji} ${i.count}/${i.target}',
-                                )
-                                .join('  '),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
+                  ),
+                  child: g.reached
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(
+                              Icons.celebration,
+                              size: 20,
+                              color: Colors.black,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Goal reached!',
+                              textAlign: TextAlign.center,
+                              style: _number.copyWith(
+                                fontSize: 11,
+                                height: 1.15,
+                                color: Colors.black,
+                              ),
+                            ),
+                          ],
+                        )
+                      : Text(
+                          formatCount(sent),
+                          style: _number.copyWith(color: Colors.black),
+                        ),
                 ),
               ),
             ],
-          ),
-        ),
+          );
+        },
       ),
     );
   }

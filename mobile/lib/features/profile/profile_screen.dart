@@ -33,6 +33,7 @@ import '../settings/settings_screen.dart';
 import '../../core/ui/fliq_icons.dart';
 import '../../core/ui/fliq_widgets.dart';
 import '../../core/ui/fliq_theme.dart';
+import '../../core/ui/glass.dart';
 import '../../core/ui/safety.dart';
 
 /// A creator's page: picture, follower stats, follow button and their videos.
@@ -204,14 +205,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (mounted && (_profile?.isOwn ?? false)) await _load();
   }
 
+  /// The newest post with a picture; other tabs keep the one chosen first.
+  String? _backdropUrl;
+  String? get _backdrop {
+    if (_backdropUrl != null || _tab != 'videos') return _backdropUrl;
+    for (final v in _videos) {
+      final url = v.thumbnailUrl ?? v.photos.firstOrNull;
+      if (url != null && !url.startsWith('data:')) return _backdropUrl = url;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = _profile;
     final own = p?.isOwn ?? false;
     return Scaffold(
-      backgroundColor: FliqColors.background,
+      backgroundColor: Colors.black,
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
-        backgroundColor: FliqColors.background,
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: Colors.white,
+        actionsIconTheme: const IconThemeData(color: Colors.white),
         automaticallyImplyLeading: widget.showBack,
         actions: [
           if (own && p != null)
@@ -267,16 +283,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(width: 4),
         ],
       ),
-      body: _error != null
-          ? Center(child: Text(_error!))
-          : p == null
-          ? const _ProfileSkeleton()
-          : RefreshIndicator(onRefresh: _load, child: _body(p)),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          _Backdrop(url: _backdrop, seed: widget.username),
+          _error != null
+              ? Center(child: Text(_error!))
+              : p == null
+              ? const _ProfileSkeleton()
+              : Padding(
+                  // Scrolls away below the buttons at the top, not under them.
+                  padding: EdgeInsets.only(
+                    top: MediaQuery.paddingOf(context).top + kToolbarHeight,
+                  ),
+                  child: RefreshIndicator(onRefresh: _load, child: _body(p)),
+                ),
+        ],
+      ),
     );
   }
 
-  /// The website's profile: big centred picture, name, @handle, stats,
-  /// buttons, bio, then icon tabs over a grid.
+  /// A glass card with who this is, then the tabs over a grid of posts.
   Widget _body(FliqProfile p) {
     final tabs = <(String, IconData, String)>[
       ('videos', Icons.videocam_outlined, 'Videos'),
@@ -287,163 +314,186 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ('drafts', Icons.edit_note_rounded, 'Drafts'),
       ],
     ];
-    final button = OutlinedButton.styleFrom(
-      backgroundColor: FliqColors.surface2,
-      side: const BorderSide(color: FliqColors.borderStrong),
-      minimumSize: const Size(0, 46),
+    final pad = MediaQuery.paddingOf(context);
+    final white = FilledButton.styleFrom(
+      backgroundColor: Colors.white,
+      foregroundColor: Colors.black,
+      minimumSize: const Size(0, 42),
+      padding: const EdgeInsets.symmetric(horizontal: 18),
+      shape: const StadiumBorder(),
       textStyle: const TextStyle(
         fontFamily: FliqTheme.fontFamily,
         fontSize: 15,
         fontWeight: FontWeight.w600,
       ),
     );
-    final shareButton = SizedBox(
-      width: 56,
-      height: 46,
-      child: OutlinedButton(
-        key: const Key('share_profile_button'),
-        style: button.copyWith(
-          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
-        ),
-        onPressed: _shareProfile,
-        child: const FliqIcon(FliqGlyph.share, size: 20),
-      ),
+    final clear = white.copyWith(
+      backgroundColor: const WidgetStatePropertyAll(glassChosen),
+      foregroundColor: const WidgetStatePropertyAll(Colors.white),
+    );
+    final shareButton = GlassButton(
+      key: const Key('share_profile_button'),
+      label: 'Share profile',
+      blur: false,
+      size: 40,
+      onTap: _shareProfile,
+      child: const FliqIcon(FliqGlyph.share, size: 19),
     );
     // FLIQ MIRROR: the way into this creator's 3D space.
-    final mirrorButton = SizedBox(
-      width: 56,
-      height: 46,
-      child: OutlinedButton(
-        key: const Key('profile_mirror'),
-        style: button.copyWith(
-          padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+    final mirrorButton = GlassButton(
+      key: const Key('profile_mirror'),
+      label: p.isOwn ? 'My 3D space' : 'Enter 3D space',
+      blur: false,
+      size: 40,
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => MirrorScreen(username: p.user.username),
         ),
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) => MirrorScreen(username: p.user.username),
+      ),
+      child: const Icon(
+        Icons.view_in_ar_rounded,
+        size: 20,
+        color: Colors.white,
+      ),
+    );
+    final card = Glass(
+      // What's behind is blurred already.
+      blur: false,
+      radius: 34,
+      padding: const EdgeInsets.fromLTRB(22, 22, 16, 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Avatar(url: p.user.avatarUrl, name: p.user.displayName, size: 84),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            p.user.displayName,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 25,
+                              height: 1.15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        if (p.user.isVerified)
+                          const Padding(
+                            padding: EdgeInsets.only(left: 6),
+                            child: Icon(
+                              Icons.verified,
+                              size: 20,
+                              color: Colors.white,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '@${p.user.username}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        color: Color(0xE0FFFFFF),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                children: [
+                  mirrorButton,
+                  const SizedBox(height: 6),
+                  shareButton,
+                ],
+              ),
+            ],
           ),
-        ),
-        child: Tooltip(
-          message: p.isOwn ? 'My 3D space' : 'Enter 3D space',
-          child: const Icon(Icons.view_in_ar_rounded, size: 21),
-        ),
+          if (p.user.bio?.isNotEmpty ?? false)
+            Padding(
+              padding: const EdgeInsets.only(top: 16, right: 6),
+              child: Text(
+                p.user.bio!,
+                style: const TextStyle(fontSize: 15, height: 1.35),
+              ),
+            ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Expanded(
+                // Shrinks a little on narrow phones.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    children: [
+                      _Stat(value: p.following, label: 'Following'),
+                      _Stat(value: p.followers, label: 'Followers'),
+                      _Stat(value: p.likes, label: 'Likes'),
+                    ],
+                  ),
+                ),
+              ),
+              if (p.isOwn)
+                FilledButton(
+                  key: const Key('edit_profile_button'),
+                  style: white,
+                  onPressed: _editProfile,
+                  child: const Text('Edit', semanticsLabel: 'Edit profile'),
+                ),
+            ],
+          ),
+          if (!p.isOwn)
+            Padding(
+              padding: const EdgeInsets.only(top: 18, right: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      key: const Key('follow_button'),
+                      style: p.followStatus == 'none' ? white : clear,
+                      onPressed: _busy ? null : _toggleFollow,
+                      child: Text(switch (p.followStatus) {
+                        'none' => 'Follow',
+                        'pending' => 'Requested',
+                        _ => 'Following',
+                      }),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      key: const Key('message_button'),
+                      style: clear,
+                      onPressed: _busy ? null : _openChat,
+                      child: const Text('Message'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ),
     );
     return CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+            padding: EdgeInsets.fromLTRB(14, 4, 14, 14),
             child: Column(
               children: [
-                Avatar(
-                  url: p.user.avatarUrl,
-                  name: p.user.displayName,
-                  size: 112,
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        p.user.displayName,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    if (p.user.isVerified)
-                      const Padding(
-                        padding: EdgeInsets.only(left: 6),
-                        child: Icon(
-                          Icons.verified,
-                          size: 20,
-                          color: FliqColors.cyan,
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '@${p.user.username}',
-                  style: const TextStyle(fontSize: 15, color: FliqColors.muted),
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _Stat(value: p.following, label: 'Following'),
-                    _Stat(value: p.followers, label: 'Followers'),
-                    _Stat(value: p.likes, label: 'Likes'),
-                  ],
-                ),
-                const SizedBox(height: 20),
-                if (p.isOwn)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          key: const Key('edit_profile_button'),
-                          style: button,
-                          onPressed: _editProfile,
-                          child: const Text('Edit Profile'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      mirrorButton,
-                      const SizedBox(width: 8),
-                      shareButton,
-                    ],
-                  )
-                else
-                  Row(
-                    children: [
-                      Expanded(
-                        child: p.followStatus == 'none'
-                            ? GradientButton(
-                                key: const Key('follow_button'),
-                                label: 'Follow',
-                                height: 46,
-                                onPressed: _busy ? null : _toggleFollow,
-                              )
-                            : OutlinedButton(
-                                key: const Key('follow_button'),
-                                style: button,
-                                onPressed: _busy ? null : _toggleFollow,
-                                child: Text(
-                                  p.followStatus == 'pending'
-                                      ? 'Requested'
-                                      : 'Following',
-                                ),
-                              ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          key: const Key('message_button'),
-                          style: button,
-                          onPressed: _busy ? null : _openChat,
-                          child: const Text('Message'),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      mirrorButton,
-                      const SizedBox(width: 8),
-                      shareButton,
-                    ],
-                  ),
-                if (p.user.bio?.isNotEmpty ?? false)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 18),
-                    child: Text(
-                      p.user.bio!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 14, height: 1.35),
-                    ),
-                  ),
+                card,
                 ProfileAgentButton(
                   key: ValueKey('agent_${p.user.username}'),
                   username: p.user.username,
@@ -468,45 +518,54 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
         SliverToBoxAdapter(
-          child: DecoratedBox(
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: FliqColors.border)),
-            ),
-            child: Row(
-              children: [
-                for (final (id, icon, label) in tabs)
-                  Expanded(
-                    child: InkWell(
-                      key: Key('profile_tab_$id'),
-                      onTap: () => _switchTab(id),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            child: Glass(
+              blur: false,
+              radius: 23,
+              height: 46,
+              padding: const EdgeInsets.all(5),
+              child: Row(
+                children: [
+                  for (final (id, _, label) in tabs)
+                    Expanded(
+                      // Longer names get more room.
+                      flex: 24 + label.length * 5,
                       child: Semantics(
                         button: true,
                         selected: _tab == id,
-                        label: label,
-                        child: Container(
-                          height: 48,
-                          decoration: BoxDecoration(
-                            border: Border(
-                              bottom: BorderSide(
-                                color: _tab == id
-                                    ? Colors.white
-                                    : Colors.transparent,
-                                width: 2,
+                        child: InkWell(
+                          key: Key('profile_tab_$id'),
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () => _switchTab(id),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 200),
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            decoration: BoxDecoration(
+                              color: _tab == id
+                                  ? glassChosen
+                                  : Colors.white.withValues(alpha: 0),
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                label,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: _tab == id
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
                               ),
                             ),
-                          ),
-                          child: Icon(
-                            icon,
-                            size: 26,
-                            color: _tab == id
-                                ? Colors.white
-                                : FliqColors.muted2,
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -566,11 +625,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           )
         else
-          SliverVideoGrid(
-            videos: _videos,
-            onOpen: _openVideo,
-            showPinned: _tab == 'videos',
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            sliver: SliverVideoGrid(
+              videos: _videos,
+              onOpen: _openVideo,
+              showPinned: _tab == 'videos',
+              glass: true,
+            ),
           ),
+        // The tab bar floats over the end of the page.
+        SliverToBoxAdapter(child: SizedBox(height: pad.bottom + 14)),
       ],
     );
   }
@@ -583,20 +648,74 @@ class _Stat extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 18),
+    padding: const EdgeInsets.only(right: 24),
     child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           formatCount(value),
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
         ),
         Text(
           label,
-          style: const TextStyle(fontSize: 12, color: FliqColors.muted),
+          style: const TextStyle(fontSize: 13, color: Color(0xE0FFFFFF)),
         ),
       ],
     ),
   );
+}
+
+/// Behind the page: this person's own post, large and blurred, or their
+/// colours until they have one.
+class _Backdrop extends StatelessWidget {
+  const _Backdrop({required this.url, required this.seed});
+  final String? url;
+  final String seed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = paletteFor(seed);
+    final plain = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.lerp(colors[0], Colors.black, 0.45)!,
+            Color.lerp(colors[1], Colors.black, 0.75)!,
+          ],
+        ),
+      ),
+    );
+    // Drawn once and kept, however much the page above it scrolls.
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          plain,
+          if (url != null)
+            ImageFiltered(
+              imageFilter: glassBackdrop,
+              child: Image.network(
+                url!,
+                fit: BoxFit.cover,
+                cacheWidth: 240, // it's blurred: a small copy is enough
+                errorBuilder: (_, _, _) => const SizedBox(),
+              ),
+            ),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x1A000000), Color(0x80000000)],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ProfileSkeleton extends StatelessWidget {
@@ -606,7 +725,7 @@ class _ProfileSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListView(
       physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.only(top: 24),
+      padding: const EdgeInsets.only(top: 120),
       children: [
         const Center(child: Skeleton(height: 96, circle: true)),
         const SizedBox(height: 14),

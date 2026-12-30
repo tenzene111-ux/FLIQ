@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/data/fliq_api.dart';
 import '../../core/models/live.dart';
+import '../../core/ui/glass.dart';
 import '../feed/format.dart';
 import 'gift_fx.dart';
 
@@ -19,15 +20,14 @@ class HostGiftsPill extends StatelessWidget {
       button: true,
       label: '${formatCoins(summary.coins)} coins received. See gifts',
       excludeSemantics: true,
-      child: Material(
-        color: Colors.black54,
-        borderRadius: BorderRadius.circular(20),
+      child: Glass(
+        radius: 21,
+        height: 42,
         child: InkWell(
           key: const Key('host_gifts_pill'),
           onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

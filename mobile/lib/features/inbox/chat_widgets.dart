@@ -181,7 +181,7 @@ class ChatBubble extends StatelessWidget {
                   : 'tick_sent',
             ),
             size: 15,
-            color: seen ? FliqColors.cyan : Colors.white70,
+            color: seen ? FliqColors.seen : Colors.white70,
           ),
         ],
       ],
@@ -350,7 +350,7 @@ class ChatBubble extends StatelessWidget {
             ? const LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF7C3AED), Color(0xFFC026D3)],
+                colors: [FliqColors.fill, Color(0xFF3A4148)],
               )
             : null,
         color: mine ? null : const Color(0xFF1E1E28),

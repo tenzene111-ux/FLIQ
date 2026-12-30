@@ -238,7 +238,7 @@ class _FamilyTeenScreenState extends State<FamilyTeenScreen> {
                   : '${clockTime(context, r.awayFrom!)} to ${clockTime(context, r.awayTo!)}',
             ),
             value: r.awayFrom != null,
-            activeThumbColor: Colors.white,
+            activeThumbColor: Colors.black,
             activeTrackColor: FliqColors.magenta,
             onChanged: _busy
                 ? null
@@ -350,7 +350,7 @@ class _FamilyTeenScreenState extends State<FamilyTeenScreen> {
     title: Text(label),
     subtitle: Text(subtitle),
     value: on,
-    activeThumbColor: Colors.white,
+    activeThumbColor: Colors.black,
     activeTrackColor: FliqColors.magenta,
     onChanged: _busy ? null : onChanged,
   );

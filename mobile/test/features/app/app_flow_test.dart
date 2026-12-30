@@ -26,10 +26,10 @@ void main() {
   testWidgets(
     'signed-in users land on the feed, can like, comment and open their profile',
     (tester) async {
-    // Tall enough for the profile's rows above its videos.
-    tester.view.physicalSize = const Size(800, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+      // Tall enough for the profile's rows above its videos.
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final server = FakeFliqServer();
       final storage = InMemoryTokenStorage('tok-1');
       await tester.pumpWidget(
@@ -46,7 +46,8 @@ void main() {
 
       // Feed
       expect(find.text('For You'), findsOneWidget);
-      expect(find.text('@bob'), findsOneWidget);
+      // The next video, also Bob's, already stands at the side.
+      expect(find.text('@bob'), findsWidgets);
       expect(find.text('Caption v1'), findsOneWidget);
       expect(
         server.hits('GET', '/videos/feed').first.url.queryParameters['tab'],
@@ -154,7 +155,7 @@ void main() {
       ),
     );
     await _settle(tester);
-    await tester.tap(find.text('@bob'));
+    await tester.tap(find.text('@bob').first);
     await _settle(tester);
     expect(find.text('Follow'), findsOneWidget);
     await tester.tap(find.byKey(const Key('follow_button')));
