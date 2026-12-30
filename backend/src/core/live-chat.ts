@@ -98,6 +98,11 @@ export async function getPinnedMessage(streamId: string): Promise<LiveEvent | nu
   return raw ? (JSON.parse(raw) as LiveEvent) : null;
 }
 
+/** Ids of messages the host or a moderator took down, for screens that already show them. */
+export async function deletedEventIds(streamId: string): Promise<string[]> {
+  return kv().smembers(k.deleted(streamId));
+}
+
 /** Slow-mode check: true if the user may post now, given the stream's configured cooldown. */
 export async function canPostMessage(streamId: string, userId: string, slowModeSeconds: number): Promise<boolean> {
   if (slowModeSeconds <= 0) return true;

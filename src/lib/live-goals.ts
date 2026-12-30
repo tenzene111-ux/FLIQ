@@ -2,7 +2,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { fanClubInRoom, DEFAULT_CLUB_NAME } from "@/lib/fan-club";
 import { serializeGift } from "@/lib/gift-tiers";
-import { pushLiveEvent } from "@/lib/live-chat";
+import { deletedEventIds, getPinnedMessage, pushLiveEvent } from "@/lib/live-chat";
 import { topGivers } from "@/lib/live-gifts";
 import { blockedMessage, moderateText } from "@/lib/moderation";
 import { type Reply, fail, ok } from "@/lib/route-reply";
@@ -102,19 +102,23 @@ const KEEP_MS = 1500;
 const rooms = new Map<string, { at: number; value: ReturnType<typeof loadRoom> }>();
 
 async function loadRoom(stream: { id: string; userId: string }) {
-  const [goal, topGifters, club] = await Promise.all([
+  const [goal, topGifters, club, moderators, pinned, removed] = await Promise.all([
     goalView(stream.id),
     topGivers({ liveStreamId: stream.id }, 3),
     prisma.fanClub.findUnique({ where: { hostId: stream.userId }, select: { name: true, enabled: true } }),
+    prisma.liveModerator.findMany({ where: { liveStreamId: stream.id }, select: { userId: true } }),
+    // The shared store may be down; the room still works without these.
+    getPinnedMessage(stream.id).catch(() => null),
+    deletedEventIds(stream.id).catch(() => [] as string[]),
   ]);
-  return { goal, topGifters, club };
+  return { goal, topGifters, club, moderators: new Set(moderators.map((m) => m.userId)), pinned, removed };
 }
 
 export function forgetRoom(liveStreamId: string) {
   rooms.delete(liveStreamId);
 }
 
-/** The goal, the top 3 gifters and the Fan Club, for the room's regular update. */
+/** The goal, the top 3 gifters, the Fan Club, the pinned comment and what was taken down, for the room's regular update. */
 export async function roomExtras(stream: { id: string; userId: string; status: string }, viewer: { id: string; username: string; avatarUrl: string | null }) {
   const now = Date.now();
   let kept = rooms.get(stream.id);
@@ -124,10 +128,13 @@ export async function roomExtras(stream: { id: string; userId: string; status: s
     rooms.set(stream.id, kept);
     kept.value.catch(() => rooms.delete(stream.id));
   }
-  const { goal, topGifters, club } = await kept.value;
+  const { goal, topGifters, club, moderators, pinned, removed } = await kept.value;
   return {
     goal,
     topGifters,
+    pinned: pinned && !removed.includes(pinned.id) ? { id: pinned.id, username: pinned.username, text: pinned.text ?? "" } : null,
+    removed,
+    canModerate: stream.userId === viewer.id || moderators.has(viewer.id),
     fanClub: club && !club.enabled ? null : { name: club?.name ?? DEFAULT_CLUB_NAME, me: club ? await fanClubInRoom(stream, viewer) : null },
   };
 }

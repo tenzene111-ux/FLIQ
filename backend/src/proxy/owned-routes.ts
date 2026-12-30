@@ -46,6 +46,8 @@ const OWNED: [Method[], RegExp, (() => boolean)?][] = [
   [['GET', 'POST'], new RegExp(`^/api/live/${SEGMENT}/gifts$`), sharedStore],
   [['GET'], new RegExp(`^/api/live/${SEGMENT}/ranking$`), sharedStore],
   [['PUT', 'DELETE'], new RegExp(`^/api/live/${SEGMENT}/goal$`), sharedStore],
+  [['GET', 'PATCH'], new RegExp(`^/api/live/${SEGMENT}/settings$`)],
+  [['GET'], /^\/api\/live-setup$/, agoraKeys],
   [['GET', 'PATCH', 'DELETE'], /^\/api\/fan-club(?:\/[^?]*)?$/],
   // Phase 6 part 2: starting, ending and running a LIVE, PK battles, wallet history.
   [['GET'], /^\/api\/wallet\/transactions$/],

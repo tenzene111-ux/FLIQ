@@ -119,10 +119,10 @@ void main() {
     await tester.tap(find.byKey(const Key('go_live_button')));
     await _settle(tester);
     expect(find.text('Audio room'), findsOneWidget);
-    expect(find.text('Let viewers ask to join (up to 3)'), findsOneWidget);
+    expect(find.text('Guests (up to 3)'), findsOneWidget);
     await tester.tap(find.text('Audio room'));
     await _settle(tester);
-    expect(find.text('Let listeners ask for a seat (up to 8)'), findsOneWidget);
+    expect(find.text('Guests (up to 8)'), findsOneWidget);
   });
 
   test('a PK battle reads both sides, the clock and the result', () {

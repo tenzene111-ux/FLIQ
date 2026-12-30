@@ -31,7 +31,10 @@ Map<String, dynamic> videoJson(
   'photos': [],
   'duration': 10,
   'allowComments': true,
-  'user': userJson(id: author == 'alice' ? 'u1' : 'id-$author', username: author),
+  'user': userJson(
+    id: author == 'alice' ? 'u1' : 'id-$author',
+    username: author,
+  ),
   'counts': {'likes': likes, 'comments': 2, 'shares': 1, 'views': 1200},
   'viewer': {'isLiked': liked, 'isFollowingAuthor': false},
   'sound': {'title': 'Original sound', 'artist': author},
@@ -64,6 +67,16 @@ class FakeFliqServer {
   Map<String, dynamic> liveExtras = {};
   Map<String, dynamic> giftRanking = {'top': [], 'me': {}};
   Map<String, dynamic>? fanClubPage;
+
+  /// What the host set for their LIVE, and who helps them.
+  Map<String, dynamic> liveSettings = {
+    'commentsOn': true,
+    'giftsEnabled': true,
+    'guestsEnabled': true,
+    'slowModeSeconds': 0,
+    'blockedKeywords': <String>[],
+  };
+  final liveModerators = <String>[];
 
   /// Chat, joins and gifts in a LIVE, and what its host received.
   final liveEvents = <Map<String, dynamic>>[];
@@ -257,9 +270,7 @@ class FakeFliqServer {
         case '/family/leave':
           (parent!['rules'] as Map)['endsAt'] = r.method == 'DELETE'
               ? null
-              : DateTime.now()
-                    .add(const Duration(hours: 48))
-                    .toIso8601String();
+              : DateTime.now().add(const Duration(hours: 48)).toIso8601String();
         case _ when path.startsWith('/family/code/'):
           return json({'error': 'That code is wrong or has run out'}, 404);
         case _ when path.startsWith('/family/teens/'):
@@ -1097,6 +1108,63 @@ class FakeFliqServer {
     }
     if (RegExp(r'^/live/\w+/stage$').hasMatch(path) && liveExtras.isNotEmpty) {
       return json({'status': 'live', 'hostUid': 1, ...liveExtras});
+    }
+    if (path == '/live' && r.method == 'POST') {
+      final body = jsonDecode(r.body) as Map<String, dynamic>;
+      return json({
+        'stream': {
+          ...body,
+          'id': 'live9',
+          'user': userJson(id: 'u1', username: 'alice'),
+        },
+      });
+    }
+    if (RegExp(r'^/live/\w+/rtc$').hasMatch(path)) {
+      return json({
+        'appId': 'app',
+        'channel': 'live9',
+        'uid': 1,
+        'token': 't',
+        'role': 'publisher',
+        'hostUid': 1,
+      });
+    }
+    if (RegExp(r'^/live/\w+/settings$').hasMatch(path)) {
+      if (r.method == 'PATCH') {
+        liveSettings = {
+          ...liveSettings,
+          ...(jsonDecode(r.body) as Map<String, dynamic>),
+        };
+      }
+      return json({'settings': liveSettings});
+    }
+    if (RegExp(r'^/live/\w+/moderators').hasMatch(path)) {
+      if (r.method == 'POST') {
+        liveModerators.add((jsonDecode(r.body) as Map)['username'] as String);
+      }
+      return json({
+        'moderators': [
+          for (final m in liveModerators)
+            {'user': userJson(id: 'id-$m', username: m)},
+        ],
+      });
+    }
+    if (RegExp(r'^/live/\w+/(pin|chat/.+)$').hasMatch(path)) {
+      return json({'ok': true});
+    }
+    if (RegExp(r'^/live/\w+/end$').hasMatch(path)) {
+      return json({
+        'summary': {
+          'durationSec': 3725,
+          'peakViewerCount': 40,
+          'totalViewers': 130,
+          'uniqueViewers': 120,
+          'chatCount': 64,
+          'reactionCount': 900,
+          'newFollowers': 7,
+          'coinsEarned': 2500,
+        },
+      });
     }
     if (RegExp(r'^/live/\w+/ranking$').hasMatch(path)) {
       return json(giftRanking);
